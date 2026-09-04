@@ -1,10 +1,10 @@
 <?php
-require 'cors_middleware.php';
-require 'db.php';
-require 'security.php';
+require __DIR__ . '/../app/cors_middleware.php';
+require __DIR__ . '/../app/db.php';
+require __DIR__ . '/../app/security.php';
 
-require_once 'inventory_utils.php';
-require_once 'order_utils.php';
+require_once __DIR__ . '/../app/inventory_utils.php';
+require_once __DIR__ . '/../app/order_utils.php';
 
 // Lazy-sync pending orders to cancelled if they expired
 lazyCancelOrders($pdo);
@@ -273,13 +273,15 @@ if ($method === 'GET') {
         try {
             $pdo->beginTransaction();
 
-            $currStmt = $pdo->prepare("SELECT status, user_id FROM orders WHERE id = ? FOR UPDATE");
+            $currStmt = $pdo->prepare("SELECT status, user_id, delivery_method FROM orders WHERE id = ? FOR UPDATE");
             $currStmt->execute([$id]);
             $order = $currStmt->fetch(PDO::FETCH_ASSOC);
 
             if (!$order) {
                 throw new Exception('Order not found');
             }
+
+            $isPickupOrder = ($order['delivery_method'] ?? 'pickup') === 'pickup';
 
             $statusMap = [
                 'received' => 'processing',
@@ -290,7 +292,9 @@ if ($method === 'GET') {
             $logMessageMap = [
                 'received' => "Order {$idStr} received by picker {$userName}.",
                 'picked' => "Items for {$idStr} picked and packed by {$userName}.",
-                'dispatched' => "Order {$idStr} dispatched from store by {$userName}."
+                'dispatched' => $isPickupOrder
+                    ? "Order {$idStr} packed and ready for customer pickup, confirmed by {$userName}."
+                    : "Order {$idStr} dispatched from store by {$userName}."
             ];
 
             $newStatus = $statusMap[$stage];
@@ -302,10 +306,15 @@ if ($method === 'GET') {
             $pdo->prepare("INSERT INTO order_status_logs (order_id, status_key, message) VALUES (?, ?, ?)")
                 ->execute([$id, $stage === 'dispatched' ? 'shipped' : $stage, $logMessageMap[$stage]]);
 
+            // dispatched still maps to the same underlying 'shipped' status for both
+            // delivery methods (no schema change needed) - only the customer-facing
+            // wording differs, since a pickup order isn't "on the way" anywhere.
             $userMsgMap = [
                 'received' => "Your order {$idStr} has been received for picking.",
                 'picked' => "Good news! Items for your order {$idStr} have been picked.",
-                'dispatched' => "Your order {$idStr} has been dispatched and is on the way."
+                'dispatched' => $isPickupOrder
+                    ? "Your order {$idStr} is packed and ready for pickup! We'll text/email you a code to bring in-store."
+                    : "Your order {$idStr} has been dispatched and is on the way."
             ];
 
             $pdo->prepare("INSERT INTO notifications (user_id, title, message, type) VALUES (?, 'Order Update', ?, 'order')")
@@ -461,8 +470,8 @@ if ($method === 'GET') {
             $itemStmt->execute([$id]);
             $items = $itemStmt->fetchAll();
 
-            require_once 'notifications.php';
-            require_once __DIR__ . '/brand_settings.php';
+            require_once __DIR__ . '/../app/notifications.php';
+            require_once __DIR__ . '/../app/brand_settings.php';
             $notifier = new NotificationService();
             $bn = eh_brand_site_name();
 
@@ -494,14 +503,14 @@ if ($method === 'GET') {
 
         if (!$idStr || !$otp) {
             http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'Order ID and Delivery Code are required']);
+            echo json_encode(['success' => false, 'error' => 'Order ID and code are required']);
             exit;
         }
 
         $id = str_replace('ORD-', '', $idStr);
 
         try {
-            $stmt = $pdo->prepare("SELECT delivery_otp, status FROM orders WHERE id = ?");
+            $stmt = $pdo->prepare("SELECT delivery_otp, status, delivery_method FROM orders WHERE id = ?");
             $stmt->execute([$id]);
             $order = $stmt->fetch();
 
@@ -511,13 +520,17 @@ if ($method === 'GET') {
                 exit;
             }
 
+            $isPickupOrder = ($order['delivery_method'] ?? 'pickup') === 'pickup';
+
             if ($order['status'] === 'delivered') {
-                echo json_encode(['success' => false, 'error' => 'This order has already been delivered']);
+                $already = $isPickupOrder ? 'This order has already been picked up' : 'This order has already been delivered';
+                echo json_encode(['success' => false, 'error' => $already]);
                 exit;
             }
 
             if (!hash_equals((string)$order['delivery_otp'], (string)$otp)) {
-                echo json_encode(['success' => false, 'error' => 'Invalid Delivery Code. Please check with the customer.']);
+                $invalid = $isPickupOrder ? 'Invalid pickup code. Please check with the customer.' : 'Invalid Delivery Code. Please check with the customer.';
+                echo json_encode(['success' => false, 'error' => $invalid]);
                 exit;
             }
 
@@ -532,9 +545,10 @@ if ($method === 'GET') {
                 updateUserLevel($order['user_id'], $pdo);
             }
 
-            logger('ok', 'ORDERS', "Order {$idStr} verified and DELIVERED via OTP by {$userName}");
+            logger('ok', 'ORDERS', "Order {$idStr} verified and " . ($isPickupOrder ? 'PICKED UP' : 'DELIVERED') . " via code by {$userName}");
 
-            echo json_encode(['success' => true, 'message' => 'Delivery verified successfully! Order marked as Delivered.']);
+            $successMsg = $isPickupOrder ? 'Pickup verified successfully! Order marked as completed.' : 'Delivery verified successfully! Order marked as Delivered.';
+            echo json_encode(['success' => true, 'message' => $successMsg]);
         } catch (PDOException $e) {
             http_response_code(500);
             echo json_encode(['success' => false, 'error' => $e->getMessage()]);

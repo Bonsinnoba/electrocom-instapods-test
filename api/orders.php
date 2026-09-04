@@ -1,11 +1,11 @@
 <?php
 // backend/orders.php
-require_once 'db.php';
-require_once 'security.php';
-require_once 'order_utils.php';
-require_once 'inventory_utils.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/order_utils.php';
+require_once __DIR__ . '/../app/inventory_utils.php';
 require_once __DIR__ . '/email/EmailEngine.php';
-require_once __DIR__ . '/brand_settings.php';
+require_once __DIR__ . '/../app/brand_settings.php';
 
 // Lazy-cancel stale reservations at the start of every order operation
 lazyCancelOrders($pdo);
@@ -79,15 +79,13 @@ if ($config['DB_AUTO_REPAIR'] ?? false) {
         if (!in_array('pickup_location_id', $cols)) {
             $pdo->exec("ALTER TABLE orders ADD COLUMN pickup_location_id INT DEFAULT NULL AFTER delivery_method");
         }
-        if (!in_array('pickup_qr_code', $cols)) {
-            $pdo->exec("ALTER TABLE orders ADD COLUMN pickup_qr_code TEXT DEFAULT NULL AFTER delivery_otp");
-        }
-        if (!in_array('pickup_verified_at', $cols)) {
-            $pdo->exec("ALTER TABLE orders ADD COLUMN pickup_verified_at DATETIME DEFAULT NULL AFTER pickup_qr_code");
-        }
-        if (!in_array('pickup_verified_by', $cols)) {
-            $pdo->exec("ALTER TABLE orders ADD COLUMN pickup_verified_by INT DEFAULT NULL AFTER pickup_verified_at");
-        }
+        // pickup_qr_code / pickup_verified_at / pickup_verified_by intentionally no
+        // longer created here - the QR-based pickup verification system was never
+        // wired up in either frontend and has been retired in favor of the existing
+        // delivery_otp + verify_delivery flow, now made pickup-aware (see
+        // admin_orders.php). Any of these three columns already present in an
+        // existing database are harmless leftover schema, safe to drop manually
+        // whenever convenient - not worth an automated migration for.
         if (!in_array('customer_email', $cols)) {
             $pdo->exec("ALTER TABLE orders ADD COLUMN customer_email VARCHAR(255) DEFAULT NULL AFTER payment_reference");
         }
@@ -555,17 +553,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         
         $pdo->prepare("UPDATE orders SET order_number = ? WHERE id = ?")->execute([$paymentReference, $orderId]);
 
-        // Generate QR code for pickup orders
-        if ($deliveryMethod === 'pickup' && $pickupLocationId) {
-            $verificationToken = bin2hex(random_bytes(16));
-            $qrData = json_encode([
-                'order_id' => $orderId,
-                'order_number' => $paymentReference,
-                'token' => $verificationToken,
-                'timestamp' => time()
-            ]);
-            $pdo->prepare("UPDATE orders SET pickup_qr_code = ? WHERE id = ?")->execute([$qrData, $orderId]);
-        }
+        // Note: pickup orders no longer generate a QR code here - the QR-based
+        // pickup verification system was retired (never had frontend UI on either
+        // side); pickup handoff now goes through the same delivery_otp +
+        // verify_delivery flow used for door-to-door orders, made pickup-aware.
 
         $stmtItem = $pdo->prepare("INSERT INTO order_items (order_id, product_id, quantity, price_at_purchase) VALUES (?, ?, ?, ?)");
         foreach ($items as $item) {

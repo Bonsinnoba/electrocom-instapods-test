@@ -5,9 +5,9 @@
  * No authentication required. Exempt from maintenance-mode blocking (see security.php).
  */
 
-require_once 'cors_middleware.php';
-require_once __DIR__ . '/db.php';           // Establishes $pdo; runs rate-limit & maintenance checks
-require_once __DIR__ . '/brand_settings.php'; // Merge helpers (already safe after db.php loaded)
+require_once __DIR__ . '/../app/cors_middleware.php';
+require_once __DIR__ . '/../app/db.php';           // Establishes $pdo; runs rate-limit & maintenance checks
+require_once __DIR__ . '/../app/brand_settings.php'; // Merge helpers (already safe after db.php loaded)
 
 header('Content-Type: application/json');
 

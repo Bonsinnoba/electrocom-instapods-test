@@ -1,6 +1,6 @@
 <?php
-require_once 'db.php';
-require_once 'notifications.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/notifications.php';
 
 header('Content-Type: application/json');
 

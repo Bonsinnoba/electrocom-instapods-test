@@ -2,10 +2,10 @@
 // backend/refresh.php
 // Refresh Token Endpoint - exchanges refresh token for new access token
 
-require 'cors_middleware.php';
-require_once 'db.php';
-require_once 'security.php';
-require_once 'brand_settings.php';
+require __DIR__ . '/../app/cors_middleware.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/brand_settings.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);

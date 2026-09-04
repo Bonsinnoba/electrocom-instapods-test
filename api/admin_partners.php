@@ -1,9 +1,10 @@
 <?php
 // backend/admin_partners.php
-require 'cors_middleware.php';
-require 'db.php';
-require 'security.php';
-require_once __DIR__ . '/cache.php';
+require __DIR__ . '/../app/cors_middleware.php';
+require __DIR__ . '/../app/db.php';
+require __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/cache.php';
+require_once __DIR__ . '/../app/storage.php';
 
 header('Content-Type: application/json');
 header('Cache-Control: no-cache, no-store, must-revalidate');
@@ -94,11 +95,6 @@ if (!function_exists('saveBase64PartnerLogo')) {
             return normalizeLocalPath($base64String);
         }
 
-        $dir = 'uploads/partners/';
-        if (!file_exists($dir)) {
-            mkdir($dir, 0755, true);
-        }
-
         $parts = explode(',', $base64String);
         if (count($parts) < 2) return $base64String;
 
@@ -118,15 +114,15 @@ if (!function_exists('saveBase64PartnerLogo')) {
         }
 
         $filename = 'logo_' . uniqid() . '.' . $ext;
-        $filepath = $dir . $filename;
+        $tempPath = sys_get_temp_dir() . '/' . $filename;
 
-        if (file_put_contents($filepath, $data)) {
+        if (file_put_contents($tempPath, $data)) {
             // Validate the saved file using magic numbers
-            if (!validateFileTypeByMagicNumber($filepath, $allowedMimeTypes)) {
-                unlink($filepath);
+            if (!validateFileTypeByMagicNumber($tempPath, $allowedMimeTypes)) {
+                @unlink($tempPath);
                 return normalizeLocalPath($base64String);
             }
-            return $filepath;
+            return getStorage()->save($tempPath, 'partners', $filename);
         }
 
         return $base64String;
@@ -178,9 +174,9 @@ try {
                 $id
             ]);
 
-            // Cleanup old logo file if it was replaced and is a local file
-            if ($oldLogoUrl && $logo_url !== $oldLogoUrl && file_exists($oldLogoUrl) && is_file($oldLogoUrl)) {
-                unlink($oldLogoUrl);
+            // Cleanup old logo file if it was replaced
+            if ($oldLogoUrl && $logo_url !== $oldLogoUrl) {
+                getStorage()->delete($oldLogoUrl);
             }
 
             logger('info', 'APPEARANCE', "Partner updated (ID: {$id}) by {$userName}");
@@ -194,8 +190,8 @@ try {
             $stmt->execute([$id]);
             $logoUrl = $stmt->fetchColumn();
 
-            if ($logoUrl && file_exists($logoUrl) && is_file($logoUrl)) {
-                unlink($logoUrl);
+            if ($logoUrl) {
+                getStorage()->delete($logoUrl);
             }
 
             $stmt = $pdo->prepare("DELETE FROM partners WHERE id=?");
@@ -210,21 +206,23 @@ try {
             }
 
             $file = $_FILES['logo'];
-            $uploadDir = __DIR__ . '/uploads/partners/';
-            if (!file_exists($uploadDir)) mkdir($uploadDir, 0755, true);
-
             $filename = uniqid('logo_') . '.' . pathinfo($file['name'], PATHINFO_EXTENSION);
-            $targetPath = $uploadDir . $filename;
 
-            if (move_uploaded_file($file['tmp_name'], $targetPath)) {
-                $publicUrl = "uploads/partners/" . $filename;
-                eh_cache_delete('homepage_boot', 'homepage');
-                echo json_encode(['success' => true, 'url' => $publicUrl]);
-            } else {
-                throw new Exception('Failed to move uploaded file');
-            }
+            $storage = getStorage();
+            $relativePath = $storage->save($file['tmp_name'], 'partners', $filename);
+            $publicUrl = $storage->getUrl($relativePath);
+            eh_cache_delete('homepage_boot', 'homepage');
+            echo json_encode(['success' => true, 'url' => $publicUrl]);
         }
     }
+} catch (RuntimeException $e) {
+    // Thrown by the storage layer for genuine internal failures - log and
+    // keep the client-facing message generic, unlike validation exceptions
+    // (e.g. "No logo file uploaded") which are safe and useful to show
+    // directly.
+    error_log('[admin_partners] ' . $e->getMessage());
+    http_response_code(500);
+    echo json_encode(['success' => false, 'message' => 'Request failed']);
 } catch (Exception $e) {
     http_response_code(500);
     echo json_encode(['success' => false, 'message' => $e->getMessage()]);

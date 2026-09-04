@@ -4,7 +4,7 @@
 // Run via: php /path/to/api/cron_backup.php
 
 // Load configuration
-$config = require_once __DIR__ . '/config.php';
+$config = require_once __DIR__ . '/../app/config.php';
 
 // Database connection details
 $host = $config['DB_HOST'];

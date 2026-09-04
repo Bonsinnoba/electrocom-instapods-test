@@ -5,9 +5,9 @@
 // slow/failing fetch of flash-sale settings, partners, or site settings can
 // never hold the slider hostage, and vice versa.
 
-require_once 'cors_middleware.php';
-require_once 'db.php';
-require_once __DIR__ . '/cache.php';
+require_once __DIR__ . '/../app/cors_middleware.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/cache.php';
 
 header('Content-Type: application/json');
 

@@ -1,9 +1,10 @@
 <?php
 // backend/admin_slider.php
-require 'cors_middleware.php';
-require 'db.php';
-require 'security.php';
-require_once __DIR__ . '/cache.php';
+require __DIR__ . '/../app/cors_middleware.php';
+require __DIR__ . '/../app/db.php';
+require __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/cache.php';
+require_once __DIR__ . '/../app/storage.php';
 
 header('Content-Type: application/json');
 header('Cache-Control: no-cache, no-store, must-revalidate');
@@ -226,8 +227,8 @@ try {
             $stmt->execute([$id]);
             $imageUrl = $stmt->fetchColumn();
 
-            if ($imageUrl && file_exists($imageUrl) && is_file($imageUrl)) {
-                unlink($imageUrl);
+            if ($imageUrl) {
+                getStorage()->delete($imageUrl);
             }
 
             $stmt = $pdo->prepare("DELETE FROM slider_images WHERE id=?");
@@ -244,21 +245,22 @@ try {
             }
 
             $file = $_FILES['image'];
-            $uploadDir = __DIR__ . '/uploads/slider/';
-            if (!file_exists($uploadDir)) mkdir($uploadDir, 0755, true);
-
             $filename = uniqid('slide_') . '.' . pathinfo($file['name'], PATHINFO_EXTENSION);
-            $targetPath = $uploadDir . $filename;
 
-            if (move_uploaded_file($file['tmp_name'], $targetPath)) {
-                $publicUrl = "uploads/slider/" . $filename;
-                echo json_encode(['success' => true, 'url' => $publicUrl]);
-            } else {
-                throw new Exception('Failed to move uploaded file');
-            }
+            $storage = getStorage();
+            $relativePath = $storage->save($file['tmp_name'], 'slider', $filename);
+            $publicUrl = $storage->getUrl($relativePath);
+            echo json_encode(['success' => true, 'url' => $publicUrl]);
         }
     }
-} catch (Exception $e) {
+} catch (RuntimeException $e) {
+    // Thrown by the storage layer for genuine internal failures - log and
+    // keep the client-facing message generic, unlike validation exceptions
+    // (e.g. "No file uploaded") which are safe and useful to show directly.
+    error_log('[admin_slider] ' . $e->getMessage());
     http_response_code(500);
+    echo json_encode(['success' => false, 'message' => 'Request failed']);
+} catch (Exception $e) {
+    http_response_code(400);
     echo json_encode(['success' => false, 'message' => $e->getMessage()]);
 }

@@ -1,6 +1,6 @@
-require_once 'cors_middleware.php';
-require_once 'security.php';
-require_once 'db.php';
+require_once __DIR__ . '/../app/cors_middleware.php';
+require_once __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/db.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(200);

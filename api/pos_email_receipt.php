@@ -1,9 +1,9 @@
 <?php
-require_once 'db.php';
-require_once 'config.php';
-require_once 'notifications.php';
-require_once 'security.php';
-require_once __DIR__ . '/brand_settings.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/config.php';
+require_once __DIR__ . '/../app/notifications.php';
+require_once __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/brand_settings.php';
 
 header('Content-Type: application/json');
 

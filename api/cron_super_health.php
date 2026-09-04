@@ -3,7 +3,7 @@
  * Scheduled health alerts for super admins (SMS queue failures, disk, log volume).
  * Run from cron e.g. every 15 minutes: php cron_super_health.php
  */
-require_once 'db.php';
+require_once __DIR__ . '/../app/db.php';
 
 $dataDir = __DIR__ . '/data';
 if (!is_dir($dataDir)) {

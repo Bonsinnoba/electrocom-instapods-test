@@ -5,9 +5,9 @@
  * Requires super, admin, or accountant role.
  */
 
-require 'cors_middleware.php';
-require 'db.php';
-require 'security.php';
+require __DIR__ . '/../app/cors_middleware.php';
+require __DIR__ . '/../app/db.php';
+require __DIR__ . '/../app/security.php';
 
 // Since this is downloaded via an anchor tag, we use a secure short-lived single-use download token
 $dlToken = $_GET['dl_token'] ?? '';
@@ -41,7 +41,7 @@ if (!empty($dlToken)) {
     try {
         $parts = explode('.', $token);
         if (count($parts) === 3) {
-            $config = $GLOBALS['config'] ?? require 'config.php';
+            $config = $GLOBALS['config'] ?? require __DIR__ . '/../app/config.php';
             $secret = $config['JWT_SECRET'] ?? '';
             $headerAndPayload = $parts[0] . '.' . $parts[1];
             

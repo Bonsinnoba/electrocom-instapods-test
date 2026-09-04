@@ -5,11 +5,11 @@
  * Returns CSRF token, public site settings, slides, partners, and flash sale banner settings.
  */
 
-require_once __DIR__ . '/cors_middleware.php';
-require_once __DIR__ . '/db.php';
-require_once __DIR__ . '/cache.php';
-require_once __DIR__ . '/brand_settings.php';
-require_once __DIR__ . '/security.php';
+require_once __DIR__ . '/../app/cors_middleware.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/cache.php';
+require_once __DIR__ . '/../app/brand_settings.php';
+require_once __DIR__ . '/../app/security.php';
 
 header('Content-Type: application/json');
 header('Cache-Control: no-store, no-cache, must-revalidate');

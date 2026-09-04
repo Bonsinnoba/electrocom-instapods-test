@@ -1,10 +1,10 @@
 <?php
 
-require_once 'cors_middleware.php';
-require_once 'security.php';
-require_once 'db.php';
-require_once 'notifications.php';
-require_once __DIR__ . '/brand_settings.php';
+require_once __DIR__ . '/../app/cors_middleware.php';
+require_once __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/notifications.php';
+require_once __DIR__ . '/../app/brand_settings.php';
 
 // Authenticate staff only (allow all admins, super admins, pickers, marketing, and POS cashiers)
 try {
@@ -203,7 +203,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $staffStmt = $pdo->prepare("SELECT name, email, phone FROM users WHERE role IN ('super', 'admin', 'store_manager', 'pos_cashier') AND id != ?");
                 $staffStmt->execute([$user['id']]);
                 $staffList = $staffStmt->fetchAll(PDO::FETCH_ASSOC);
-                $config = $GLOBALS['config'] ?? require_once __DIR__ . '/config.php';
+                $config = $GLOBALS['config'] ?? require_once __DIR__ . '/../app/config.php';
                 
                 $emailsSent = 0;
                 $smsSent = 0;

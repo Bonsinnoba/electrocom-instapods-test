@@ -1,8 +1,8 @@
 <?php
 // backend/login.php
-require_once 'db.php';
-require_once 'security.php';
-require_once __DIR__ . '/brand_settings.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/brand_settings.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
@@ -142,7 +142,7 @@ try {
 
                     // Real-time SMS Alert
                     try {
-                        require_once 'notifications.php';
+                        require_once __DIR__ . '/../app/notifications.php';
                         $notifier = new NotificationService();
                         $adminPhones = $pdo->query("SELECT phone FROM users WHERE role = 'super' AND phone IS NOT NULL AND phone != ''")->fetchAll(PDO::FETCH_COLUMN);
                         foreach ($adminPhones as $phone) {
@@ -211,7 +211,7 @@ try {
         }
 
         // Dispatch new code
-        require_once 'notifications.php';
+        require_once __DIR__ . '/../app/notifications.php';
         $notifier = new NotificationService();
         $subject = 'Your ' . eh_brand_site_name() . ' Verification Code';
         $msg = "Your verification code is: {$newCode}. Please enter this code to activate your account.";
@@ -288,7 +288,7 @@ try {
 
     logger('ok', 'AUTH', "User {$user['email']} logged in successfully as " . strtoupper($user['role']));
 
-    require_once __DIR__ . '/auth_login_log.php';
+    require_once __DIR__ . '/../app/auth_login_log.php';
     logSuccessfulAuthLogin($pdo, (int) $user['id'], 'local');
 
     if (ob_get_length()) ob_clean();

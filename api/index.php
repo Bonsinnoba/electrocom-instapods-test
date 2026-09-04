@@ -1,9 +1,6 @@
 <?php
-require 'db.php';
-date_default_timezone_set('GMT');
-echo "<h1>Welcome to ElectroCom</h1>";
-
-$stmt = $pdo->query("SELECT * FROM products");
-while ($row = $stmt->fetch()) {
-    echo $row['name'] . " - $" . $row['price'] . "<br>";
-}
+// This is the API root, not an endpoint - it intentionally does nothing.
+// See get_products.php, orders.php, etc. for actual API endpoints.
+http_response_code(404);
+header('Content-Type: application/json');
+echo json_encode(['error' => 'Not found']);

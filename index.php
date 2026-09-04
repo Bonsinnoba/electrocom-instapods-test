@@ -22,8 +22,17 @@ if (strpos($uri, '/admin') === 0) {
 // Serve API routes
 if (strpos($uri, '/api') === 0) {
     $apiFile = __DIR__ . '/api' . substr($uri, 4);
-    if (file_exists($apiFile) && is_file($apiFile)) {
-        require $apiFile;
+
+    // Resolve to a real, canonical path and verify it's actually still
+    // inside api/ before requiring it. Without this, a URL containing
+    // '..' (e.g. /api/../app/db.php) would resolve outside api/ entirely -
+    // this router requires files directly by filesystem path with no
+    // awareness of .htaccess rules, so this check is the only thing that
+    // was standing between a crafted URL and any file on disk.
+    $apiRoot = realpath(__DIR__ . '/api');
+    $resolved = realpath($apiFile);
+    if ($resolved !== false && $apiRoot !== false && strpos($resolved, $apiRoot . DIRECTORY_SEPARATOR) === 0 && is_file($resolved)) {
+        require $resolved;
         exit;
     }
     // If no specific file, serve api/index.php

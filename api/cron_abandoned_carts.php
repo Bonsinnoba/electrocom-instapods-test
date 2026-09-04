@@ -3,9 +3,9 @@
 // This script should be run via a cron job (e.g., every hour)
 // For local testing, it can be run manually via browser or CLI
 
-require_once 'db.php';
-require_once 'notifications.php';
-require_once __DIR__ . '/brand_settings.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/notifications.php';
+require_once __DIR__ . '/../app/brand_settings.php';
 
 $output = [];
 $output[] = "Starting Abandoned Cart Recovery Scan - " . date('Y-m-d H:i:s');

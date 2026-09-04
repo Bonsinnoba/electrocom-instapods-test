@@ -4,9 +4,10 @@
  * Handles file uploads for Site Logo and Favicon.
  */
 
-require 'cors_middleware.php';
-require 'db.php';
-require 'security.php';
+require __DIR__ . '/../app/cors_middleware.php';
+require __DIR__ . '/../app/db.php';
+require __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/storage.php';
 
 header('Content-Type: application/json');
 
@@ -54,37 +55,40 @@ try {
         throw new Exception('File is too large. Max allowed: ' . ($maxSize / 1024) . 'KB');
     }
 
-    $uploadDir = __DIR__ . '/uploads/branding/';
-    if (!file_exists($uploadDir)) {
-        mkdir($uploadDir, 0777, true);
-    }
-
     $filename = $type . '_' . uniqid() . '.' . $ext;
-    $targetPath = $uploadDir . $filename;
 
-    if (move_uploaded_file($file['tmp_name'], $targetPath)) {
-        $publicUrl = "uploads/branding/" . $filename;
+    $storage = getStorage();
+    $relativePath = $storage->save($file['tmp_name'], 'branding', $filename);
+    $publicUrl = $storage->getUrl($relativePath);
 
-        // Cleanup old file if requested and it's a local file
-        if ($oldPath && strpos($oldPath, 'uploads/branding/') !== false) {
-            $fullOldPath = __DIR__ . '/' . $oldPath;
-            if (file_exists($fullOldPath) && is_file($fullOldPath)) {
-                unlink($fullOldPath);
-            }
-        }
-
-        logger('info', 'SYSTEM', "Branding asset ({$type}) uploaded: {$publicUrl} by User ID {$userId}");
-        
-        echo json_encode([
-            'success' => true,
-            'url' => $publicUrl,
-            'message' => 'File uploaded successfully.'
-        ]);
-    } else {
-        throw new Exception('Failed to move uploaded file.');
+    // Cleanup old file if requested. delete() already guards against a
+    // relative path escaping uploads/ (e.g. via '../'), so no separate
+    // containment check is needed here like the previous __DIR__-based
+    // version required.
+    if ($oldPath && strpos($oldPath, 'uploads/branding/') !== false) {
+        $storage->delete($oldPath);
     }
 
+    logger('info', 'SYSTEM', "Branding asset ({$type}) uploaded: {$publicUrl} by User ID {$userId}");
+
+    echo json_encode([
+        'success' => true,
+        'url' => $publicUrl,
+        'message' => 'File uploaded successfully.'
+    ]);
+
+} catch (RuntimeException $e) {
+    // Thrown by the storage layer for genuine internal failures (failed to
+    // write, object-storage upload rejected, etc.) - these can contain
+    // internal paths or bucket details, so log them and keep the response
+    // generic, unlike the validation exceptions below which are meant to
+    // reach the client as-is.
+    error_log('[upload_branding] ' . $e->getMessage());
+    http_response_code(500);
+    echo json_encode(['success' => false, 'message' => 'Upload failed']);
 } catch (Exception $e) {
+    // Deliberate, hand-written validation messages (bad format, too large,
+    // no file uploaded) - safe and useful to show the admin directly.
     http_response_code(400);
     echo json_encode(['success' => false, 'message' => $e->getMessage()]);
 }

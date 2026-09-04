@@ -1,17 +1,17 @@
 <?php
 // backend/social_auth.php
-require __DIR__ . '/cors_middleware.php';
-require __DIR__ . '/db.php';
-require __DIR__ . '/security.php';
-require_once __DIR__ . '/brand_settings.php';
-require __DIR__ . '/../vendor/autoload.php';
+require __DIR__ . '/../app/cors_middleware.php';
+require __DIR__ . '/../app/db.php';
+require __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/brand_settings.php';
+require __DIR__ . '/../app/vendor/autoload.php';
 
 use League\OAuth2\Client\Provider\GenericProvider;
 
 header('Content-Type: application/json');
 
 if (!isset($config) || !is_array($config)) {
-    $config = require_once __DIR__ . '/config.php';
+    $config = require_once __DIR__ . '/../app/config.php';
 }
 $provider = $_GET['provider'] ?? '';
 $code = $_GET['code'] ?? null;
@@ -222,7 +222,7 @@ try {
         }
     }
 
-    require_once __DIR__ . '/auth_login_log.php';
+    require_once __DIR__ . '/../app/auth_login_log.php';
     logSuccessfulAuthLogin($pdo, (int) $user['id'], $provider);
 
     // Set HttpOnly Cookie for session persistence (matches login.php)

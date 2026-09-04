@@ -425,6 +425,37 @@ export const createOrder = async (orderData) => {
     }
 };
 
+/**
+ * Proactive checkout reservation heartbeat.
+ * Deliberately uses a raw fetch (not apiFetch) so a stray 401 during a long
+ * checkout/payment flow doesn't trigger apiFetch's global 401 handling and
+ * log the customer out mid-payment - failures here are silent/best-effort.
+ * Still needs real auth headers + credentials, or authenticate() on the
+ * backend rejects every call and last_activity_at never refreshes.
+ */
+export const sendCheckoutHeartbeat = async (reference) => {
+    try {
+        await fetch(`${API_BASE_URL}/orders.php`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: getAuthHeaders(),
+            body: JSON.stringify({ action: 'heartbeat', reference }),
+        });
+    } catch (error) {
+        // Silent fail - heartbeat is best-effort, next tick will retry
+    }
+};
+
+/**
+ * Proactive reservation release beacon (fires on tab close / navigation away).
+ * navigator.sendBeacon can't set custom headers, so this relies on the
+ * backend's cookie fallback (ehub_session) rather than X-Session-Token.
+ */
+export const sendCheckoutCancelBeacon = (reference) => {
+    const data = JSON.stringify({ action: 'cancel', reference });
+    navigator.sendBeacon(`${API_BASE_URL}/orders.php`, data);
+};
+
 export const fetchOrders = async (userId) => {
     try {
         const response = await apiFetch(`${API_BASE_URL}/orders.php?user_id=${userId}`, getFetchOptions());

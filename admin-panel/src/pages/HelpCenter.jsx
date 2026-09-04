@@ -402,9 +402,9 @@ export default function HelpCenter() {
               <StepList
                 items={[
                   'New orders arrive with status Pending. Move them to Processing once picking and packing begins.',
-                  'When packed and ready, set status to Shipped (delivery) or Ready for Pickup depending on how the customer chose to receive it.',
-                  'For pickup orders, confirm collection by marking the order Completed — inventory was already reserved at purchase time.',
-                  'If a customer cancels before shipping, use Cancel Order — the reserved inventory is released back to stock automatically.',
+                  'Use the picker workflow (Received → Picked → Ready) to track packing progress - the last step is labeled "Mark Dispatched" for door-to-door orders or "Mark Ready for Pickup" for in-store pickup orders.',
+                  'Once ready, both delivery and pickup orders are finalized the same way: enter the 6-digit code the customer received by email/SMS under Delivery/Pickup Verification. This marks the order Delivered/Completed and cannot be skipped.',
+                  'If a customer cancels before that point, use Cancel Order — the reserved inventory is released back to stock automatically.',
                   'Filter by status, date range, or customer name to manage high-volume queues efficiently.',
                   'Order notes entered by the customer (e.g. delivery instructions) appear on the order detail row.',
                 ]}

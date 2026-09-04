@@ -1,7 +1,7 @@
 <?php
 // backend/recover_account.php
-require_once 'db.php';
-require_once 'security.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
@@ -123,7 +123,7 @@ try {
 
     logger('ok', 'AUTH', "User {$user['email']} recovered their account and logged in successfully.");
 
-    require_once __DIR__ . '/auth_login_log.php';
+    require_once __DIR__ . '/../app/auth_login_log.php';
     logSuccessfulAuthLogin($pdo, (int) $user['id'], 'local');
 
     echo json_encode([

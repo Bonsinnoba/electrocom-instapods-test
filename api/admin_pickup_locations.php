@@ -1,7 +1,7 @@
 <?php
-require_once 'cors_middleware.php';
-require_once 'db.php';
-require_once 'security.php';
+require_once __DIR__ . '/../app/cors_middleware.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
 
 header('Content-Type: application/json');
 

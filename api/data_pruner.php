@@ -3,9 +3,9 @@
 // Data pruning and archiving system
 // Run via: php /path/to/api/data_pruner.php --type=daily|weekly|monthly
 
-require 'db.php';
-require 'security.php';
-require_once 'data_pruning_config.php';
+require __DIR__ . '/../app/db.php';
+require __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/data_pruning_config.php';
 
 // Parse command line arguments
 $options = getopt('', ['type:', 'dry-run', 'force']);
@@ -13,7 +13,7 @@ $type = $options['type'] ?? 'daily';
 $dryRun = isset($options['dry-run']);
 $force = isset($options['force']);
 
-$config = require 'data_pruning_config.php';
+$config = require __DIR__ . '/../app/data_pruning_config.php';
 
 // Log file
 $logFile = __DIR__ . '/logs/data_pruning.log';

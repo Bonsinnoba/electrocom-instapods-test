@@ -2,8 +2,8 @@
 // api/change_password.php
 // Allows an authenticated user to change their own password.
 
-require_once 'db.php';
-require_once 'security.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
 
 header('Content-Type: application/json');
 checkRateLimit($pdo, 10, 3600, 'change_password');

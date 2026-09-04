@@ -8,8 +8,8 @@
  * will retry processing failed webhook events.
  */
 
-require_once 'db.php';
-require_once 'order_utils.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/order_utils.php';
 
 $heartbeatFile = __DIR__ . '/data/webhook_worker_heartbeat.txt';
 $heartbeatDir = dirname($heartbeatFile);
@@ -154,7 +154,7 @@ try {
 
             if ($status === 'failed') {
                 try {
-                    require_once 'notifications.php';
+                    require_once __DIR__ . '/../app/notifications.php';
                     $notif = new NotificationService();
                     $notif->logAdminNotification(
                         '⚠ Webhook DLQ Alert – Action Required',

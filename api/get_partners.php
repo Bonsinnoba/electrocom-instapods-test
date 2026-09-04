@@ -1,7 +1,7 @@
 <?php
 // backend/get_partners.php
-require_once 'cors_middleware.php';
-require_once 'db.php';
+require_once __DIR__ . '/../app/cors_middleware.php';
+require_once __DIR__ . '/../app/db.php';
 
 header('Content-Type: application/json');
 header('Cache-Control: no-cache, no-store, must-revalidate');

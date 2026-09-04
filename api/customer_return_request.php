@@ -5,9 +5,9 @@
  * Creates a pending return record that admins can review and approve.
  */
 
-require_once 'db.php';
-require_once 'security.php';
-require_once 'order_utils.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/order_utils.php';
 
 header('Content-Type: application/json');
 

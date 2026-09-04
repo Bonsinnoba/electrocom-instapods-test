@@ -1,9 +1,9 @@
 <?php
 // api/data_retention_api.php
 // API endpoint for managing data retention policies
-require 'db.php';
-require 'security.php';
-require_once 'data_pruning_config.php';
+require __DIR__ . '/../app/db.php';
+require __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/data_pruning_config.php';
 
 header('Content-Type: application/json');
 
@@ -13,7 +13,7 @@ try {
     $userName = getUserName($userId, $pdo);
 
     $method = $_SERVER['REQUEST_METHOD'];
-    $config = require 'data_pruning_config.php';
+    $config = require __DIR__ . '/../app/data_pruning_config.php';
 
     if ($method === 'GET') {
         $action = $_GET['action'] ?? 'status';

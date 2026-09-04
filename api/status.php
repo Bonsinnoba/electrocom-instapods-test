@@ -3,7 +3,7 @@
  * ElectrCom - System Status & Health Check
  */
 
-require_once 'db.php';
+require_once __DIR__ . '/../app/db.php';
 
 header('Content-Type: application/json');
 

@@ -1,10 +1,10 @@
 <?php
 // backend/forgot_password.php
-require_once 'db.php';
-require_once 'security.php';
-require_once 'notifications.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/notifications.php';
 require_once __DIR__ . '/email/EmailEngine.php';
-require_once __DIR__ . '/brand_settings.php';
+require_once __DIR__ . '/../app/brand_settings.php';
 
 // Rate limit: 4 password reset attempts per IP per hour
 checkRateLimit($pdo, 4, 3600);

@@ -3,6 +3,14 @@
 // Restore data from archives
 // Run via: php /path/to/api/archive_restore.php --table=orders --archive=orders_20250527_120000.json.gz
 
+// This restores data into live tables and was previously reachable over the
+// web with no auth check at all (relying only on getopt() returning empty
+// for --table/--archive when hit via a URL). CLI-only, explicitly enforced.
+if (php_sapi_name() !== 'cli') {
+    http_response_code(403);
+    exit('This script can only be run from the command line.');
+}
+
 require 'db.php';
 require 'security.php';
 require_once 'data_pruning_config.php';

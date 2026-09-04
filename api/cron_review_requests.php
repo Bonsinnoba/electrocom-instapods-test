@@ -3,10 +3,10 @@
 // This script sends automated review requests for delivered orders.
 // Should be run via cron (e.g., once daily or every few hours).
 
-require_once 'db.php';
-require_once 'notifications.php';
-require_once 'order_utils.php';
-require_once __DIR__ . '/brand_settings.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/notifications.php';
+require_once __DIR__ . '/../app/order_utils.php';
+require_once __DIR__ . '/../app/brand_settings.php';
 
 $output = [];
 $output[] = "Starting Automated Review Request Scan - " . date('Y-m-d H:i:s');

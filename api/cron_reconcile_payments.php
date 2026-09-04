@@ -8,8 +8,8 @@
 // Define CLI mode
 define('CLI_SCRIPT', true);
 
-require_once 'db.php';
-require_once 'order_utils.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/order_utils.php';
 
 if (php_sapi_name() !== 'cli') {
     http_response_code(403);

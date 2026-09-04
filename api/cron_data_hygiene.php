@@ -3,7 +3,7 @@
  * Stale cart/session hygiene and queue archival.
  * Run daily: php cron_data_hygiene.php
  */
-require_once 'db.php';
+require_once __DIR__ . '/../app/db.php';
 
 $report = ['abandoned_carts_marked' => 0, 'abandoned_carts_deleted' => 0, 'queue_archived' => 0, 'idempotency_pruned' => 0];
 

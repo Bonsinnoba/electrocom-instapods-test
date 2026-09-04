@@ -9,11 +9,11 @@
  * POST → saves updated settings to database (invalidates cache)
  */
 
-require 'cors_middleware.php';
-require 'db.php';
-require 'security.php';
-require_once __DIR__ . '/cache.php';
-require_once __DIR__ . '/brand_settings.php';
+require __DIR__ . '/../app/cors_middleware.php';
+require __DIR__ . '/../app/db.php';
+require __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/cache.php';
+require_once __DIR__ . '/../app/brand_settings.php';
 header('Content-Type: application/json');
 
 // Authenticate and Require Roles

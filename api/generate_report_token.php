@@ -4,9 +4,9 @@
  * Generates a short-lived, one-time use download token for the staff report.
  */
 
-require 'cors_middleware.php';
-require 'db.php';
-require 'security.php';
+require __DIR__ . '/../app/cors_middleware.php';
+require __DIR__ . '/../app/db.php';
+require __DIR__ . '/../app/security.php';
 
 header('Content-Type: application/json');
 

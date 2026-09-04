@@ -2,9 +2,9 @@
 /**
  * POS in-store returns: handles both POS orders (within 48 hours) and online orders (within 7 days)
  */
-require_once 'db.php';
-require_once 'security.php';
-require_once 'order_utils.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/order_utils.php';
 
 header('Content-Type: application/json');
 

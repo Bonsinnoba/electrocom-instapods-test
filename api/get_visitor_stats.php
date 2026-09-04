@@ -9,7 +9,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit;
 }
 
-require_once 'db.php';
+require_once __DIR__ . '/../app/db.php';
 
 try {
     // Get total unique visitors

@@ -3,8 +3,8 @@
  * Delivery analytics for queued email/SMS (broadcast + transactional when payload tagged).
  * "Delivered" aligns with queue status `sent` (provider-level delivery is not tracked here).
  */
-require_once 'db.php';
-require_once 'security.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
 
 header('Content-Type: application/json');
 

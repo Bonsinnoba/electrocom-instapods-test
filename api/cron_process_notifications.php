@@ -4,8 +4,8 @@
  * Run via cron or manual trigger: php cron_process_notifications.php
  */
 
-require_once 'db.php';
-require_once 'notifications.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/notifications.php';
 
 ensure_notification_queue_table($pdo);
 $notifier = new NotificationService();

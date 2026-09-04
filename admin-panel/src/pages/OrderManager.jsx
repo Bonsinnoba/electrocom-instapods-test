@@ -674,10 +674,13 @@ export default function OrderManager() {
               
 
               {canUsePickerWorkflow ? (() => {
+                const isPickupOrder = (selectedOrder.delivery_method || 'pickup') === 'pickup';
                 const stageDefs = [
                   { key: 'received',   label: 'Mark Order Received', icon: <Clock size={14} />,   bg: 'var(--warning-bg)', color: 'var(--warning)' },
                   { key: 'picked',     label: 'Mark Items Picked',   icon: <Package size={14} />, bg: 'var(--info-bg)',    color: 'var(--accent-blue)' },
-                  { key: 'dispatched', label: 'Mark Dispatched',     icon: <Truck size={14} />,   bg: 'var(--success-bg)', color: 'var(--success)' },
+                  isPickupOrder
+                    ? { key: 'dispatched', label: 'Mark Ready for Pickup', icon: <CheckCircle size={14} />, bg: 'var(--success-bg)', color: 'var(--success)' }
+                    : { key: 'dispatched', label: 'Mark Dispatched',        icon: <Truck size={14} />,       bg: 'var(--success-bg)', color: 'var(--success)' },
                 ];
                 const currentIndex = pickerStageOrder.indexOf(selectedOrder.picker_stage); // -1 if not started
 
@@ -696,7 +699,7 @@ export default function OrderManager() {
                             {i <= currentIndex ? '✓' : i + 1}
                           </div>
                           <span style={{ fontSize: '10px', fontWeight: 700, color: i <= currentIndex ? 'var(--success)' : 'var(--text-muted)' }}>
-                            {s.key === 'dispatched' ? 'Dispatched' : s.key === 'picked' ? 'Picked' : 'Received'}
+                            {s.key === 'dispatched' ? (isPickupOrder ? 'Ready' : 'Dispatched') : s.key === 'picked' ? 'Picked' : 'Received'}
                           </span>
                         </div>
                       ))}
@@ -789,10 +792,12 @@ export default function OrderManager() {
               )}
             </section>
 
-            {selectedOrder.status.toLowerCase() === 'shipped' && !isPicker && (
+            {selectedOrder.status.toLowerCase() === 'shipped' && !isPicker && (() => {
+              const isPickupOrder = (selectedOrder.delivery_method || 'pickup') === 'pickup';
+              return (
               <section className="animate-fade-in">
                 <h3 style={{ fontSize: '14px', fontWeight: 700, color: 'var(--warning)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <ShieldCheck size={16} /> Delivery Verification
+                  <ShieldCheck size={16} /> {isPickupOrder ? 'Pickup Verification' : 'Delivery Verification'}
                 </h3>
                 <div className="card" style={{ 
                   padding: '20px', 
@@ -819,11 +824,14 @@ export default function OrderManager() {
                      </button>
                    </div>
                    <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '12px', lineHeight: '1.4' }}>
-                     The customer received this unique code via email and SMS. Verification is required to finalize delivery.
+                     {isPickupOrder
+                       ? 'The customer received this unique code via email and SMS. Ask them for it before handing over their order.'
+                       : 'The customer received this unique code via email and SMS. Verification is required to finalize delivery.'}
                    </p>
                 </div>
               </section>
-            )}
+              );
+            })()}
           </div>
         </div>
       )}

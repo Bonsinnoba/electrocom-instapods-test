@@ -2,9 +2,10 @@
 // api/upload_image.php
 // Upload and optimize images
 
-require_once 'db.php';
-require_once 'security.php';
-require_once 'image_optimizer.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/image_optimizer.php';
+require_once __DIR__ . '/../app/storage.php';
 
 header('Content-Type: application/json');
 
@@ -16,6 +17,12 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 // Must be authenticated
 $userId = authenticate($pdo);
+
+// Role check - this endpoint previously had none, meaning any logged-in
+// customer account (not just staff) could call it directly, even though
+// no UI currently does. Matches the role list used by the other generic
+// content-image upload endpoints (admin_slider.php, admin_partners.php).
+requireRole(['store_manager', 'marketing'], $pdo);
 
 // Validate CSRF token
 $csrfToken = getCSRFTokenFromRequest();
@@ -43,47 +50,51 @@ if (!$validatedFile) {
     exit;
 }
 
-// Create upload directory if it doesn't exist
-$uploadDir = __DIR__ . '/public/uploads/';
-if (!is_dir($uploadDir)) {
-    mkdir($uploadDir, 0755, true);
-}
-
 // Generate unique filename
 $extension = pathinfo($validatedFile['name'], PATHINFO_EXTENSION);
 $filename = uniqid('img_', true) . '.' . $extension;
-$destination = $uploadDir . $filename;
 
-// Optimize and save image
+// Optimize into a local temp file first - GD/Imagick need a real filesystem
+// path to write to, regardless of which storage backend ultimately holds
+// the result. The storage abstraction takes over from here: local disk
+// just moves this into place (unchanged from previous behavior); an
+// object-storage backend uploads its bytes and removes the temp copy.
+$tempDestination = sys_get_temp_dir() . '/' . $filename;
+
 try {
     $optimizer = new ImageOptimizer();
-    $success = $optimizer->optimize($validatedFile['tmp_name'], $destination, true);
-    
+    $success = $optimizer->optimize($validatedFile['tmp_name'], $tempDestination, true);
+
     if (!$success) {
         http_response_code(500);
         echo json_encode(['success' => false, 'message' => 'Failed to optimize image']);
         exit;
     }
-    
-    // Get the optimized path (might be WebP)
-    $optimizedPath = ImageOptimizer::getOptimizedPath($destination);
-    $relativePath = str_replace(__DIR__, '', $optimizedPath);
-    
-    // Remove leading slash if present
-    $relativePath = ltrim($relativePath, '/');
-    
+
+    // Optimizer may have converted to WebP - getOptimizedPath() tells us
+    // which file it actually wrote.
+    $optimizedTempPath = ImageOptimizer::getOptimizedPath($tempDestination);
+    $finalFilename = basename($optimizedTempPath);
+    $fileSize = filesize($optimizedTempPath);
+    $format = pathinfo($optimizedTempPath, PATHINFO_EXTENSION);
+
+    $storage = getStorage();
+    $relativePath = $storage->save($optimizedTempPath, 'general', $finalFilename);
+    $url = $storage->getUrl($relativePath);
+
     echo json_encode([
         'success' => true,
         'message' => 'Image uploaded and optimized successfully',
         'data' => [
-            'path' => $relativePath,
+            'path' => $url,
             'original_name' => $validatedFile['name'],
-            'size' => filesize($optimizedPath),
-            'format' => pathinfo($optimizedPath, PATHINFO_EXTENSION)
+            'size' => $fileSize,
+            'format' => $format
         ]
     ]);
 } catch (Exception $e) {
+    error_log('[upload_image] ' . $e->getMessage());
     http_response_code(500);
-    echo json_encode(['success' => false, 'message' => 'Image processing failed: ' . $e->getMessage()]);
+    echo json_encode(['success' => false, 'message' => 'Image processing failed']);
     exit;
 }

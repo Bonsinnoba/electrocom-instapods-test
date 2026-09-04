@@ -1,8 +1,8 @@
 <?php
 // backend/register.php
-require_once 'db.php';
-require_once 'security.php';
-require_once __DIR__ . '/brand_settings.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/brand_settings.php';
 
 $globalSettings = eh_merged_super_settings();
 
@@ -90,7 +90,7 @@ try {
 
     if ($requireVerif) {
         // Dispatch verification code
-        require_once 'notifications.php';
+        require_once __DIR__ . '/../app/notifications.php';
         $notifier = new NotificationService();
         $bn = eh_brand_site_name();
         $subject = "Your {$bn} Verification Code";

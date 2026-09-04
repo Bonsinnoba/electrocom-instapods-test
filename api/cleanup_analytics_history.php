@@ -9,8 +9,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit;
 }
 
-require_once 'db.php';
-require 'security.php';
+require_once __DIR__ . '/../app/db.php';
+require __DIR__ . '/../app/security.php';
 
 try {
     $userId = requireRole('super', $pdo);

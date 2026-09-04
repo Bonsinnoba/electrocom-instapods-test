@@ -1,6 +1,6 @@
 <?php
-require_once 'db.php';
-require_once 'security.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
 
 header('Content-Type: application/json');
 
@@ -63,7 +63,7 @@ try {
     }
 
     // 3. Create POS Order
-    require_once 'order_utils.php';
+    require_once __DIR__ . '/../app/order_utils.php';
     ensure_delivered_at_column($pdo);
     $stmt = $pdo->prepare("
         INSERT INTO orders (
@@ -75,7 +75,7 @@ try {
     $orderId = $pdo->lastInsertId();
 
     // 4. Process Items & Deduct Stock
-    require_once 'inventory_utils.php';
+    require_once __DIR__ . '/../app/inventory_utils.php';
     $insertItem = $pdo->prepare("INSERT INTO order_items (order_id, product_id, quantity, price_at_purchase) VALUES (?, ?, ?, ?)");
     $updateStock = $pdo->prepare("UPDATE products SET stock_quantity = stock_quantity - ? WHERE id = ?");
 
@@ -101,7 +101,7 @@ try {
         $priceStmt->execute([$pId]);
         $priceData = $priceStmt->fetch(PDO::FETCH_ASSOC);
 
-        require_once 'order_utils.php'; 
+        require_once __DIR__ . '/../app/order_utils.php'; 
         $price = function_exists('getEffectivePrice') ? getEffectivePrice($priceData) : (float)$priceData['price'];
 
         $insertItem->execute([$orderId, $pId, $qty, $price]);

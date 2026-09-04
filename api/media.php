@@ -4,7 +4,7 @@
  * as a static directory.
  */
 
-require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/../app/config.php';
 
 $relativePath = trim((string)($_GET['path'] ?? ''));
 $relativePath = ltrim(str_replace('\\', '/', $relativePath), '/');

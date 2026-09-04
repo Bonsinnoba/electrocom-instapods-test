@@ -1,12 +1,12 @@
 <?php
 
-require_once __DIR__ . '/../security.php';
-require_once __DIR__ . '/../brand_settings.php';
+require_once __DIR__ . '/../../app/security.php';
+require_once __DIR__ . '/../../app/brand_settings.php';
 
 use PHPMailer\PHPMailer\Exception;
 use PHPMailer\PHPMailer\PHPMailer;
 
-require_once __DIR__ . '/../../vendor/autoload.php';
+require_once __DIR__ . '/../../app/vendor/autoload.php';
 
 class EmailEngine
 {
@@ -17,7 +17,7 @@ class EmailEngine
     public function __construct($pdo, array $config = [])
     {
         $this->pdo = $pdo;
-        $this->config = !empty($config) ? $config : (require __DIR__ . '/../config.php');
+        $this->config = !empty($config) ? $config : (require __DIR__ . '/../../app/config.php');
         $this->superSettings = function_exists('eh_merged_super_settings') ? eh_merged_super_settings() : [];
     }
 

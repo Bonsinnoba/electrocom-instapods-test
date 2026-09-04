@@ -1,6 +1,6 @@
 <?php
-require_once 'db.php';
-require_once 'security.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
 
 header('Content-Type: application/json');
 
@@ -116,7 +116,7 @@ try {
             $pdo->prepare("UPDATE orders SET payment_reference = ? WHERE id = ?")->execute([$reference, $orderId]);
         }
 
-        require_once 'order_utils.php';
+        require_once __DIR__ . '/../app/order_utils.php';
         completeOrder($orderId, $pdo);
         $message = "Order verification complete";
     } else {

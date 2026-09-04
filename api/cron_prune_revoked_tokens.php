@@ -9,7 +9,7 @@
  * Recommended crontab: 0 2 * * * php /path/to/api/cron_prune_revoked_tokens.php
  */
 
-require_once 'db.php';
+require_once __DIR__ . '/../app/db.php';
 
 try {
     // Delete tokens that have expired (their natural expiration time has passed)

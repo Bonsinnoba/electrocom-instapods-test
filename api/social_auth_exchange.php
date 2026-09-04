@@ -4,7 +4,7 @@
 // Uses file-based storage (not PHP sessions) so the code is readable
 // regardless of cross-origin session continuity issues.
 
-require __DIR__ . '/cors_middleware.php';
+require __DIR__ . '/../app/cors_middleware.php';
 
 header('Content-Type: application/json');
 

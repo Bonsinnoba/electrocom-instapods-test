@@ -7,10 +7,10 @@
  * Body: { "resources": ["products", "categories", "settings", "notifications"] }
  */
 
-require 'db.php';
-require 'cache.php';
-require 'cors_middleware.php';
-require 'security.php';
+require __DIR__ . '/../app/db.php';
+require __DIR__ . '/../app/cache.php';
+require __DIR__ . '/../app/cors_middleware.php';
+require __DIR__ . '/../app/security.php';
 header('Content-Type: application/json');
 
 $body = json_decode(file_get_contents('php://input'), true);
@@ -43,7 +43,7 @@ $response = [
 // Products
 if (in_array('products', $requestedResources)) {
     try {
-        require_once 'inventory_utils.php';
+        require_once __DIR__ . '/../app/inventory_utils.php';
         lazyCancelOrders($pdo);
         
         $stmt = $pdo->query("
@@ -113,7 +113,7 @@ if (in_array('categories', $requestedResources)) {
 // Settings
 if (in_array('settings', $requestedResources)) {
     try {
-        require_once 'brand_settings.php';
+        require_once __DIR__ . '/../app/brand_settings.php';
         $settings = eh_merged_super_settings();
         $response['data']['settings'] = $settings;
     } catch (Exception $e) {

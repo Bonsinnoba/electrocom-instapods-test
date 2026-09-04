@@ -1,6 +1,6 @@
 <?php
 header('Content-Type: application/json');
-require_once 'db.php';
+require_once __DIR__ . '/../app/db.php';
 
 try {
     $stmt = $pdo->prepare("SELECT * FROM categories ORDER BY display_order ASC, name ASC");

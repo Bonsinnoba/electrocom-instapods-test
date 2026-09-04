@@ -1,8 +1,8 @@
 <?php
 // backend/invoice.php — Generates a printable HTML invoice for an order
-require_once 'db.php';
-require_once 'security.php';
-require_once __DIR__ . '/brand_settings.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/brand_settings.php';
 
 $userId = authenticate($pdo);
 $orderId = (int)($_GET['order_id'] ?? 0);

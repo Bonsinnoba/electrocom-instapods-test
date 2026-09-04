@@ -8,9 +8,9 @@
  * Prevents webhook silent death if server crashes during processing.
  */
 
-require_once 'db.php';
-require_once 'security.php';
-require_once 'order_utils.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/order_utils.php';
 
 // Disable error reporting for cleaner output to Paystack
 error_reporting(0);
@@ -217,10 +217,10 @@ try {
             if ($newStatus === 'failed') {
                 try {
                     require_once __DIR__ . '/email/EmailEngine.php';
-                    require_once __DIR__ . '/notifications.php';
-                    require_once __DIR__ . '/config.php';
+                    require_once __DIR__ . '/../app/notifications.php';
+                    require_once __DIR__ . '/../app/config.php';
 
-                    $config = require __DIR__ . '/config.php';
+                    $config = require __DIR__ . '/../app/config.php';
 
                     // Fetch customer details via the order
                     $custStmt = $pdo->prepare('

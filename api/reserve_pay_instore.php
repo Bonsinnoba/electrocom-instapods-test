@@ -1,7 +1,7 @@
 <?php
-require_once 'db.php';
-require_once 'security.php';
-require_once 'inventory_utils.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/inventory_utils.php';
 
 header('Content-Type: application/json');
 

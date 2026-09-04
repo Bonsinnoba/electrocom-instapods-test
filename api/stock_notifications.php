@@ -1,6 +1,6 @@
 <?php
 header('Content-Type: application/json');
-require_once 'config.php';
+require_once __DIR__ . '/../app/config.php';
 require_once 'auth.php';
 
 // Get request method

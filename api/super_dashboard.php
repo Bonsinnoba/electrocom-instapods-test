@@ -10,10 +10,10 @@
  *                server_health, auth_origins, error_log_tail
  */
 
-require_once 'cors_middleware.php';
-require_once 'db.php';
-require_once 'security.php';
-require_once __DIR__ . '/auth_login_log.php';
+require_once __DIR__ . '/../app/cors_middleware.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/auth_login_log.php';
 header('Content-Type: application/json');
 
 

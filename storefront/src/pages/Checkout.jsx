@@ -6,11 +6,10 @@ import { useNavigate, Link, useLocation, Navigate } from 'react-router-dom';
 import TransitionLink from '../components/TransitionLink';
 import { CreditCard, Truck, ShieldCheck, ArrowLeft, ChevronRight, CheckCircle, Smartphone, MapPin, Tag } from 'lucide-react';
 import { useSettings } from '../context/SettingsContext';
-import { createOrder, fetchPickupLocations, getShippingFee } from '../services/api';
+import { createOrder, fetchPickupLocations, getShippingFee, sendCheckoutHeartbeat, sendCheckoutCancelBeacon } from '../services/api';
 
 import { usePaystackPayment } from 'react-paystack';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 const PAYSTACK_PUBLIC_KEY = import.meta.env.VITE_PAYSTACK_PUBLIC_KEY || '';
 
 const GHANA_REGIONS = [
@@ -420,12 +419,11 @@ export default function Checkout() {
 
     // 1. Activity Heartbeat (Every 30 seconds)
     const interval = setInterval(() => {
-      fetch(`${API_BASE_URL}/orders.php`, {
-        method: 'POST',
-        body: JSON.stringify({ action: 'heartbeat', reference: paystackConfig.reference }),
-        headers: { 'Content-Type': 'application/json' }
-      }).catch(() => {}); // Silent fail
+      sendCheckoutHeartbeat(paystackConfig.reference);
     }, 30000);
+    // Fire one immediately too, so last_activity_at is fresh the instant
+    // payment starts rather than waiting up to 30s for the first tick.
+    sendCheckoutHeartbeat(paystackConfig.reference);
 
     // 2. Proactive Release (Beacon on Window Close)
     const handleVisibilityChange = () => {
@@ -435,9 +433,7 @@ export default function Checkout() {
     };
 
     const handleBeforeUnload = () => {
-      // Navigator.sendBeacon is reliable for tab closing
-      const data = JSON.stringify({ action: 'cancel', reference: paystackConfig.reference });
-      navigator.sendBeacon(`${API_BASE_URL}/orders.php`, data);
+      sendCheckoutCancelBeacon(paystackConfig.reference);
     };
 
     window.addEventListener('beforeunload', handleBeforeUnload);

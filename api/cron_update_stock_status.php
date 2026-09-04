@@ -4,8 +4,8 @@
  * Automated hourly task to sync product visibility with stock levels.
  */
 
-require_once 'db.php';
-require_once 'security.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
 
 // Prevent concurrent cron runs using file-based lock
 $lockFile = __DIR__ . '/.cron_stock_status.lock';
@@ -44,7 +44,7 @@ try {
     $archivedWithStock = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
     if (!empty($archivedWithStock)) {
-        require_once 'notifications.php';
+        require_once __DIR__ . '/../app/notifications.php';
         $notifService = new NotificationService();
         $count = count($archivedWithStock);
         $names = implode(', ', array_map(function($p) { return $p['name']; }, array_slice($archivedWithStock, 0, 3)));
