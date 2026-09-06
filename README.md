@@ -1,52 +1,57 @@
-# ElectrCom
+# ElectroCom
 
-**ElectrCom** is a high-performance, decoupled retail ecosystem. It provides a robust backend API and specialized React applications for customers and administrators, designed to handle everything from stock automation to complex warehouse workflows.
+A PHP + React e-commerce platform: a REST API backend, a customer-facing storefront, and a staff admin panel.
 
----
-
-## 🏗️ Project Architecture
-
-```text
-/ElectrCom-project
-  ├── /api            (PHP 8.1+ REST API)
-  ├── /storefront     (React Customer Application)
-  ├── /admin-panel    (React Management Application)
+```
+/
+├── api/            PHP endpoints - the files a URL actually reaches (orders.php, login.php, ...)
+├── app/            PHP library code - db.php, security.php, config.php, vendor/, etc.
+│                   Never reachable by URL on any host, by design (see ARCHITECTURE.md)
+├── storefront/     Customer-facing React app (Vite)
+├── admin-panel/    Staff-facing React app (Vite)
+├── public/         Built frontend output lives here for deployment (public/ and public/admin/)
+└── ElectrCom_Development_Log.docx   Historical log of features/decisions as they were made - not a
+                                     setup guide, kept separately, appended to over time
 ```
 
----
+**Why `api/` and `app/` are separate:** this wasn't always the layout. It changed after a security
+review found that `db.php`, `security.php`, `config.php`, and similar files were sitting directly in
+the web-servable `api/` folder, reachable by anyone who requested them by URL - protected only by an
+`.htaccess` rule that turned out to likely not be enforced at all (see `ARCHITECTURE.md` for why).
+Everything in `app/` is a plain PHP library file, never meant to be hit by URL, and now physically
+cannot be regardless of server config. Everything actually callable by the frontends stays in `api/`.
 
-## 🚀 Getting Started
+## Documentation map
 
-### 1. Backend API Setup
-- Ensure **PHP 8.1+** and **MySQL 8.0+** are available.
-- Create a `.env` file in `/api` using the provided `.env.example`.
-- Run: `php -S localhost:8000` (for local development).
+- **[ENVIRONMENT.md](ENVIRONMENT.md)** - every environment variable, what it does, and why it matters.
+  Read this before configuring a new environment.
+- **[DEPLOYMENT.md](DEPLOYMENT.md)** - step-by-step deploy procedure, and the specific things that have
+  gone wrong before and are worth checking every time.
+- **[ARCHITECTURE.md](ARCHITECTURE.md)** - how the pieces fit together: the `api/`/`app/` split, the
+  self-healing schema pattern (and its real gotchas), the picker/pickup order-fulfillment flow, and
+  the object-storage abstraction for uploads.
+- **[api/email/README.md](api/email/README.md)** - the email engine specifically (SMTP/Mailgun/SendGrid,
+  the queue worker, templates).
 
-### 2. Frontend Applications
-Navigate to both `/storefront` and `/admin-panel` and run:
+## Quick start (local development)
+
+**Backend:**
+1. PHP 8.1+, MySQL/MariaDB, Composer.
+2. `composer install` (installs into `app/vendor/`, not the repo root - see `composer.json`).
+3. Copy `api/.env.example` to `api/.env` and fill in real values - see `ENVIRONMENT.md` for what each one does and which ones are actually required to boot.
+4. Import `api/schema.sql`, then every file under `api/migrations/` in numeric order. **Read the
+   "Setting up a fresh database" section of `DEPLOYMENT.md` first** - a few of these conflict with
+   each other and one column central to the storefront isn't created by any of them.
+5. `php -S localhost:8000 index.php` (the built-in server needs `index.php` as its router - it's the
+   same file the real deployment uses to route `/api/*` requests, so this matches production routing).
+
+**Frontends:**
 ```bash
-npm install
-npm run dev
+cd storefront && npm install && npm run dev     # or admin-panel
 ```
 
----
+## Production deployment
 
-## 📖 Essential Documentation
-
-For up-to-date technical details and deployment guides, please refer to:
-
-- **[TECHNICAL_OVERVIEW.md](TECHNICAL_OVERVIEW.md)**: A precise breakdown of system capabilities, security measures (Argon2id, IP-pinned JWT), and technical trade-offs.
-- **[PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md)**: Detailed configuration for server setup, SPA routing, and production environments.
-- **[PERFORMANCE_GUIDE.md](PERFORMANCE_GUIDE.md)**: Guidelines for maintaining sub-second load times and efficient asset management.
-
----
-
-## 🛡️ Security & Performance Highlights
-
-- **Argon2id + Pepper**: Industry-leading password security.
-- **IP-Pinned JWT**: Real-time session hijacking prevention.
-- **Stock Automation**: Efficient stock status synchronization without manual intervention.
-- **Lazy Loading**: Route-level code splitting for a premium customer experience.
-
----
-© 2026 ElectrCom. All rights reserved.
+See **[DEPLOYMENT.md](DEPLOYMENT.md)** - this covers the actual procedure, including the parts that
+are easy to get wrong (frontend builds happen locally, not on the server; Composer's vendor
+directory setting matters; a couple of specific things to verify after every deploy).

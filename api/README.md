@@ -1,67 +1,34 @@
-# ElectroCom Backend
+# API
 
-## Setup Instructions
+This folder contains only endpoint files - the ones a URL actually reaches (`orders.php`,
+`login.php`, `get_products.php`, and so on). Library code (`db.php`, `security.php`, `config.php`,
+`vendor/`) lives one level up in `app/` and is never reachable by URL. See `../ARCHITECTURE.md` for
+why, and `../ENVIRONMENT.md` / `../DEPLOYMENT.md` for configuration and setup.
 
-1.  **Database Setup**:
-    *   Create a MySQL database named `electrocom`.
-    *   Import the `schema.sql` file into your database (e.g., using phpMyAdmin or MySQL Workbench).
-    *   Import the `schema.sql` file into your database (e.g., using phpMyAdmin or MySQL Workbench).
-*   **Social login (optional)** – set up OAuth credentials for Google and/or GitHub in your provider consoles and add the corresponding keys/redirects to `.env.php` (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, etc.).  
-  The application uses the **`league/oauth2-client`** library to handle the OAuth flow.  
+## Endpoint conventions
 
-2.  **Configuration**:
-    *   Create a `.env` file using `.env.example` as a template.
-    *   Configure required environment variables:
-        - **Store Identity**: SITE_NAME, SITE_EMAIL, PHONE1, PHONE2, WHATSAPP
-        - **Assets**: SITE_LOGO_URL, FAVICON_URL
-        - **Email Provider**: EMAIL_PROVIDER, SMTP_* or MAILGUN_* or SENDGRID_* variables
-        - **Database**: DB_HOST, DB_USER, DB_PASS, DB_NAME
-    *   Update database credentials in `.env` (not in db.php).
-    *   Restart the PHP server after changing environment variables.
+- Every endpoint starts by requiring what it needs from `app/`, e.g. `require_once __DIR__ . '/../app/db.php';`.
+- Most endpoints require staff auth via `requireRole(['role1', 'role2'], $pdo)` (from `app/security.php`) -
+  a handful (`login.php`, `register.php`, `get_products.php`, `track_order.php`, and similar
+  genuinely-public ones) are intentionally open.
+- Endpoints that do real database writes generally use an explicit `beginTransaction()`/`commit()`
+  around the operation, with a guarded `rollBack()` in the catch block. If you add a new one and it
+  also calls `logger()`, see `../ARCHITECTURE.md`'s note on the self-healing schema pattern - it's
+  been the source of one real, subtle bug already.
 
-3.  **Running the Server**:
-    *   Ensure your PHP server (XAMPP, WAMP, or built-in) is running.
-    *   The API endpoints will be accessible at:
-        *   `http://localhost/electrocom/backend/products.php`
-        *   `http://localhost/electrocom/backend/auth.php`
-        *   `http://localhost/electrocom/backend/orders.php`
-    *   *Note: The exact URL depends on your server configuration and where you placed the project folder.*
+## Notable subfolders
 
-## API Endpoints
+- `email/` - the email engine (`EmailEngine.php`, templates). See `email/README.md`.
+- `migrations/` - versioned SQL migrations. See `../DEPLOYMENT.md`'s "Setting up a fresh database"
+  section before assuming these apply cleanly in order on their own.
+- `data/` - JSON cache/settings files, not PHP. Deliberately stayed here rather than moving to `app/`
+  during the security restructuring (see `../ARCHITECTURE.md`) since it's not executable code.
+- `uploads/` - local-disk file storage target (symlinked from `public/uploads`). See
+  `../ARCHITECTURE.md`'s note on the storage abstraction if you're touching upload handling.
 
-### 1. Products (`GET /products.php`)
-Returns a list of all products.
+## Cron jobs
 
-### 2. Authentication (`POST /auth.php`)
-**Register:**
-```json
-{
-  "action": "register",
-  "name": "Your Name",
-  "email": "email@example.com",
-  "password": "yourpassword"
-}
-```
-
-**Login:**
-```json
-{
-  "action": "login",
-  "email": "email@example.com",
-  "password": "yourpassword"
-}
-```
-
-### 3. Create Order (`POST /orders.php`)
-Creates a new order.
-```json
-{
-  "user_id": 1,
-  "total_amount": 100.00,
-  "items": [
-    { "id": 1, "quantity": 2, "price": 50.00 }
-  ],
-  "shipping_address": "123 Main St",
-  "payment_method": "card"
-}
-```
+Several files (`cron_*.php`) are meant to run on a schedule, not be hit by a browser - e.g.
+`cron_process_emails.php` (the email queue worker, see `email/README.md`),
+`cron_expire_missing_item_confirmations.php`, `cron_reconcile_payments.php`. Check each file's own
+header comment for its intended schedule before wiring up a cron entry.

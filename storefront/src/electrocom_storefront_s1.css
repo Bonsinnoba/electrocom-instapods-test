@@ -1,0 +1,341 @@
+/* ElectroCom Storefront S1
+   Global storefront cleanup: compact product discovery, stronger contrast,
+   calmer controls, and responsive sizing. Loaded after the existing styles.
+*/
+
+:root {
+  --s1-text: #101828;
+  --s1-muted: #667085;
+  --s1-border: #e4e7ec;
+  --s1-primary: #155eef;
+  --s1-success: #079455;
+}
+
+/* ---------- Global visual rhythm ---------- */
+body {
+  text-shadow: none;
+}
+
+/* The storefront uses white product/content surfaces even in dark theme.
+   Explicitly restore readable dark text inside those surfaces. */
+.dark-mode .product-card,
+.dark-mode .cart-item-card,
+.dark-mode .cart-summary-card,
+.dark-mode .form-section,
+.dark-mode .checkout-summary,
+.dark-mode .order-summary,
+.dark-mode .checkout-order-summary,
+.dark-mode .filter-panel,
+.dark-mode .desktop-filters,
+.dark-mode .shop-secondary-nav,
+.dark-mode .product-modal,
+.dark-mode .drawer,
+.dark-mode .notification-panel,
+.dark-mode .flash-sale-banner,
+.dark-mode .coupon-banner,
+.dark-mode .home-side-recommendations {
+  color: var(--s1-text) !important;
+}
+
+.dark-mode .product-card h1,
+.dark-mode .product-card h2,
+.dark-mode .product-card h3,
+.dark-mode .product-card h4,
+.dark-mode .product-card h5,
+.dark-mode .product-card h6,
+.dark-mode .product-card p,
+.dark-mode .product-card span,
+.dark-mode .product-card small,
+.dark-mode .cart-item-card h1,
+.dark-mode .cart-item-card h2,
+.dark-mode .cart-item-card h3,
+.dark-mode .cart-item-card p,
+.dark-mode .cart-item-card span,
+.dark-mode .cart-summary-card h1,
+.dark-mode .cart-summary-card h2,
+.dark-mode .cart-summary-card h3,
+.dark-mode .cart-summary-card p,
+.dark-mode .cart-summary-card span,
+.dark-mode .form-section h1,
+.dark-mode .form-section h2,
+.dark-mode .form-section h3,
+.dark-mode .form-section h4,
+.dark-mode .form-section p,
+.dark-mode .form-section span,
+.dark-mode .checkout-summary h1,
+.dark-mode .checkout-summary h2,
+.dark-mode .checkout-summary h3,
+.dark-mode .checkout-summary p,
+.dark-mode .checkout-summary span,
+.dark-mode .order-summary h1,
+.dark-mode .order-summary h2,
+.dark-mode .order-summary h3,
+.dark-mode .order-summary p,
+.dark-mode .order-summary span,
+.dark-mode .checkout-order-summary h1,
+.dark-mode .checkout-order-summary h2,
+.dark-mode .checkout-order-summary h3,
+.dark-mode .checkout-order-summary p,
+.dark-mode .checkout-order-summary span {
+  color: var(--s1-text) !important;
+  text-shadow: none !important;
+}
+
+.dark-mode .product-card .product-price,
+.dark-mode .cart-summary-card .summary-total,
+.dark-mode .checkout-summary .summary-total,
+.dark-mode .order-summary .summary-total {
+  color: var(--s1-text) !important;
+}
+
+.dark-mode .product-card .product-price.sale,
+.dark-mode .product-card .sale-price {
+  color: var(--s1-primary) !important;
+}
+
+.dark-mode .product-card .product-original-price {
+  color: var(--s1-muted) !important;
+}
+
+.dark-mode .product-card .stock-urgency-pulse {
+  color: var(--danger) !important;
+}
+
+/* ---------- Product discovery ---------- */
+.product-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 14px !important;
+}
+
+.product-grid > * {
+  min-width: 0;
+}
+
+.product-card {
+  border-radius: 12px !important;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04) !important;
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease !important;
+}
+
+.product-card:hover {
+  transform: translateY(-2px) !important;
+  box-shadow: 0 10px 24px rgba(16, 24, 40, 0.10) !important;
+}
+
+/* ProductCard supplies the image wrapper with an inline 1:1 ratio.
+   Slightly shorter imagery gives the catalog a denser, more retail-like rhythm. */
+.product-card > div:first-child {
+  aspect-ratio: 1 / 0.88 !important;
+}
+
+.product-card .product-image {
+  object-fit: cover !important;
+}
+
+.product-card .product-info {
+  padding: 10px 11px 11px !important;
+}
+
+.product-card .product-info h3,
+.product-card .product-name {
+  font-size: 14px !important;
+  line-height: 1.3 !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.01em;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.product-card .product-info p[style*="fontWeight: 800"],
+.product-card .product-price {
+  font-size: 16px !important;
+}
+
+.product-card .wishlist-btn,
+.product-card .add-to-cart-btn {
+  width: 34px !important;
+  height: 34px !important;
+  top: 9px !important;
+}
+
+.product-card .add-to-cart-btn {
+  left: 9px !important;
+}
+
+.product-card .wishlist-btn {
+  right: 9px !important;
+}
+
+.product-card .compare-btn {
+  width: 30px !important;
+  height: 30px !important;
+  right: 8px !important;
+  bottom: 8px !important;
+}
+
+.product-card .wishlist-btn svg,
+.product-card .add-to-cart-btn svg {
+  width: 17px !important;
+  height: 17px !important;
+}
+
+.product-card .compare-btn svg {
+  width: 13px !important;
+  height: 13px !important;
+}
+
+/* Keep the stock signal useful without making it dominate the card. */
+.product-card .product-info p[style*="fontSize: '11px'"] {
+  margin-top: 4px !important;
+}
+
+/* ---------- Home layout ---------- */
+.home-layout-container.has-sidebar {
+  grid-template-columns: minmax(0, 1fr) 300px !important;
+  gap: 20px !important;
+}
+
+.home-side-recommendations {
+  padding: 16px !important;
+  border-radius: 16px !important;
+}
+
+.home-main-content > h2,
+.home-main-content .section-title {
+  margin-bottom: 14px !important;
+}
+
+/* ---------- Shop layout ---------- */
+.shop-container {
+  grid-template-columns: 230px minmax(0, 1fr) !important;
+  gap: 22px !important;
+}
+
+.shop-content-area {
+  gap: 16px !important;
+}
+
+.shop-content-area h1 {
+  font-size: 30px !important;
+}
+
+/* ---------- Header ---------- */
+.search-bar,
+.header-search,
+.search-input,
+.search-container input {
+  min-height: 46px !important;
+}
+
+/* ---------- Hero remains admin-controlled ---------- */
+.hero-slider {
+  margin-bottom: 2px;
+}
+
+/* ---------- Tablet ---------- */
+@media (max-width: 1199px) {
+  .product-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+
+  .home-layout-container.has-sidebar {
+    grid-template-columns: minmax(0, 1fr) 280px !important;
+  }
+}
+
+@media (max-width: 899px) {
+  .home-layout-container.has-sidebar {
+    display: flex !important;
+    gap: 24px !important;
+  }
+
+  .product-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 12px !important;
+  }
+
+  .home-side-recommendations {
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+}
+
+/* ---------- Mobile ---------- */
+@media (max-width: 639px) {
+  .product-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  .product-card {
+    border-radius: 11px !important;
+  }
+
+  .product-card > div:first-child {
+    aspect-ratio: 1 / 0.94 !important;
+  }
+
+  .product-card .product-info {
+    padding: 9px !important;
+  }
+
+  .product-card .product-info h3,
+  .product-card .product-name {
+    font-size: 12.5px !important;
+    line-height: 1.28 !important;
+  }
+
+  .product-card .product-price {
+    font-size: 15px !important;
+  }
+
+  .product-card .wishlist-btn,
+  .product-card .add-to-cart-btn {
+    width: 32px !important;
+    height: 32px !important;
+    top: 7px !important;
+  }
+
+  .product-card .add-to-cart-btn {
+    left: 7px !important;
+  }
+
+  .product-card .wishlist-btn {
+    right: 7px !important;
+  }
+
+  .product-card .compare-btn {
+    width: 28px !important;
+    height: 28px !important;
+    right: 6px !important;
+    bottom: 6px !important;
+  }
+
+  .product-card .wishlist-btn svg,
+  .product-card .add-to-cart-btn svg {
+    width: 15px !important;
+    height: 15px !important;
+  }
+
+  .product-card .product-info p[style*="fontSize: '11px'"] {
+    font-size: 10px !important;
+  }
+
+  .shop-container {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .product-grid {
+    gap: 8px !important;
+  }
+
+  .product-card .product-info {
+    padding: 8px !important;
+  }
+}

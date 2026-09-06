@@ -241,6 +241,16 @@ export const posEmailReceipt = async (payload) => authFetch('/pos_email_receipt.
     body: JSON.stringify(payload),
 });
 
+export const posShift = async (payload) => authFetch('/pos_shift.php', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+});
+
+export const posLedger = async (payload) => authFetch('/pos_ledger.php', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+});
+
 export const fetchAnalytics = async () => authFetch('/admin_analytics.php');
 
 

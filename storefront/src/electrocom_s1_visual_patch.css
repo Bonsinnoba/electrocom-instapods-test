@@ -1,0 +1,296 @@
+/* ElectroCom S1 visual patch
+   Compact product cards + coherent dark theme.
+   Loaded after the existing storefront styles so it is additive/reversible.
+*/
+
+/* ==============================
+   Compact product cards
+   ============================== */
+.product-grid > * {
+  height: auto !important;
+  min-height: 0 !important;
+  align-self: start !important;
+}
+
+.product-grid .product-card {
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 12px !important;
+  gap: 9px !important;
+  border-radius: 14px !important;
+}
+
+/* The JSX supplies a square inline aspect ratio. For the main catalog, override it
+   to a shorter 4:3 media frame so card height comes down without changing the data. */
+.product-grid .product-card > div:first-of-type {
+  aspect-ratio: 4 / 3 !important;
+  height: auto !important;
+  flex: 0 0 auto !important;
+}
+
+.product-grid .product-card .product-info {
+  flex: 0 0 auto !important;
+  min-height: 0 !important;
+}
+
+.product-grid .product-card .product-info > div:first-child {
+  margin-bottom: 2px !important;
+}
+
+.product-grid .product-card .product-info h3 {
+  font-size: 14px !important;
+  line-height: 1.25 !important;
+}
+
+.product-grid .product-card .product-info p {
+  line-height: 1.25 !important;
+}
+
+.product-grid .product-card .product-info p[style*="margin: 6px 0 0"] {
+  margin-top: 4px !important;
+}
+
+/* Keep the recommendation feed compact; it is already horizontal-card based. */
+.home-side-recommendations .product-card {
+  min-height: 96px !important;
+  height: auto !important;
+  padding: 10px !important;
+  gap: 12px !important;
+}
+
+.home-side-recommendations .product-card > div:first-of-type {
+  width: 72px !important;
+  height: 72px !important;
+  aspect-ratio: 1 / 1 !important;
+}
+
+/* ==============================
+   Dark theme: unified surfaces
+   ============================== */
+html.dark-mode,
+body.dark-mode,
+.app-root.dark-mode {
+  --bg-main: #070b14;
+  --bg-overlay: rgba(7, 11, 20, 0.94);
+  --bg-surface: #111827;
+  --bg-surface-secondary: #182235;
+  --text-main: #f3f6fb;
+  --text-muted: #a7b1c2;
+  --border-light: #293449;
+  --glass-bg: #0f1726;
+  --glass-border: #273248;
+  --glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  --card-hover: #172236;
+  --light-blue: #172b52;
+  --success-bg: rgba(16, 185, 129, 0.12);
+  --warning-bg: rgba(245, 158, 11, 0.12);
+  --danger-bg: rgba(239, 68, 68, 0.12);
+  --info-bg: rgba(59, 130, 246, 0.12);
+}
+
+html.dark-mode,
+body.dark-mode {
+  background: #070b14 !important;
+  color: #f3f6fb !important;
+}
+
+.app-root.dark-mode {
+  background: #070b14 !important;
+  color: #f3f6fb !important;
+}
+
+/* Main surfaces */
+.dark-mode .product-card,
+.dark-mode .card,
+.dark-mode .card.glass,
+.dark-mode .glass,
+.dark-mode .form-section,
+.dark-mode .cart-summary-card,
+.dark-mode .checkout-summary,
+.dark-mode .checkout-order-summary,
+.dark-mode .order-summary,
+.dark-mode .modal,
+.dark-mode .dialog,
+.dark-mode .drawer {
+  background: #111827 !important;
+  color: #f3f6fb !important;
+  border-color: #293449 !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.24) !important;
+}
+
+/* Catalog cards: avoid white marketplace cards in dark mode. */
+.dark-mode .product-grid .product-card {
+  background: #111827 !important;
+  border: 1px solid #293449 !important;
+}
+
+.dark-mode .product-grid .product-card:hover {
+  background: #172236 !important;
+  border-color: rgba(59, 130, 246, 0.55) !important;
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.34) !important;
+}
+
+.dark-mode .product-card .product-image {
+  background: #182235 !important;
+}
+
+.dark-mode .home-side-recommendations {
+  background: #0f1726 !important;
+  border-color: #273248 !important;
+}
+
+.dark-mode .home-side-recommendations .product-card {
+  background: #151f31 !important;
+}
+
+.dark-mode .home-side-recommendations .product-card:hover {
+  background: #1a273d !important;
+}
+
+/* Header / navigation surfaces */
+.dark-mode .top-nav,
+.dark-mode .navbar,
+.dark-mode .site-header,
+.dark-mode .main-header,
+.dark-mode header {
+  background: #0d1322 !important;
+  border-color: #273248 !important;
+  color: #f3f6fb !important;
+}
+
+.dark-mode .search-bar,
+.dark-mode .header-search,
+.dark-mode .search-input,
+.dark-mode input,
+.dark-mode textarea,
+.dark-mode select {
+  background: #0f1726 !important;
+  color: #f3f6fb !important;
+  border-color: #2b3850 !important;
+}
+
+.dark-mode input::placeholder,
+.dark-mode textarea::placeholder {
+  color: #7f8ba1 !important;
+}
+
+/* Text hierarchy */
+.dark-mode h1,
+.dark-mode h2,
+.dark-mode h3,
+.dark-mode h4,
+.dark-mode h5,
+.dark-mode h6,
+.dark-mode .product-title,
+.dark-mode .product-info h3,
+.dark-mode .recommendations-title {
+  color: #f7f9fc !important;
+  text-shadow: none !important;
+}
+
+.dark-mode p,
+.dark-mode li,
+.dark-mode td,
+.dark-mode label {
+  color: #d5dbe6;
+}
+
+.dark-mode .text-muted,
+.dark-mode .muted,
+.dark-mode .product-brand,
+.dark-mode .product-info .product-muted {
+  color: #a7b1c2 !important;
+}
+
+/* Keep semantic colors vivid against dark surfaces. */
+.dark-mode .product-info .product-price,
+.dark-mode .product-price {
+  color: #f3f6fb !important;
+}
+
+.dark-mode .product-info p[style*="var(--success)"],
+.dark-mode .stock-urgency-pulse {
+  color: #55c995 !important;
+}
+
+.dark-mode .product-info p[style*="var(--warning)"] {
+  color: #f5b94f !important;
+}
+
+/* Overlay controls should remain legible without becoming white blobs. */
+.dark-mode .wishlist-btn,
+.dark-mode .compare-btn,
+.dark-mode .compare-button {
+  background: #1c2638 !important;
+  border-color: #3a465b !important;
+  color: #c7d0df !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28) !important;
+}
+
+.dark-mode .wishlist-btn:hover,
+.dark-mode .compare-btn:hover,
+.dark-mode .compare-button:hover {
+  background: #26344b !important;
+  color: #ffffff !important;
+}
+
+.dark-mode .add-to-cart-btn {
+  color: #ffffff !important;
+}
+
+/* Banners remain bright enough to read, but don't introduce an accidental light-mode block. */
+.dark-mode .flash-sale-banner,
+.dark-mode .coupon-banner,
+.dark-mode .status-card {
+  background: #111827 !important;
+  color: #f3f6fb !important;
+  border-color: #293449 !important;
+}
+
+.dark-mode .flash-sale-banner h2,
+.dark-mode .flash-sale-banner p,
+.dark-mode .coupon-banner h2,
+.dark-mode .coupon-banner p {
+  color: inherit !important;
+}
+
+/* Sidebar */
+.dark-mode .sidebar {
+  background: #111827 !important;
+  border-color: #293449 !important;
+}
+
+/* Dropdowns / popovers */
+.dark-mode .dropdown-menu,
+.dark-mode .submenu,
+.dark-mode .filter-panel,
+.dark-mode .mobile-filter-content {
+  background: #111827 !important;
+  color: #f3f6fb !important;
+  border-color: #293449 !important;
+}
+
+.dark-mode .dropdown-item:hover {
+  background: #1a273d !important;
+}
+
+/* Don't let generic white inline-card styling leak into dark mode. */
+.dark-mode [style*="background: white"],
+.dark-mode [style*="background: #fff"],
+.dark-mode [style*="background:#fff"],
+.dark-mode [style*="background: rgb(255, 255, 255)"] {
+  background: #111827 !important;
+  color: #f3f6fb !important;
+}
+
+/* Mobile keeps the same compact visual language. */
+@media (max-width: 767px) {
+  .product-grid .product-card {
+    padding: 10px !important;
+    gap: 7px !important;
+  }
+
+  .product-grid .product-card > div:first-of-type {
+    aspect-ratio: 1 / 1 !important;
+  }
+}

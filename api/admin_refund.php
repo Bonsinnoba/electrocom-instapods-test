@@ -23,6 +23,9 @@ require_once __DIR__ . '/../app/security.php';
 
 header('Content-Type: application/json');
 
+// POS ledger compatibility: refunds issued at the counter are also recorded for shift reconciliation.
+try { $pdo->exec("CREATE TABLE IF NOT EXISTS pos_ledger (id BIGINT AUTO_INCREMENT PRIMARY KEY,cashier_id INT NOT NULL,shift_id BIGINT NULL,order_id BIGINT NULL,transaction_type ENUM('sale','refund','void','cash_in','cash_out') NOT NULL,payment_method VARCHAR(40) NULL,amount DECIMAL(12,2) NOT NULL DEFAULT 0,reference_key VARCHAR(120) NULL,note VARCHAR(500) NULL,metadata JSON NULL,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,UNIQUE KEY uq_pos_ledger_reference(reference_key),INDEX idx_pos_ledger_shift(shift_id,created_at),INDEX idx_pos_ledger_order(order_id,created_at))"); } catch (Throwable $e) { /* Existing installations may rely on migrations; refund itself remains authoritative. */ }
+
 // ─── Auth ────────────────────────────────────────────────────────────────────
 try {
     $staffId = authenticate($pdo);
@@ -345,6 +348,15 @@ try {
     ');
     $insStmt->execute([$orderId, $primaryReturnId, $amount, $method, $gatewayRef, $status, $staffId, $note ?: null]);
     $refundId = $pdo->lastInsertId();
+
+    try {
+        $refKey = 'refund-' . $refundId;
+        $shiftStmt = $pdo->prepare("SELECT id FROM pos_shifts WHERE cashier_id = ? AND status = 'open' ORDER BY id DESC LIMIT 1");
+        $shiftStmt->execute([$staffId]);
+        $shiftId = $shiftStmt->fetchColumn() ?: null;
+        $ledgerStmt = $pdo->prepare("INSERT INTO pos_ledger(cashier_id,shift_id,order_id,transaction_type,payment_method,amount,reference_key,note,metadata) VALUES(?,?,?,'refund',?,?,?,?,?)");
+        $ledgerStmt->execute([$staffId,$shiftId,$orderId,$method,$amount,$refKey,$note ?: null,json_encode(['refund_id'=>(int)$refundId])]);
+    } catch (Throwable $ledgerError) { error_log('POS ledger refund write failed: ' . $ledgerError->getMessage()); }
 
     $pdo->commit();
 

@@ -2,13 +2,14 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   Search, Plus, Minus, Trash2,
   Banknote, Package, Zap,
-  CheckCircle2, Printer, Mail,
+  X, Pause, Play, Keyboard, CircleDollarSign,
+  CheckCircle2, Printer, Mail, UserRound, Percent, WalletCards, ShieldCheck, MoreHorizontal,
   Barcode, RotateCcw, Loader, CreditCard, SkipForward,
 } from 'lucide-react';
 import { useNotifications } from '../context/NotificationContext';
 import POSReceipt from '../components/POSReceipt';
 
-import { API_BASE_URL, formatImageUrl, fetchPosReturnOrder, processPosReturn, issueRefund, fetchBatch, posCheckout, posEmailReceipt } from '../services/api';
+import { API_BASE_URL, formatImageUrl, fetchPosReturnOrder, processPosReturn, issueRefund, fetchBatch, posCheckout, posEmailReceipt, fetchOrders, posShift } from '../services/api';
 
 export default function POSInterface() {
   const { addToast } = useNotifications();
@@ -25,7 +26,68 @@ export default function POSInterface() {
   const [lastOrderId, setLastOrderId] = useState(null);
   const [lastTransaction, setLastTransaction] = useState(null);
   const [sendingEmail, setSendingEmail] = useState(false);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [cashReceived, setCashReceived] = useState('');
+  const [showHeldSales, setShowHeldSales] = useState(false);
+  const [heldSales, setHeldSales] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('ehub_held_pos_sales') || '[]'); } catch { return []; }
+  });
+  const [selectedCartId, setSelectedCartId] = useState(null);
+  const [showRecentSales, setShowRecentSales] = useState(false);
+  const [recentSales, setRecentSales] = useState([]);
+  const [recentSalesLoading, setRecentSalesLoading] = useState(false);
+  const [showShiftPanel, setShowShiftPanel] = useState(false);
+  const [shift, setShift] = useState(() => { try { return JSON.parse(localStorage.getItem('ehub_pos_shift') || 'null'); } catch { return null; } });
+  const [openingCash, setOpeningCash] = useState('');
+  const [closingCash, setClosingCash] = useState('');
   const searchInputRef = useRef(null);
+
+  const [shiftSummary, setShiftSummary] = useState(null);
+  const [customers, setCustomers] = useState([]);
+  const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [customerQuery, setCustomerQuery] = useState('');
+  const [discountType, setDiscountType] = useState('amount');
+  const [discountValue, setDiscountValue] = useState('');
+  const [showOpsPanel, setShowOpsPanel] = useState(false);
+  const [cashMovementType, setCashMovementType] = useState('in');
+  const [cashMovementAmount, setCashMovementAmount] = useState('');
+  const [cashMovementReason, setCashMovementReason] = useState('');
+  const [opsLoading, setOpsLoading] = useState(false);
+  const saveShift = (next) => { setShift(next); localStorage.setItem('ehub_pos_shift', JSON.stringify(next || null)); };
+  const refreshShift = async () => {
+    try { const r = await posShift({ action: 'status' }); if (r?.success) { saveShift(r.shift); setShiftSummary(r.summary); } } catch {}
+  };
+  useEffect(() => { refreshShift(); }, []);
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await fetch(`${API_BASE_URL}/admin_customers.php?_t=${Date.now()}`, { headers: { 'Content-Type': 'application/json' } });
+        if (r.ok) { const j = await r.json(); if (j?.success && Array.isArray(j.data)) setCustomers(j.data.filter(c => c.role === 'customer')); }
+      } catch {}
+    })();
+  }, []);
+  const openShift = async () => {
+    const amount = Number(openingCash || 0);
+    try { const r = await posShift({ action:'open', opening_cash: amount }); if (!r?.success) throw new Error(r?.message || 'Could not open shift'); await refreshShift(); setOpeningCash(''); addToast('Cash session opened.', 'success'); } catch(e) { addToast(e.message || 'Could not open cash session.', 'error'); }
+  };
+  const closeShift = async () => {
+    const amount = Number(closingCash || 0);
+    try { const r = await posShift({ action:'close', closing_cash: amount }); if (!r?.success) throw new Error(r?.message || 'Could not close shift'); await refreshShift(); setClosingCash(''); addToast('Cash session closed.', 'success'); } catch(e) { addToast(e.message || 'Could not close cash session.', 'error'); }
+  };
+  const clearShift = () => { localStorage.removeItem('ehub_pos_shift'); setShift(null); setShiftSummary(null); };
+
+  const loadRecentSales = async () => {
+    setRecentSalesLoading(true);
+    try {
+      const orders = await fetchOrders();
+      const list = Array.isArray(orders) ? orders : [];
+      setRecentSales(list.filter(o => String(o.id || '').toUpperCase().startsWith('ORD-')).slice(0, 12));
+    } catch {
+      addToast('Could not load recent sales.', 'error');
+    } finally {
+      setRecentSalesLoading(false);
+    }
+  };
 
   const [posMode, setPosMode] = useState('sale');
   const [returnOrderInput, setReturnOrderInput] = useState('');
@@ -45,6 +107,79 @@ export default function POSInterface() {
   const [refundProcessing, setRefundProcessing] = useState(false);
 
   const [isSearchFocused, setIsSearchFocused] = useState(false);
+
+  const addCashMovement = async () => {
+    const amount = Number(cashMovementAmount || 0);
+    if (!shift?.id || amount <= 0) { addToast('Open a cash session and enter a valid amount.', 'error'); return; }
+    setOpsLoading(true);
+    try {
+      const r = await fetch(`${API_BASE_URL}/pos_ledger.php`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ action:'cash_movement', shift_id:shift.id, movement_type:cashMovementType, amount, reason:cashMovementReason || 'POS cash adjustment' }) });
+      const j = await r.json(); if (!r.ok || !j.success) throw new Error(j.message || 'Could not record cash movement');
+      setCashMovementAmount(''); setCashMovementReason(''); await refreshShift(); addToast('Cash movement recorded.', 'success');
+    } catch(e) { addToast(e.message || 'Could not record cash movement.', 'error'); } finally { setOpsLoading(false); }
+  };
+
+  const voidRecentSale = async (orderId) => {
+    if (!window.confirm(`Void ${orderId}? The sale will be cancelled and stock restored.`)) return;
+    setOpsLoading(true);
+    try {
+      const r = await fetch(`${API_BASE_URL}/pos_void.php`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ order_id:String(orderId).replace(/^ORD-/i,'') }) });
+      const j = await r.json(); if (!r.ok || !j.success) throw new Error(j.message || 'Could not void sale');
+      addToast('Sale voided successfully.', 'success'); await loadRecentSales(); await refreshShift(); fetchProducts();
+    } catch(e) { addToast(e.message || 'Could not void sale.', 'error'); } finally { setOpsLoading(false); }
+  };
+
+  const holdCurrentSale = () => {
+    if (cart.length === 0) { addToast('Add at least one item before holding a sale.', 'error'); return; }
+    const held = {
+      id: Date.now(),
+      createdAt: new Date().toISOString(),
+      cart: [...cart],
+      paymentMethod,
+      customerEmail,
+      customer: selectedCustomer,
+      discountType,
+      discountValue,
+      notes,
+    };
+    const next = [held, ...heldSales].slice(0, 20);
+    setHeldSales(next);
+    localStorage.setItem('ehub_held_pos_sales', JSON.stringify(next));
+    setCart([]); setCustomerEmail(''); setNotes(''); setCashReceived(''); setSelectedCartId(null);
+    addToast('Sale held. You can resume it anytime.', 'success');
+  };
+
+  const resumeHeldSale = (sale) => {
+    if (cart.length > 0 && !window.confirm('Resume this sale and replace the current cart?')) return;
+    setCart(sale.cart || []);
+    setPaymentMethod(sale.paymentMethod || 'cash');
+    setCustomerEmail(sale.customerEmail || '');
+    setSelectedCustomer(sale.customer || null);
+    setDiscountType(sale.discountType || 'amount');
+    setDiscountValue(sale.discountValue || '');
+    setNotes(sale.notes || '');
+    const next = heldSales.filter(s => s.id !== sale.id);
+    setHeldSales(next);
+    localStorage.setItem('ehub_held_pos_sales', JSON.stringify(next));
+    setShowHeldSales(false);
+    addToast('Held sale resumed.', 'success');
+    setTimeout(() => searchInputRef.current?.focus(), 0);
+  };
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (showPaymentModal || showSuccess || refundStep || posMode !== 'sale') return;
+      const target = e.target;
+      if (target && ['INPUT','TEXTAREA','SELECT'].includes(target.tagName)) return;
+      if (e.key === 'F2') { e.preventDefault(); searchInputRef.current?.focus(); }
+      if (e.key === 'F4') { e.preventDefault(); holdCurrentSale(); }
+      if (e.key === 'F8') { e.preventDefault(); if (cart.length) setShowPaymentModal(true); }
+      if (e.key === 'F6') { e.preventDefault(); setShowShiftPanel(true); }
+      if (e.key === 'Escape' && showPaymentModal) { e.preventDefault(); setShowPaymentModal(false); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [cart, showPaymentModal, showSuccess, refundStep, posMode, heldSales]);
 
   // --- Phase 2: Offline Mode Queue ---
   const [offlineOrders, setOfflineOrders] = useState(() => {
@@ -320,29 +455,53 @@ export default function POSInterface() {
     }).filter(item => item.quantity > 0));
   };
 
-  const total = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+  const subtotal = cart.reduce((sum, item) => sum + (Number(item.price) * item.quantity), 0);
+  const rawDiscount = discountType === 'percent' ? subtotal * Math.max(0, Math.min(100, Number(discountValue || 0))) / 100 : Math.max(0, Number(discountValue || 0));
+  const discountAmount = Math.min(subtotal, rawDiscount);
+  const total = Math.max(0, subtotal - discountAmount);
+  const filteredCustomers = customers.filter(c => {
+    const q = customerQuery.trim().toLowerCase();
+    if (!q) return true;
+    return [c.name, c.email, c.phone].some(v => String(v || '').toLowerCase().includes(q));
+  }).slice(0, 8);
 
   const handleCheckout = async () => {
     if (cart.length === 0) return;
+    const idempotencyKey = (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
     setProcessing(true);
     try {
       const result = await posCheckout({
         items: cart.map(item => ({ id: item.id, quantity: item.quantity, price: item.price })),
         total_amount: total,
+        subtotal_amount: subtotal,
+        discount_amount: discountAmount,
         payment_method: paymentMethod,
-        customer_email: customerEmail
+        customer_email: selectedCustomer?.email || customerEmail,
+        customer_id: selectedCustomer?.id || null,
+        notes,
+        shift_id: shift?.id || null,
+        idempotency_key: idempotencyKey,
+        cash_received: paymentMethod === 'cash' ? Number(cashReceived || total) : null
       });
       if (result.success) {
         setLastOrderId(result.order_id);
         setLastTransaction({
           cart: [...cart],
           total: total,
+          subtotal,
+          discountAmount,
           paymentMethod: paymentMethod,
-          customerEmail: customerEmail
+          customerEmail: selectedCustomer?.email || customerEmail
         });
         setShowSuccess(true);
         setCart([]);
         setCustomerEmail('');
+        setSelectedCustomer(null);
+        setDiscountValue('');
+        setNotes('');
+        setCashReceived('');
+        setShowPaymentModal(false);
+        setSelectedCartId(null);
         fetchProducts();
       } else {
         addToast(result.message, 'error');
@@ -353,19 +512,28 @@ export default function POSInterface() {
       const payload = {
         items: cart.map(item => ({ id: item.id, quantity: item.quantity, price: item.price })),
         total_amount: total,
+        subtotal_amount: subtotal,
+        discount_amount: discountAmount,
         payment_method: paymentMethod,
-        customer_email: customerEmail,
-        notes: notes
+        customer_email: selectedCustomer?.email || customerEmail,
+        customer_id: selectedCustomer?.id || null,
+        notes,
+        shift_id: shift?.id || null,
+        idempotency_key: idempotencyKey,
+        cash_received: paymentMethod === 'cash' ? Number(cashReceived || total) : null
       };
       const newOffline = [...offlineOrders, { id: offlineId, payload }];
       setOfflineOrders(newOffline);
       localStorage.setItem('ehub_offline_orders', JSON.stringify(newOffline));
       
       setLastOrderId('OFFLINE-' + offlineId);
-      setLastTransaction({ cart: [...cart], total, paymentMethod, customerEmail });
+      setLastTransaction({ cart: [...cart], total, subtotal, discountAmount, paymentMethod, customerEmail: selectedCustomer?.email || customerEmail, cashReceived: paymentMethod === 'cash' ? Number(cashReceived || total) : null });
       setShowSuccess(true);
       setCart([]);
       setCustomerEmail('');
+      setSelectedCustomer(null);
+      setDiscountValue('');
+      setNotes('');
       addToast('Network error. Order saved offline.', 'warning');
     } finally {
       setProcessing(false);
@@ -403,32 +571,35 @@ export default function POSInterface() {
   if (showSuccess) {
     return (
       <>
-        <div className="card glass animate-fade-in pos-success-screen" style={{ padding: '60px', textAlign: 'center', margin: '40px auto', maxWidth: '500px' }}>
-           <div style={{ width: '80px', height: '80px', background: 'var(--success-bg)', color: 'var(--success)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px' }}>
-              <CheckCircle2 size={48} />
-           </div>
-           <h1 style={{ fontSize: '28px', fontWeight: 900 }}>Transaction Complete</h1>
-           <p style={{ color: 'var(--text-muted)', marginBottom: '40px' }}>Order #ORD-{lastOrderId} processed successfully.</p>
-            <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
+        <div className="card glass animate-fade-in pos-success-screen">
+          <div className="pos-success-icon"><CheckCircle2 size={44} /></div>
+          <div className="pos-eyebrow">SALE COMPLETE</div>
+          <h1>Payment received</h1>
+          <p className="pos-success-subtitle">{lastTransaction?.paymentMethod === 'cash' ? 'Cash sale recorded successfully.' : 'Mobile-money sale recorded successfully.'}</p>
+          <div className="pos-success-summary">
+            <div><span>Transaction</span><strong>{String(lastOrderId).startsWith('OFFLINE-') ? lastOrderId : `ORD-${lastOrderId}`}</strong></div>
+            <div><span>Total</span><strong>GH₵ {Number(lastTransaction?.total || 0).toLocaleString(undefined,{minimumFractionDigits:2})}</strong></div>
+            <div><span>Payment</span><strong>{lastTransaction?.paymentMethod === 'cash' ? 'Cash' : 'Mobile Money'}</strong></div>
+            {lastTransaction?.paymentMethod === 'cash' && <div><span>Change</span><strong>GH₵ {Math.max(0, Number(lastTransaction?.cashReceived || 0) - Number(lastTransaction?.total || 0)).toLocaleString(undefined,{minimumFractionDigits:2})}</strong></div>}
+          </div>
+          {String(lastOrderId).startsWith('OFFLINE-') && <div className="pos-success-offline"><span>●</span><div><strong>Saved offline</strong><small>This sale will sync automatically when the connection returns.</small></div></div>}
+          <div className="pos-success-actions">
               <button 
-                className="btn btn-primary btn-compact" 
+                className="btn btn-primary btn-compact pos-success-primary" 
                 onClick={() => { setShowSuccess(false); setTimeout(() => searchInputRef.current?.focus(), 100); }}
-                style={{ height: '38px', padding: '0 16px', borderRadius: '10px', fontSize: '13px', fontWeight: 700 }}
               >
                 NEW CUSTOMER <Plus size={16} />
               </button>
               <button 
-                className="btn btn-secondary btn-compact" 
+                className="btn btn-secondary btn-compact pos-success-secondary" 
                 onClick={() => window.print()}
-                style={{ height: '38px', padding: '0 16px', borderRadius: '10px', fontSize: '13px', fontWeight: 700 }}
               >
                 <Printer size={16} /> PRINT
               </button>
               <button 
-                className="btn btn-secondary btn-compact" 
+                className="btn btn-secondary btn-compact pos-success-secondary" 
                 onClick={handleEmailReceipt} 
                 disabled={sendingEmail}
-                style={{ height: '38px', padding: '0 16px', borderRadius: '10px', fontSize: '13px', fontWeight: 700 }}
               >
                 <Mail size={16} /> {sendingEmail ? 'SENDING...' : 'EMAIL'}
               </button>
@@ -468,6 +639,13 @@ export default function POSInterface() {
               <RotateCcw size={14} /> Sync {offlineOrders.length} Offline
             </button>
           )}
+          <button
+            type="button"
+            className="pos-recent-sales-button"
+            onClick={() => { setShowRecentSales(true); loadRecentSales(); }}
+          >
+            <RotateCcw size={14} /> Recent sales
+          </button>
           <div style={{ display: 'flex', gap: '6px', background: 'var(--bg-surface)', padding: '4px', borderRadius: '12px', border: '1px solid var(--border-light)' }}>
             <button
               type="button"
@@ -856,8 +1034,8 @@ export default function POSInterface() {
                   </div>
                   <div style={{ marginTop: '12px', padding: '16px 0', borderTop: '2px dashed var(--border-light)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-                      <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Subtotal Due</span>
-                      <span style={{ fontSize: '32px', fontWeight: 950, color: 'var(--primary-blue)', lineHeight: 1 }}>GH₵ {total.toLocaleString()}</span>
+                      <div><span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total Due</span>{discountAmount > 0 && <div className="pos-discount-line">Discount − GH₵ {discountAmount.toFixed(2)}</div>}</div>
+                      <span style={{ fontSize: '32px', fontWeight: 950, color: 'var(--primary-blue)', lineHeight: 1 }}>GH₵ {total.toLocaleString(undefined,{minimumFractionDigits:2})}</span>
                     </div>
                   </div>
               </div>
@@ -870,6 +1048,11 @@ export default function POSInterface() {
                 </div>
               </div>
 
+              <div className="pos-sale-tools-summary">
+                <div className="pos-tool-summary"><UserRound size={15}/><div><span>Customer</span><strong>{selectedCustomer?.name || 'Walk-in customer'}</strong></div></div>
+                <div className="pos-tool-summary"><Percent size={15}/><div><span>Discount</span><strong>{discountAmount > 0 ? `GH₵ ${discountAmount.toFixed(2)}` : 'None'}</strong></div></div>
+                <button type="button" className="btn btn-secondary pos-tools-open" onClick={() => setShowOpsPanel(true)}>Manage sale</button>
+              </div>
               <div style={{ marginBottom: '32px' }}>
                 <label style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '8px', display: 'block' }}>CUSTOMER EMAIL (OPTIONAL)</label>
                 <input 
@@ -881,19 +1064,146 @@ export default function POSInterface() {
                 />
               </div>
 
-              <button 
-                className={`btn btn-primary ${processing ? 'spinning' : ''}`} 
-                style={{ width: '100%', height: '64px', fontSize: '16px', fontWeight: 900, borderRadius: '16px' }}
-                onClick={handleCheckout}
-                disabled={cart.length === 0 || processing}
-              >
-                {processing ? 'PROCESSING...' : 'PROCESS PAYMENT'}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <button type="button" className="btn btn-secondary" style={{ height: '48px', fontWeight: 800 }} onClick={holdCurrentSale} disabled={cart.length === 0}>
+                  <Pause size={16} /> HOLD <kbd>F4</kbd>
+                </button>
+                <button type="button" className="btn btn-primary" style={{ height: '56px', fontSize: '15px', fontWeight: 900, borderRadius: '14px' }} onClick={() => setShowPaymentModal(true)} disabled={cart.length === 0 || processing}>
+                  TAKE PAYMENT <kbd>F8</kbd>
+                </button>
+              </div>
+              <button type="button" className="pos-held-link" onClick={() => setShowOpsPanel(true)}><MoreHorizontal size={14} /> Sale tools</button>
+              <button type="button" className="pos-held-link" onClick={() => setShowHeldSales(true)} disabled={heldSales.length === 0}>
+                <Play size={14} /> Held sales <span>{heldSales.length}</span>
+              </button>
+              <button type="button" className="pos-held-link" onClick={() => setShowShiftPanel(true)}>
+                <Banknote size={14} /> Cash session {shift?.status === 'open' ? <span>OPEN</span> : <span>F6</span>}
               </button>
                 </>
               )}
            </div>
         </div>
       </div>
+
+      {showOpsPanel && (
+        <div className="pos-modal-backdrop" role="dialog" aria-modal="true" aria-label="Sale tools">
+          <div className="pos-ops-modal">
+            <div className="pos-modal-head"><div><div className="pos-eyebrow">SALE TOOLS</div><h2>Customer & adjustments</h2><p>Attach a customer, apply a discount, or record till cash movement.</p></div><button className="pos-icon-button" onClick={() => setShowOpsPanel(false)}><X size={20}/></button></div>
+            <section className="pos-ops-section"><div className="pos-ops-section-head"><div><strong>Customer</strong><span>Optional account for loyalty and receipts.</span></div>{selectedCustomer && <button className="pos-text-button" onClick={()=>setSelectedCustomer(null)}>Clear</button>}</div><input className="pos-ops-input" value={customerQuery} onChange={e=>setCustomerQuery(e.target.value)} placeholder="Search name, email or phone…" />{selectedCustomer ? <div className="pos-selected-customer"><UserRound size={18}/><div><strong>{selectedCustomer.name}</strong><span>{selectedCustomer.email || selectedCustomer.phone || 'Customer account'}</span></div></div> : <div className="pos-customer-results">{filteredCustomers.map(c=><button key={c.id} onClick={()=>{setSelectedCustomer(c);setCustomerQuery('')}}><UserRound size={16}/><span><strong>{c.name}</strong><small>{c.email || c.phone || '—'}</small></span></button>)}</div>}</section>
+            <section className="pos-ops-section"><div className="pos-ops-section-head"><div><strong>Discount</strong><span>Applied to the current sale.</span></div></div><div className="pos-discount-controls"><select value={discountType} onChange={e=>setDiscountType(e.target.value)}><option value="amount">Fixed amount</option><option value="percent">Percentage</option></select><input className="pos-ops-input" type="number" min="0" step="0.01" value={discountValue} onChange={e=>setDiscountValue(e.target.value)} placeholder="0.00" /></div><div className="pos-ops-total"><span>Subtotal</span><strong>GH₵ {subtotal.toFixed(2)}</strong><span>Discount</span><strong>− GH₵ {discountAmount.toFixed(2)}</strong><span>Total</span><strong>GH₵ {total.toFixed(2)}</strong></div></section>
+            <section className="pos-ops-section"><div className="pos-ops-section-head"><div><strong>Sale note</strong><span>Optional internal note for this transaction.</span></div></div><textarea className="pos-ops-input pos-ops-textarea" value={notes} onChange={e=>setNotes(e.target.value.slice(0,500))} placeholder="e.g. Customer requested pickup tomorrow…" rows={3} /></section>
+            <section className="pos-ops-section"><div className="pos-ops-section-head"><div><strong>Cash movement</strong><span>For petty cash, float top-ups, or withdrawals.</span></div></div><div className="pos-discount-controls"><select value={cashMovementType} onChange={e=>setCashMovementType(e.target.value)}><option value="in">Cash in</option><option value="out">Cash out</option></select><input className="pos-ops-input" type="number" min="0" step="0.01" value={cashMovementAmount} onChange={e=>setCashMovementAmount(e.target.value)} placeholder="Amount" /></div><input className="pos-ops-input" value={cashMovementReason} onChange={e=>setCashMovementReason(e.target.value)} placeholder="Reason"/><button className="btn btn-secondary" onClick={addCashMovement} disabled={opsLoading || !shift?.id}><WalletCards size={16}/> Record movement</button></section>
+            <div className="pos-modal-actions"><button className="btn btn-primary" onClick={()=>setShowOpsPanel(false)}>Done</button></div>
+          </div>
+        </div>
+      )}
+
+      {showShiftPanel && (
+        <div className="pos-modal-backdrop" role="dialog" aria-modal="true" aria-label="Cash session">
+          <div className="pos-shift-modal">
+            <div className="pos-modal-head">
+              <div><div className="pos-eyebrow">CASH CONTROL</div><h2>Cash session</h2><p>Keep the till state clear at the start and end of a shift.</p></div>
+              <button className="pos-icon-button" onClick={() => setShowShiftPanel(false)} aria-label="Close cash session"><X size={20}/></button>
+            </div>
+            {shift?.status === 'open' ? (
+              <>
+                <div className="pos-shift-status"><span className="pos-status-dot online"></span><div><strong>Session open</strong><small>Opened {new Date(shift.openedAt).toLocaleString()}</small></div></div>
+                <div className="pos-shift-stat"><span>Opening cash</span><strong>GH₵ {Number(shift.openingCash || 0).toLocaleString(undefined,{minimumFractionDigits:2})}</strong></div>
+                <div className="pos-shift-breakdown">
+                  <div><span>Cash sales</span><strong>GH₵ {Number(shiftSummary?.cash_sales||0).toLocaleString(undefined,{minimumFractionDigits:2})}</strong><small>{shiftSummary?.cash_sales_count||0} sales</small></div>
+                  <div><span>Mobile money</span><strong>GH₵ {Number(shiftSummary?.momo_sales||0).toLocaleString(undefined,{minimumFractionDigits:2})}</strong><small>{shiftSummary?.momo_sales_count||0} sales</small></div>
+                  <div><span>Card</span><strong>GH₵ {Number(shiftSummary?.card_sales||0).toLocaleString(undefined,{minimumFractionDigits:2})}</strong><small>{shiftSummary?.card_sales_count||0} sales</small></div>
+                </div>
+                <div className="pos-shift-expected"><span>Expected cash in till</span><strong>GH₵ {Number(shiftSummary?.expected_cash ?? (Number(shift.openingCash||0)+Number(shiftSummary?.cash_sales||0))).toLocaleString(undefined,{minimumFractionDigits:2})}</strong><small>Opening cash + cash sales − cash refunds + cash in − cash out.</small>{shiftSummary?.variance !== null && shiftSummary?.variance !== undefined && <small className={Number(shiftSummary.variance) === 0 ? 'pos-variance-ok' : 'pos-variance-warning'}>Last counted variance: GH₵ {Number(shiftSummary.variance).toFixed(2)}</small>}</div>
+                <label className="pos-field-label">Closing cash count</label>
+                <div className="pos-money-input"><span>GH₵</span><input autoFocus type="number" min="0" step="0.01" value={closingCash} onChange={e=>setClosingCash(e.target.value)} placeholder="0.00" /></div>
+                <button className="btn btn-primary" style={{width:'100%',marginTop:16}} onClick={closeShift}>Close cash session</button>
+              </>
+            ) : (
+              <>
+                <div className="pos-shift-status"><span className="pos-status-dot"></span><div><strong>No open session</strong><small>Start a cash session before trading if your shop uses till accountability.</small></div></div>
+                <label className="pos-field-label">Opening cash</label>
+                <div className="pos-money-input"><span>GH₵</span><input autoFocus type="number" min="0" step="0.01" value={openingCash} onChange={e=>setOpeningCash(e.target.value)} placeholder="0.00" /></div>
+                <button className="btn btn-primary" style={{width:'100%',marginTop:16}} onClick={openShift}>Open cash session</button>
+              </>
+            )}
+            {shift?.status === 'closed' && <div className="pos-shift-closed"><strong>Last session closed</strong><span>{new Date(shift.closedAt).toLocaleString()} · GH₵ {Number(shift.closingCash || 0).toLocaleString(undefined,{minimumFractionDigits:2})}</span><button className="btn btn-secondary" onClick={clearShift}>Clear history</button></div>}
+            <div className="pos-shortcut-hint"><Keyboard size={14}/> F6 opens cash control</div>
+          </div>
+        </div>
+      )}
+
+      {showPaymentModal && (
+        <div className="pos-modal-backdrop" role="dialog" aria-modal="true" aria-label="Take payment">
+          <div className="pos-payment-modal">
+            <div className="pos-modal-head">
+              <div>
+                <div className="pos-eyebrow">PAYMENT</div>
+                <h2>Take payment</h2>
+                <p>{cart.reduce((s, i) => s + i.quantity, 0)} items · {cart.length} lines</p>
+              </div>
+              <button className="pos-icon-button" onClick={() => setShowPaymentModal(false)} aria-label="Close payment"><X size={20}/></button>
+            </div>
+            <div className="pos-payment-total"><span>Total due</span><strong>GH₵ {total.toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong></div>
+            <div className="pos-payment-methods">
+              <button className={paymentMethod === 'cash' ? 'active' : ''} onClick={() => setPaymentMethod('cash')}><Banknote size={20}/><span>Cash</span></button>
+              <button className={paymentMethod === 'momo' ? 'active' : ''} onClick={() => setPaymentMethod('momo')}><Zap size={20}/><span>Mobile Money</span></button>
+            </div>
+            {paymentMethod === 'cash' && (
+              <div className="pos-cash-section">
+                <label>Cash received</label>
+                <div className="pos-money-input"><span>GH₵</span><input autoFocus type="number" min={total} step="0.01" value={cashReceived} onChange={e => setCashReceived(e.target.value)} placeholder={total.toFixed(2)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleCheckout(); } }}/></div>
+                <div className="pos-quick-cash">
+                  {[total, Math.ceil(total / 10) * 10, Math.ceil(total / 50) * 50, Math.ceil(total / 100) * 100].filter((v,i,a)=>a.indexOf(v)===i && v >= total).slice(0,4).map(v => <button key={v} onClick={() => setCashReceived(v.toFixed(2))}>GH₵ {v.toFixed(2)}</button>)}
+                </div>
+                <div className="pos-change"><span>Change</span><strong>GH₵ {Math.max(0, Number(cashReceived || 0) - total).toLocaleString(undefined,{minimumFractionDigits:2})}</strong></div>
+              </div>
+            )}
+            {paymentMethod === 'momo' && <div className="pos-payment-note"><CircleDollarSign size={18}/><span>Confirm the customer's mobile-money payment before completing the sale.</span></div>}
+            <div className="pos-modal-actions">
+              <button className="btn btn-secondary" onClick={() => setShowPaymentModal(false)}>Back</button>
+              <button className="btn btn-primary" onClick={handleCheckout} disabled={processing || (paymentMethod === 'cash' && Number(cashReceived || 0) < total)}>
+                {processing ? <Loader size={18} className="animate-spin"/> : <><CheckCircle2 size={18}/> Complete sale</>}
+              </button>
+            </div>
+            <div className="pos-shortcut-hint"><Keyboard size={14}/> Enter completes · Esc closes</div>
+          </div>
+        </div>
+      )}
+
+      {showRecentSales && (
+        <div className="pos-drawer-backdrop" role="dialog" aria-modal="true" aria-label="Recent sales">
+          <aside className="pos-recent-drawer">
+            <div className="pos-modal-head">
+              <div><div className="pos-eyebrow">TRANSACTION HISTORY</div><h2>Recent sales</h2><p>Latest orders available to this POS account.</p></div>
+              <button className="pos-icon-button" onClick={() => setShowRecentSales(false)} aria-label="Close recent sales"><X size={20}/></button>
+            </div>
+            {recentSalesLoading ? (
+              <div className="pos-recent-empty"><Loader size={20} className="animate-spin"/> Loading sales…</div>
+            ) : recentSales.length === 0 ? (
+              <div className="pos-recent-empty"><Package size={28}/><strong>No recent sales</strong><span>Completed transactions will appear here.</span></div>
+            ) : (
+              <div className="pos-recent-list">
+                {recentSales.map(order => (
+                  <div className="pos-recent-row" key={order.id}>
+                    <div><strong>{order.id}</strong><span>{order.customer || 'Walk-in customer'} · {order.date ? new Date(order.date).toLocaleString() : '—'}</span></div>
+                    <div className="pos-recent-actions"><strong>GH₵ {Number(order.amount || 0).toLocaleString(undefined,{minimumFractionDigits:2})}</strong><button className="pos-icon-button" title="Void sale" onClick={()=>voidRecentSale(order.id)} disabled={opsLoading}><ShieldCheck size={15}/></button></div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
+
+      {showHeldSales && (
+        <div className="pos-modal-backdrop" role="dialog" aria-modal="true" aria-label="Held sales">
+          <div className="pos-held-modal">
+            <div className="pos-modal-head"><div><div className="pos-eyebrow">SAVED LOCALLY</div><h2>Held sales</h2><p>Resume a sale without losing the current cart.</p></div><button className="pos-icon-button" onClick={() => setShowHeldSales(false)}><X size={20}/></button></div>
+            {heldSales.length === 0 ? <div className="pos-held-empty">No held sales.</div> : <div className="pos-held-list">{heldSales.map(sale => <button className="pos-held-row" key={sale.id} onClick={() => resumeHeldSale(sale)}><div><strong>{sale.cart.reduce((n,i)=>n+i.quantity,0)} items</strong><span>{new Date(sale.createdAt).toLocaleString()}</span></div><strong>GH₵ {sale.cart.reduce((n,i)=>n+i.price*i.quantity,0).toLocaleString(undefined,{minimumFractionDigits:2})}</strong><Play size={16}/></button>)}</div>}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

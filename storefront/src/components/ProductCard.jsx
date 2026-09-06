@@ -102,6 +102,9 @@ function ProductCard({ id, name, price, image, rating, discount_percent, sale_en
     <div
       className="product-card animate-scale-in"
       onClick={onClick}
+      tabIndex={onClick ? 0 : -1}
+      onFocus={() => setShowTooltip(true)}
+      onBlur={() => setShowTooltip(false)}
       style={{ position: 'relative', background: 'var(--bg-surface)' }}
       onMouseEnter={() => setShowTooltip(true)}
       onMouseLeave={() => setShowTooltip(false)}
@@ -292,32 +295,11 @@ function ProductCard({ id, name, price, image, rating, discount_percent, sale_en
         )}
       </div>
 
-      {/* Description Tooltip */}
-      {showTooltip && description && (
-        <div style={{
-          position: 'absolute',
-          bottom: '8px',
-          left: '50%',
-          transform: 'translateX(-50%)',
-          width: '90%',
-          maxHeight: '40%',
-          background: 'rgba(0, 0, 0, 0.08)',
-          color: 'var(--text-main)',
-          padding: '8px 12px',
-          borderRadius: '6px',
-          fontSize: '11px',
-          lineHeight: '1.3',
-          zIndex: 10,
-          whiteSpace: 'normal',
-          wordWrap: 'break-word',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          textAlign: 'center',
-          backdropFilter: 'blur(2px)',
-          overflow: 'auto'
-        }}>
-          {description}
+      {/* Product name + description tooltip */}
+      {showTooltip && (name || description) && (
+        <div className="product-card-tooltip" role="tooltip">
+          <div className="product-card-tooltip-name">{name}</div>
+          {description && <div className="product-card-tooltip-description">{description}</div>}
         </div>
       )}
     </div>
