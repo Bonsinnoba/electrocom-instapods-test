@@ -361,111 +361,75 @@ function FlashSaleBanner({ products, onProductClick }) {
           <div style={{
             background: 'rgba(255, 255, 255, 0.03)',
             border: '1px solid rgba(255, 255, 255, 0.05)',
-            borderRadius: '16px',
-            padding: '8px 16px 8px 8px',
+            borderRadius: '12px',
+            padding: '6px 10px 6px 6px',
             display: 'flex',
             alignItems: 'center',
-            gap: '12px',
+            gap: '8px',
             position: 'relative',
             overflow: 'visible'
           }} className="banner-product-card">
-            {/* Image */}
             <div style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '12px',
+              width: '38px',
+              height: '38px',
+              borderRadius: '9px',
               overflow: 'hidden',
               background: '#ffffff',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              border: '1px solid rgba(255, 255, 255, 0.1)'
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              flex: '0 0 38px'
             }}>
-              <img 
-                src={featuredProduct.image} 
-                alt={featuredProduct.name} 
-                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-              />
+              <img src={featuredProduct.image} alt={featuredProduct.name} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
             </div>
-            
-            {/* Price block */}
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              {bannerContent.type === 'flash_sale' && (
+            <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+              {bannerContent.type === 'flash_sale' ? (
                 <>
-                  <span style={{ fontSize: '12px', color: 'var(--text-muted)', textDecoration: 'line-through' }}>
+                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', textDecoration: 'line-through' }}>
                     {formatPrice(originalPrice)}
                   </span>
-                  <span style={{ fontSize: '16px', fontWeight: 900, color: 'var(--success)' }}>
+                  <span style={{ fontSize: '15px', fontWeight: 900, color: 'var(--success)' }}>
                     {formatPrice(promoPrice)}
                   </span>
                 </>
-              )}
-              {bannerContent.type !== 'flash_sale' && (
-                <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)' }}>
+              ) : (
+                <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '150px' }}>
                   {featuredProduct.name}
                 </span>
               )}
             </div>
-
-            {/* Discount Badge - Only for flash sales */}
             {bannerContent.type === 'flash_sale' && discount > 0 && (
               <div style={{
-                position: 'absolute',
-                top: '-12px',
-                right: '-12px',
-                background: bannerContent.color,
-                color: '#ffffff',
-                fontSize: '10px',
-                fontWeight: 900,
-                padding: '4px 8px',
-                borderRadius: '100px',
-                boxShadow: '0 4px 10px rgba(239, 68, 68, 0.4)',
-                border: '1px solid rgba(255, 255, 255, 0.2)',
-                letterSpacing: '0.5px'
+                position: 'absolute', top: '-8px', right: '-8px', background: bannerContent.color, color: '#fff',
+                fontSize: '9px', fontWeight: 900, padding: '3px 6px', borderRadius: '999px',
+                boxShadow: '0 3px 8px rgba(239, 68, 68, 0.35)', border: '1px solid rgba(255,255,255,.2)'
               }}>
                 SAVE {discount}%
               </div>
             )}
           </div>
-        ) : (
-          <div className="banner-pill" style={{
-            background: 'rgba(255, 255, 255, 0.03)',
-            border: '1px solid rgba(255, 255, 255, 0.05)',
-            borderRadius: '16px',
-            padding: '8px 14px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px'
-          }}>
-            <IconComponent size={16} color={bannerContent.color} />
-            <span style={{ fontSize: '14px', fontWeight: 800, color: bannerContent.color }}>
-              {bannerContent.type === 'promotion' ? 'FREE SHIPPING' : 'EXPLORE NOW'}
-            </span>
-          </div>
-        )}
+        ) : null}
+      </div>
 
-        {/* Action CTA Button */}
-        <button 
-          className="btn-primary banner-cta-button"
-          style={{
-            height: '40px',
-            padding: '0 24px',
-            borderRadius: '14px',
-            fontWeight: 800,
-            fontSize: '14px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            boxShadow: '0 8px 20px rgba(59, 130, 246, 0.4)',
-            background: bannerContent.color,
-            border: 'none',
-            color: '#ffffff',
-            transition: 'all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
-            cursor: 'pointer'
-          }}
+      {/* Compact, opposing actions */}
+      <div className="banner-bottom-actions" style={{ zIndex: 2 }}>
+        <button
+          type="button"
+          className="banner-secondary-button"
+          onClick={(e) => { e.stopPropagation(); startTransition(() => navigate('/shop')); }}
         >
-          {bannerContent.cta} <ArrowRight size={16} />
+          Explore Now <ArrowRight size={14} />
         </button>
+        <button
+          type="button"
+          className="btn-primary banner-cta-button"
+          onClick={(e) => { e.stopPropagation(); handleBannerAction(); }}
+          style={{ background: bannerContent.color }}
+        >
+          {bannerContent.type === 'flash_sale' ? 'Shop Now' : bannerContent.cta} <ArrowRight size={14} />
+        </button>
+      </div>
       </div>
     </div>
   );

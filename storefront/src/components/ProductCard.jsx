@@ -11,7 +11,6 @@ import { useComparison } from '../context/ComparisonContext';
 function ProductCard({ id, name, price, image, rating, discount_percent, sale_ends_at, stock_quantity, status = 'active', onClick, onRemove, description, viewMode = 'grid' }) {
   const [imgLoaded, setImgLoaded] = useState(false);
   const [isNotifying, setIsNotifying] = useState(false);
-  const [showTooltip, setShowTooltip] = useState(false);
   const { formatPrice } = useSettings();
   const safeRating = parseFloat(rating) || 0;
   
@@ -103,11 +102,7 @@ function ProductCard({ id, name, price, image, rating, discount_percent, sale_en
       className="product-card animate-scale-in"
       onClick={onClick}
       tabIndex={onClick ? 0 : -1}
-      onFocus={() => setShowTooltip(true)}
-      onBlur={() => setShowTooltip(false)}
       style={{ position: 'relative', background: 'var(--bg-surface)' }}
-      onMouseEnter={() => setShowTooltip(true)}
-      onMouseLeave={() => setShowTooltip(false)}
     >
       <div style={{ position: 'relative', width: '100%', borderRadius: 'var(--radius-sm)', overflow: 'hidden', aspectRatio: viewMode === 'list' ? '4/3' : '1/1' }}>
         {!imgLoaded && (
@@ -255,8 +250,14 @@ function ProductCard({ id, name, price, image, rating, discount_percent, sale_en
       </div>
 
       <div className="product-info">
-        <div style={{ marginBottom: '4px', width: '100%', minWidth: 0, overflow: 'hidden' }}>
-            <h3 style={{ margin: 0 }} title={name}>{name}</h3>
+        <div
+          className="product-name-tooltip-anchor"
+          style={{ marginBottom: '4px', width: '100%', minWidth: 0, overflow: 'hidden', position: 'relative' }}
+          tabIndex={0}
+          aria-label={description ? `${name}. ${description}` : name}
+          title={description ? `${name} — ${description}` : name}
+        >
+          <h3 style={{ margin: 0 }} title={description ? `${name} — ${description}` : name}>{name}</h3>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px', flexWrap: 'nowrap' }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: '5px', minWidth: 0, overflow: 'hidden' }}>
@@ -295,13 +296,6 @@ function ProductCard({ id, name, price, image, rating, discount_percent, sale_en
         )}
       </div>
 
-      {/* Product name + description tooltip */}
-      {showTooltip && (name || description) && (
-        <div className="product-card-tooltip" role="tooltip">
-          <div className="product-card-tooltip-name">{name}</div>
-          {description && <div className="product-card-tooltip-description">{description}</div>}
-        </div>
-      )}
     </div>
   );
 }

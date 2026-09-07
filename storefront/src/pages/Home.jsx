@@ -116,144 +116,225 @@ export default function Home({ products, onProductClick, searchQuery, loading })
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {!searchQuery && <HeroSlider />}
-      {!searchQuery && <FlashSaleBanner products={products} onProductClick={onProductClick} />}
-      
-      <div style={{ flex: 1 }}>
-        {loading ? (
-          <>
-            <h2 style={{ fontSize: '24px', fontWeight: 800, marginBottom: '20px' }}>
-              {searchQuery ? `Search Results for "${searchQuery}"` : (siteSettings.homepageSectionTitle || 'Product Catalog')}
-            </h2>
-            <div className="product-grid">
-              {[1, 2, 3, 4, 5, 6, 7, 8].map(i => <ProductSkeleton key={i} />)}
-            </div>
-          </>
-        ) : filteredProducts.length === 0 ? (
-          <>
-            <h2 style={{ fontSize: '24px', fontWeight: 800, marginBottom: '20px' }}>
-              {searchQuery ? `Search Results for "${searchQuery}"` : (siteSettings.homepageSectionTitle || 'Product Catalog')}
-            </h2>
-            <div className="card glass" style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-muted)' }}>
-              No products found matching "{searchQuery}"
-            </div>
-          </>
-        ) : (
-          <div className={`home-layout-container ${!searchQuery ? 'has-sidebar' : ''}`}>
-            
-            {/* Sidebar Column - Different content based on auth state */}
-            {!searchQuery && (
-              <aside className="home-side-recommendations">
-                {/* Mobile-only label — hidden on desktop via CSS */}
-                <div className="home-sidebar-strip-label">
-                  {user ? 'Picks for you' : 'Deals & Info'}
+      {searchQuery ? (
+        <div className="home-layout-container">
+          <div className="home-catalog-section">
+            {loading ? (
+              <>
+                <h2 style={{ fontSize: '24px', fontWeight: 800, marginBottom: '20px' }}>
+                  {searchQuery ? `Search Results for "${searchQuery}"` : (siteSettings.homepageSectionTitle || 'Product Catalog')}
+                </h2>
+                <div className="product-grid">
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map(i => <ProductSkeleton key={i} />)}
+                </div>
+              </>
+            ) : filteredProducts.length === 0 ? (
+              <>
+                <h2 style={{ fontSize: '24px', fontWeight: 800, marginBottom: '20px' }}>
+                  {searchQuery ? `Search Results for "${searchQuery}"` : (siteSettings.homepageSectionTitle || 'Product Catalog')}
+                </h2>
+                <div className="card glass" style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-muted)' }}>
+                  No products found matching "{searchQuery}"
+                </div>
+              </>
+            ) : (
+              <>
+                {searchQuery && (
+                  <h2 style={{ fontSize: '24px', fontWeight: 800, marginBottom: '20px' }}>
+                    Search Results for "{searchQuery}"
+                  </h2>
+                )}
+
+                {!searchQuery && (
+                  <h2 style={{ fontSize: '24px', fontWeight: 800, marginBottom: '20px' }}>
+                    {siteSettings.homepageSectionTitle || 'Product Catalog'}
+                  </h2>
+                )}
+
+                <div className="product-grid">
+                  {catalogProducts.map((p, idx) => (
+                    <div
+                      key={p.id}
+                      className="animate-slide-up"
+                      style={{
+                        animationDelay: `${idx * 0.05}s`,
+                        animationFillMode: 'both'
+                      }}
+                    >
+                      <ProductCard
+                        id={p.id}
+                        name={p.name}
+                        price={p.price}
+                        image={p.image}
+                        rating={p.rating}
+                        discount_percent={p.discount_percent}
+                        sale_ends_at={p.sale_ends_at}
+                        stock_quantity={p.stock_quantity}
+                        description={p.description}
+                        onClick={() => onProductClick(p)}
+                      />
+                    </div>
+                  ))}
                 </div>
 
-                {user ? (
-                  <div className="home-user-recommendations-wrapper">
-                    <h2 className="recommendations-title" style={{ fontSize: '20px', fontWeight: 800, marginBottom: '14px' }}>Recommended</h2>
-                    <div className="recommendations-list">
-                      {recommendedProducts.map((p, idx) => (
-                        <div
-                          key={`rec-${p.id}`}
-                          className="animate-slide-up"
-                          style={{
-                            animationDelay: `${idx * 0.04}s`,
-                            animationFillMode: 'both'
-                          }}
-                        >
-                          <ProductCard
-                            id={p.id}
-                            name={p.name}
-                            price={p.price}
-                            image={p.image}
-                            rating={p.rating}
-                            discount_percent={p.discount_percent}
-                            sale_ends_at={p.sale_ends_at}
-                            stock_quantity={p.stock_quantity}
-                            description={p.description}
-                            onClick={() => onProductClick(p)}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="home-cards-row">
-                    <CouponBanner />
-                    <AuthPrompt />
-                    <TrustBadges slice={[0, 3]} showFooter={false} />
-                    <TrustBadges slice={[3, 6]} showFooter={true} />
+                {visibleCount < eligibleProducts.length && !loading && (
+                  <div style={{ display: 'flex', justifyContent: 'center', marginTop: '48px', marginBottom: '24px' }}>
+                    <button
+                      className="btn-primary"
+                      onClick={() => setVisibleCount(prev => prev + itemsPerPage)}
+                      style={{
+                        padding: '14px 48px',
+                        borderRadius: '100px',
+                        fontWeight: 800,
+                        fontSize: '15px',
+                        boxShadow: '0 8px 24px rgba(var(--primary-rgb), 0.2)',
+                        transition: 'transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1)'
+                      }}
+                      onMouseOver={(e) => e.currentTarget.style.transform = 'scale(1.05)'}
+                      onMouseOut={(e) => e.currentTarget.style.transform = 'scale(1)'}
+                    >
+                      View More
+                    </button>
                   </div>
                 )}
-              </aside>
+              </>
             )}
-
-            {/* Main Catalog Column */}
-            <div className="home-main-content">
-              {searchQuery && (
-                <h2 style={{ fontSize: '24px', fontWeight: 800, marginBottom: '20px' }}>
-                  Search Results for "{searchQuery}"
-                </h2>
-              )}
-
-              {!searchQuery && (
-                <h2 style={{ fontSize: '24px', fontWeight: 800, marginBottom: '20px' }}>
-                  {siteSettings.homepageSectionTitle || 'Product Catalog'}
-                </h2>
-              )}
-
-              <div className="product-grid">
-                {catalogProducts.map((p, idx) => (
-                  <div
-                    key={p.id}
-                    className="animate-slide-up"
-                    style={{
-                      animationDelay: `${idx * 0.05}s`,
-                      animationFillMode: 'both'
-                    }}
-                  >
-                    <ProductCard
-                      id={p.id}
-                      name={p.name}
-                      price={p.price}
-                      image={p.image}
-                      rating={p.rating}
-                      discount_percent={p.discount_percent}
-                      sale_ends_at={p.sale_ends_at}
-                      stock_quantity={p.stock_quantity}
-                      description={p.description}
-                      onClick={() => onProductClick(p)}
-                    />
-                  </div>
-                ))}
-              </div>
-
-              {visibleCount < eligibleProducts.length && !loading && (
-                <div style={{ display: 'flex', justifyContent: 'center', marginTop: '48px', marginBottom: '24px' }}>
-                  <button 
-                    className="btn-primary" 
-                    onClick={() => setVisibleCount(prev => prev + itemsPerPage)}
-                    style={{ 
-                      padding: '14px 48px', 
-                      borderRadius: '100px', 
-                      fontWeight: 800,
-                      fontSize: '15px',
-                      boxShadow: '0 8px 24px rgba(var(--primary-rgb), 0.2)',
-                      transition: 'transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1)'
-                    }}
-                    onMouseOver={(e) => e.currentTarget.style.transform = 'scale(1.05)'}
-                    onMouseOut={(e) => e.currentTarget.style.transform = 'scale(1)'}
-                  >
-                    View More
-                  </button>
-                </div>
-              )}
-            </div>
-
           </div>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className="home-layout-container has-sidebar">
+          <div className="home-hero-slot">
+            <HeroSlider />
+          </div>
+          <aside className="home-side-recommendations">
+            <section className="home-flash-sale-rail">
+              <FlashSaleBanner products={products} onProductClick={onProductClick} />
+            </section>
+
+            {user ? (
+              <section className="home-user-recommendations-wrapper">
+                <h2 className="recommendations-title">Recommended</h2>
+                <div className="recommendations-list">
+                  {recommendedProducts.map((p, idx) => (
+                    <div
+                      key={`rec-${p.id}`}
+                      className="animate-slide-up"
+                      style={{
+                        animationDelay: `${idx * 0.04}s`,
+                        animationFillMode: 'both'
+                      }}
+                    >
+                      <ProductCard
+                        id={p.id}
+                        name={p.name}
+                        price={p.price}
+                        image={p.image}
+                        rating={p.rating}
+                        discount_percent={p.discount_percent}
+                        sale_ends_at={p.sale_ends_at}
+                        stock_quantity={p.stock_quantity}
+                        description={p.description}
+                        onClick={() => onProductClick(p)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ) : (
+              <section className="home-guest-info-rail">
+                <div className="home-cards-row">
+                  <CouponBanner />
+                  <AuthPrompt />
+                  <TrustBadges slice={[0, 3]} showFooter={false} />
+                  <TrustBadges slice={[3, 6]} showFooter={true} />
+                </div>
+              </section>
+            )}
+          </aside>
+          <div className="home-catalog-section">
+            {loading ? (
+              <>
+                <h2 style={{ fontSize: '24px', fontWeight: 800, marginBottom: '20px' }}>
+                  {searchQuery ? `Search Results for "${searchQuery}"` : (siteSettings.homepageSectionTitle || 'Product Catalog')}
+                </h2>
+                <div className="product-grid">
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map(i => <ProductSkeleton key={i} />)}
+                </div>
+              </>
+            ) : filteredProducts.length === 0 ? (
+              <>
+                <h2 style={{ fontSize: '24px', fontWeight: 800, marginBottom: '20px' }}>
+                  {searchQuery ? `Search Results for "${searchQuery}"` : (siteSettings.homepageSectionTitle || 'Product Catalog')}
+                </h2>
+                <div className="card glass" style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-muted)' }}>
+                  No products found matching "{searchQuery}"
+                </div>
+              </>
+            ) : (
+              <>
+                {searchQuery && (
+                  <h2 style={{ fontSize: '24px', fontWeight: 800, marginBottom: '20px' }}>
+                    Search Results for "{searchQuery}"
+                  </h2>
+                )}
+
+                {!searchQuery && (
+                  <h2 style={{ fontSize: '24px', fontWeight: 800, marginBottom: '20px' }}>
+                    {siteSettings.homepageSectionTitle || 'Product Catalog'}
+                  </h2>
+                )}
+
+                <div className="product-grid">
+                  {catalogProducts.map((p, idx) => (
+                    <div
+                      key={p.id}
+                      className="animate-slide-up"
+                      style={{
+                        animationDelay: `${idx * 0.05}s`,
+                        animationFillMode: 'both'
+                      }}
+                    >
+                      <ProductCard
+                        id={p.id}
+                        name={p.name}
+                        price={p.price}
+                        image={p.image}
+                        rating={p.rating}
+                        discount_percent={p.discount_percent}
+                        sale_ends_at={p.sale_ends_at}
+                        stock_quantity={p.stock_quantity}
+                        description={p.description}
+                        onClick={() => onProductClick(p)}
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                {visibleCount < eligibleProducts.length && !loading && (
+                  <div style={{ display: 'flex', justifyContent: 'center', marginTop: '48px', marginBottom: '24px' }}>
+                    <button
+                      className="btn-primary"
+                      onClick={() => setVisibleCount(prev => prev + itemsPerPage)}
+                      style={{
+                        padding: '14px 48px',
+                        borderRadius: '100px',
+                        fontWeight: 800,
+                        fontSize: '15px',
+                        boxShadow: '0 8px 24px rgba(var(--primary-rgb), 0.2)',
+                        transition: 'transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1)'
+                      }}
+                      onMouseOver={(e) => e.currentTarget.style.transform = 'scale(1.05)'}
+                      onMouseOut={(e) => e.currentTarget.style.transform = 'scale(1)'}
+                    >
+                      View More
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
-  );
+  )
 }

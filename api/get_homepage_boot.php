@@ -132,9 +132,10 @@ try {
         eh_cache_set($cacheKey, $responseData, $cacheGroup, 300);
     }
 
+    }
+
     $responseData['csrf_token'] = generateCSRFToken();
     echo json_encode(['success' => true, 'data' => $responseData]);
-    }
 } catch (Exception $e) {
     http_response_code(500);
     echo json_encode(['success' => false, 'message' => 'Failed to load homepage boot payload: ' . $e->getMessage()]);
