@@ -38,6 +38,6 @@ COPY --from=dependencies /build/app/vendor ./app/vendor
 COPY --from=storefront /build/dist ./public
 COPY --from=admin /build/dist ./public/admin
 COPY deploy/staging/apache.conf /etc/apache2/sites-available/000-default.conf
-RUN mkdir -p api/uploads api/data api/logs api/cache api/backups \
-    && chown -R www-data:www-data api/uploads api/data api/logs api/cache api/backups \
+RUN mkdir -p api/uploads api/data api/logs api/cache api/backups app/cache \
+    && chown -R www-data:www-data api/uploads api/data api/logs api/cache api/backups app/cache \
     && printf 'display_errors=Off\nlog_errors=On\nexpose_php=Off\nupload_max_filesize=20M\npost_max_size=24M\n' > /usr/local/etc/php/conf.d/staging.ini

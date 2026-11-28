@@ -50,7 +50,7 @@ services:
       - uploads:/srv/electrocom/api/uploads
       - data:/srv/electrocom/api/data
       - logs:/srv/electrocom/api/logs
-      - cache:/srv/electrocom/api/cache
+      - cache:/srv/electrocom/app/cache
       - backups:/srv/electrocom/api/backups
   https:
     image: caddy:2
