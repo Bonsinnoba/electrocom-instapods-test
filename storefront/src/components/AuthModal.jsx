@@ -1,14 +1,18 @@
-import React, { useState, useEffect, startTransition } from 'react';
+import React, { useState, useEffect, useRef, startTransition } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { X, User, Lock, Mail, LogIn, UserPlus, Phone, Loader, Globe, Eye, EyeOff, Chrome, Github, ArrowLeft, MapPin } from 'lucide-react';
 import { loginUser, registerUser, verifyUser, forgotPassword, resetPassword, recoverAccount } from '../services/api';
 import { useUser } from '../hooks/useUser';
 import { useSettings } from '../hooks/useSettings';
+import { useModalFocus } from '../hooks/useModalFocus';
+import './store-modals.css';
 
 
 
 export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
   const navigate = useNavigate();
+  const dialogRef = useRef(null);
+  useModalFocus(dialogRef, isOpen, onClose);
   const [isSignUp, setIsSignUp] = useState(false);
 
   const resetModalState = () => {
@@ -55,7 +59,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
   const { login: handleContextLogin } = useUser();
   const { siteSettings } = useSettings();
   const canRegister = siteSettings?.allowRegistration !== false;
-  
+
   // AuthModal focused on local signin/signup
 
   const [formData, setFormData] = useState({
@@ -155,6 +159,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
       } else if (response.needs_verification) {
           setTempUser(response.user);
           setVerificationStep(true);
+          setIsSignUp(true);
           setError(response.message);
       } else if (response.recovery_required) {
           // Account is soft-deleted — switch to recovery mode
@@ -281,7 +286,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
   const handleVerify = async (e) => {
     e.preventDefault();
     if (!verificationCode) return;
-    
+
     setLoading(true);
     try {
       const response = await verifyUser(tempUser.id, verificationCode);
@@ -307,17 +312,19 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
   if (!isOpen) return null;
 
   return (
-    <div className={`modal-backdrop active`} onClick={onClose}>
-      <div className={`auth-modal modal glass animate-scale-in ${isSignUp ? 'right-panel-active' : ''}`} onClick={(e) => e.stopPropagation()} style={{ position: 'relative' }}>
-        <button 
-          onClick={onClose} 
-          style={{ 
-            position: 'absolute', 
-            top: '20px', 
-            right: '20px', 
-            width: '32px', 
-            height: '32px', 
-            padding: 0, 
+    <div className="modal-backdrop active store-auth-backdrop" onClick={onClose}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={isSignUp ? 'Create account' : isForgotPassword ? 'Reset password' : isRecoveryMode ? 'Recover account' : 'Sign in'} tabIndex={-1} className={`auth-modal modal glass store-auth-dialog ${isSignUp ? 'right-panel-active' : ''}`} onClick={(e) => e.stopPropagation()} style={{ position: 'relative' }}>
+        <div className="store-auth-brand"><span>{siteSettings.siteName || 'ElectroCom'}</span><span>Your account, all in one place</span></div>
+        <button
+          type="button" aria-label="Close account dialog" className="store-auth-close"
+          onClick={onClose}
+          style={{
+            position: 'absolute',
+            top: '20px',
+            right: '20px',
+            width: '32px',
+            height: '32px',
+            padding: 0,
             borderRadius: '50%',
             zIndex: 1000,
             background: 'none',
@@ -337,7 +344,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
 
         {/* --- SIGN UP CONTAINER --- */}
         <div className="form-container sign-up-container">
-          {!canRegister ? (
+          {!canRegister && !verificationStep ? (
             /* ── Registration Disabled State ── */
             <div className="animate-fade-in" style={{
               display: 'flex',
@@ -390,7 +397,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
             </div>
           ) : (
             <form onSubmit={verificationStep ? handleVerify : handleSubmit}>
-              <h1>{verificationStep ? 'Verify' : 'Create Account'}</h1>
+              <h1>{verificationStep ? 'Verify your account' : 'Create an account'}</h1>
               {!verificationStep && isSignUp && (
                 <div className="step-dots">
                   {[1,2,3].map(n => (
@@ -400,20 +407,20 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
               )}
 
               <div className="auth-form-scroll">
-                {error && <div className="auth-error">{error}</div>}
+                {error && <div role="alert" className="auth-error">{error}</div>}
 
                 {verificationStep ? (
                   <div className="animate-fade-in">
                     <div className="form-group">
                       <label>Verification Code</label>
                       <div className="input-wrapper">
-                        <input 
-                          type="text" 
-                          value={verificationCode} 
+                        <input
+                          type="text"
+                          value={verificationCode}
                           onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                          placeholder="Enter 6-digit code" 
-                          required 
-                          autoFocus 
+                          placeholder="Enter 6-digit code"
+                          required
+                          autoFocus
                           style={{ textAlign: 'center', fontSize: '24px', letterSpacing: '8px', fontWeight: 'bold' }}
                         />
                       </div>
@@ -435,7 +442,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
                         <div className="form-group">
                           <label><Mail size={14} /> Email</label>
                           <div className="input-wrapper">
-                            <input type="email" name="email" value={formData.email} onChange={handleChange} placeholder="Email" required />
+                            <input aria-label="Email" autoComplete={isSignUp ? 'email' : 'username'} type="email" name="email" value={formData.email} onChange={handleChange} placeholder="Email" required />
                           </div>
                         </div>
                         <button type="button" className="btn-primary" onClick={handleNextStep} style={{ width: '100%', marginTop: '10px' }}>Next Step</button>
@@ -457,16 +464,16 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
                         <div className="form-group" style={{ marginBottom: '15px' }}>
                           <label><MapPin size={14} /> Delivery Region</label>
                           <div className="input-wrapper">
-                            <select 
-                              name="region" 
-                              value={formData.region} 
-                              onChange={handleChange} 
-                              required 
-                              className="input-field" 
-                              style={{ 
-                                  width: '100%', 
-                                  background: 'transparent', 
-                                  border: 'none', 
+                            <select
+                              name="region"
+                              value={formData.region}
+                              onChange={handleChange}
+                              required
+                              className="input-field"
+                              style={{
+                                  width: '100%',
+                                  background: 'transparent',
+                                  border: 'none',
                                   color: 'var(--text-main)',
                                   padding: '12px 14px',
                                   outline: 'none'
@@ -494,8 +501,8 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
                         <div className="form-group">
                           <label><Lock size={14} /> Password</label>
                           <div className="input-wrapper" style={{ position: 'relative' }}>
-                            <input type={showPassword ? "text" : "password"} name="password" value={formData.password} onChange={handleChange} placeholder="Password" required autoFocus />
-                            <button type="button" onClick={() => setShowPassword(!showPassword)} className="eye-btn">
+                            <input type={showPassword ? "text" : "password"} aria-label="Password" autoComplete={isSignUp ? 'new-password' : 'current-password'} name="password" value={formData.password} onChange={handleChange} placeholder="Password" required autoFocus />
+                            <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'} className="eye-btn">
                               {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                             </button>
                           </div>
@@ -529,19 +536,20 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
         <div className="form-container sign-in-container">
           {!isForgotPassword && !isRecoveryMode ? (
             <form onSubmit={handleSubmit} className="animate-fade-in">
-              <h1>Sign In</h1>
+              <h1>Welcome back</h1>
+              <p className="store-auth-intro">Sign in to save your favourites and follow your orders.</p>
               <div className="social-container">
-                <a href={`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'}/social_auth.php?provider=google`} className="social" title="Sign in with Google"><Chrome size={20} /></a>
-                <a href={`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'}/social_auth.php?provider=github`} className="social" title="Sign in with GitHub" style={{ color: '#333' }}><Github size={20} /></a>
+                <a href={`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api'}/social_auth.php?provider=google`} className="social" title="Sign in with Google"><Chrome size={17} /><span>Google</span></a>
+                <a href={`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api'}/social_auth.php?provider=github`} className="social" title="Sign in with GitHub" style={{ color: '#333' }}><Github size={17} /><span>GitHub</span></a>
               </div>
-              <span>or use your account</span>
-              
-              {error && <div className="auth-error">{error}</div>}
+              <div className="store-auth-divider"><span>or sign in with email</span></div>
+
+              {error && <div role="alert" className="auth-error">{error}</div>}
 
               <div className="form-group">
                 <label><Mail size={14} /> Email</label>
                 <div className="input-wrapper">
-                  <input type="email" name="email" value={formData.email} onChange={handleChange} placeholder="Email" required />
+                  <input aria-label="Email" autoComplete={isSignUp ? 'email' : 'username'} type="email" name="email" value={formData.email} onChange={handleChange} placeholder="Email" required />
                 </div>
               </div>
               <div className="form-group">
@@ -554,8 +562,8 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
                   }} style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'var(--accent-blue)', cursor: 'pointer', textDecoration: 'underline' }}>Forgot?</button>
                 </div>
                 <div className="input-wrapper" style={{ position: 'relative' }}>
-                  <input type={showPassword ? "text" : "password"} name="password" value={formData.password} onChange={handleChange} placeholder="Password" required />
-                  <button type="button" onClick={() => setShowPassword(!showPassword)} className="eye-btn">
+                  <input type={showPassword ? "text" : "password"} aria-label="Password" autoComplete={isSignUp ? 'new-password' : 'current-password'} name="password" value={formData.password} onChange={handleChange} placeholder="Password" required />
+                  <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'} className="eye-btn">
                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
                 </div>
@@ -563,7 +571,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
               <button type="submit" className="btn-primary" style={{ width: '100%' }} disabled={loading}>
                 {loading ? <Loader className="animate-spin" size={18} /> : 'Sign In'}
               </button>
-              
+
               {canRegister && (
                 <p className="mobile-only-text">
                     Don't have an account? <button type="button" className="toggle-auth-btn" onClick={() => setIsSignUp(true)}>Sign Up</button>
@@ -579,11 +587,14 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
               justifyContent: 'center',
               padding: '10px 0'
             }}>
+              <form onSubmit={resetStep === 1 ? handleForgotPassword : handleResetPasswordSubmit} className="animate-fade-in" key={`reset-step-${resetStep}`}>
+                <h1>
+                  {resetStep === 1 ? 'Forgot Password' : resetStep === 2 ? 'Verify Code' : 'New Password'}
+                </h1>
               {resetStep === 1 && (
                 <>
                   <div style={{ textAlign: 'center', marginBottom: '24px' }}>
-                    <h1 style={{ marginBottom: '8px' }}>Reset Password</h1>
-                    <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Enter your email to receive a password reset link.</p>
+                    <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Choose how to receive your password reset code.</p>
                   </div>
 
                   <div className="reset-method-selection" style={{
@@ -594,8 +605,8 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
                     padding: '4px',
                     borderRadius: '12px'
                   }}>
-                    <button 
-                      type="button" 
+                    <button
+                      type="button"
                       onClick={() => setForgotPasswordMethod('email')}
                       style={{
                         flex: 1,
@@ -613,8 +624,8 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
                     >
                       Email
                     </button>
-                    <button 
-                      type="button" 
+                    <button
+                      type="button"
                       onClick={() => setForgotPasswordMethod('sms')}
                       style={{
                         flex: 1,
@@ -636,16 +647,13 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
                 </>
               )}
 
-              <form onSubmit={resetStep === 1 ? handleForgotPassword : handleResetPasswordSubmit} className="animate-fade-in" key={`reset-step-${resetStep}`}>
-                <h1>
-                  {resetStep === 1 ? 'Forgot Password' : resetStep === 2 ? 'Verify Code' : 'New Password'}
-                </h1>
-                
+
+
                 {forgotPasswordStatus.message && (
-                  <div className={`auth-status ${forgotPasswordStatus.type}`} style={{ 
-                    padding: '10px 12px', 
-                    borderRadius: '8px', 
-                    marginBottom: '16px', 
+                  <div className={`auth-status ${forgotPasswordStatus.type}`} style={{
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    marginBottom: '16px',
                     fontSize: '13px',
                     display: 'flex',
                     alignItems: 'center',
@@ -666,18 +674,18 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
                     <div className="form-group" style={{ marginBottom: '20px' }}>
                       <label style={{ justifyContent: 'center' }}>Verification Code</label>
                       <div className="input-wrapper">
-                        <input 
-                          type="text" 
-                          value={resetOtp} 
+                        <input
+                          type="text"
+                          value={resetOtp}
                           onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                          placeholder="000000" 
-                          required 
+                          placeholder="000000"
+                          required
                           autoFocus
                           style={{ textAlign: 'center', letterSpacing: '8px', fontWeight: 'bold', fontSize: '20px' }}
                         />
                       </div>
                     </div>
-                    
+
                     <button type="submit" className="btn-primary" style={{ width: '100%', marginBottom: '16px' }}>
                       Continue
                     </button>
@@ -688,15 +696,15 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
                           Resend code in {resendCooldown}s
                         </span>
                       ) : (
-                        <button 
-                          type="button" 
+                        <button
+                          type="button"
                           onClick={() => handleForgotPassword()}
-                          style={{ 
-                            background: 'none', 
-                            border: 'none', 
-                            color: 'var(--primary-blue)', 
-                            fontSize: '13px', 
-                            fontWeight: 600, 
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: 'var(--primary-blue)',
+                            fontSize: '13px',
+                            fontWeight: 600,
                             cursor: 'pointer',
                             padding: '4px 8px'
                           }}
@@ -711,15 +719,15 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
                     <div className="form-group" style={{ marginBottom: '16px' }}>
                       <label><Lock size={14} /> Create New Password</label>
                       <div className="input-wrapper" style={{ position: 'relative' }}>
-                        <input 
-                          type={showPassword ? "text" : "password"} 
-                          value={newResetPassword} 
+                        <input
+                          type={showPassword ? "text" : "password"}
+                          value={newResetPassword}
                           onChange={(e) => setNewResetPassword(e.target.value)}
-                          placeholder="Min. 8 characters" 
-                          required 
+                          placeholder="Min. 8 characters"
+                          required
                           autoFocus
                         />
-                        <button type="button" onClick={() => setShowPassword(!showPassword)} className="eye-btn" style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                        <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'} className="eye-btn" style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
                           {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                         </button>
                       </div>
@@ -727,17 +735,17 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
                     <div className="form-group" style={{ marginBottom: '24px' }}>
                       <label><Lock size={14} /> Confirm Password</label>
                       <div className="input-wrapper">
-                        <input 
-                          type={showPassword ? "text" : "password"} 
-                          value={confirmResetPassword} 
+                        <input
+                          type={showPassword ? "text" : "password"}
+                          value={confirmResetPassword}
                           onChange={(e) => setConfirmResetPassword(e.target.value)}
-                          placeholder="Repeat new password" 
-                          required 
+                          placeholder="Repeat new password"
+                          required
                         />
                       </div>
                     </div>
                     <button type="submit" className="btn-primary" style={{ width: '100%' }} disabled={loading}>
-                      {loading ? <Loader className="animate-spin" size={18} /> : 'Save & Login'}
+                      {loading ? <Loader className="animate-spin" size={18} /> : 'Save password'}
                     </button>
                   </>
                 ) : (
@@ -745,12 +753,12 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
                     <div className="form-group" style={{ marginBottom: '20px' }}>
                       <label><Mail size={14} /> Your Email</label>
                       <div className="input-wrapper">
-                        <input 
-                          type="email" 
-                          value={forgotPasswordEmail} 
-                          onChange={(e) => setForgotPasswordEmail(e.target.value)} 
-                          placeholder="Enter your account email" 
-                          required 
+                        <input
+                          type="email"
+                          value={forgotPasswordEmail}
+                          onChange={(e) => setForgotPasswordEmail(e.target.value)}
+                          placeholder="Enter your account email"
+                          required
                           autoFocus
                         />
                       </div>
@@ -760,10 +768,10 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
                     </button>
                   </>
                 )}
-                
-                <button 
-                  type="button" 
-                  className="btn-ghost" 
+
+                <button
+                  type="button"
+                  className="btn-ghost"
                   onClick={() => {
                     if (resetStep > 1) {
                         setResetStep(resetStep - 1);
@@ -772,12 +780,12 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
                         setIsForgotPassword(false);
                     }
                   }}
-                  style={{ 
-                    width: '100%', 
-                    marginTop: '16px', 
-                    display: 'flex', 
-                    alignItems: 'center', 
-                    justifyContent: 'center', 
+                  style={{
+                    width: '100%',
+                    marginTop: '16px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
                     gap: '8px',
                     color: 'var(--text-muted)',
                     fontSize: '14px',
@@ -816,7 +824,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
                 </p>
               </div>
 
-              {error && <div className="auth-error" style={{ marginBottom: '16px' }}>{error}</div>}
+              {error && <div role="alert" className="auth-error" style={{ marginBottom: '16px' }}>{error}</div>}
 
               <button
                 type="button"
@@ -843,49 +851,6 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'signin' }) {
           )}
         </div>
 
-        {/* --- OVERLAY CONTAINER --- */}
-        <div className="overlay-container">
-          <div className="overlay">
-            <div className="overlay-panel overlay-left">
-              <h1>Welcome Back!</h1>
-              <p>To keep connected with us please login with your personal info</p>
-              <button className="ghost-btn" id="signIn" onClick={() => setIsSignUp(false)}>Sign In</button>
-            </div>
-            <div className="overlay-panel overlay-right">
-              <h1>Hello, Friend!</h1>
-              <p>Enter your personal details and start your journey with us</p>
-              {canRegister ? (
-                <button className="ghost-btn" id="signUp" onClick={() => setIsSignUp(true)}>Sign Up</button>
-              ) : (
-                <div style={{
-                  marginTop: '24px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: '8px'
-                }}>
-                  <div style={{
-                    width: '40px',
-                    height: '40px',
-                    borderRadius: '50%',
-                    background: 'rgba(255,255,255,0.15)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center'
-                  }}>
-                    <Lock size={18} style={{ color: 'rgba(255,255,255,0.9)' }} />
-                  </div>
-                  <span style={{ color: 'rgba(255,255,255,0.9)', fontSize: '14px', fontWeight: 600 }}>
-                    We&rsquo;ll Be Right Back!
-                  </span>
-                  <span style={{ color: 'rgba(255,255,255,0.6)', fontSize: '12px', textAlign: 'center', maxWidth: '190px', lineHeight: 1.6 }}>
-                    Temporarily pausing sign-ups while we upgrade things. Back open shortly!
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   );

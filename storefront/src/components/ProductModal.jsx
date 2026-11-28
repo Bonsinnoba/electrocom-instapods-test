@@ -1,13 +1,17 @@
-import React, { useState, useEffect, memo } from 'react';
-import { X, Plus, Minus, ShoppingCart, Heart, FileText, Info, List, Settings, Star, MessageSquare, Send, ShoppingBag, CheckCircle } from 'lucide-react';
+import React, { useState, useEffect, useRef, memo } from 'react';
+import { X, Plus, Minus, ShoppingCart, Heart, FileText, Info, List, Settings, Star, MessageSquare, Send, ShoppingBag, CheckCircle, Bell } from 'lucide-react';
 import { useWishlist } from '../hooks/useWishlist';
 import { useSettings } from '../hooks/useSettings';
 import { useUser } from '../hooks/useUser';
 import { fetchProductReviews, submitReview, formatImageUrl } from '../services/api';
 import { productSummary } from '../utils/productSummary';
+import { useModalFocus } from '../hooks/useModalFocus';
+import './store-modals.css';
 
 
 function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, onAddToWishlist, onProductClick }) {
+  const dialogRef = useRef(null);
+  useModalFocus(dialogRef, isOpen && Boolean(product), onClose);
   const [quantity, setQuantity] = useState(1);
   const [selectedColor, setSelectedColor] = useState(product?.colors?.[0] || 'Default');
   const [selectedVariant, setSelectedVariant] = useState(product?.variants?.[0] || null);
@@ -25,20 +29,25 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
   const [reviewMessage, setReviewMessage] = useState('');
 
   useEffect(() => {
+    let cancelled = false;
     if (product) {
-      setActiveImage(product.image);
+      setActiveImage(product.variants?.[0]?.image_url ? formatImageUrl(product.variants[0].image_url) : product.image);
       setQuantity(1);
       setSelectedColor(product.colors?.[0] || 'Default');
       setSelectedVariant(product.variants?.[0] || null);
       setReviewMessage('');
       setReviewComment('');
       setReviewRating(5);
+      setReviews([]);
+      setReviewStats({ average_rating: 0, total_reviews: 0 });
       // Fetch reviews
       fetchProductReviews(product.id).then(data => {
+        if (cancelled) return;
         setReviews(data.reviews || []);
         setReviewStats({ average_rating: data.average_rating, total_reviews: data.total_reviews });
       });
     }
+    return () => { cancelled = true; };
   }, [product]);
 
   const handleSubmitReview = async () => {
@@ -129,7 +138,10 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
       .slice(0, 4);
   }
 
-  const isOutOfStock = product.status === 'out_of_stock' || (product.stock_quantity !== null && product.stock_quantity <= 0);
+  const productStock = product.stock_quantity == null ? null : Math.max(0, Number(product.stock_quantity) || 0);
+  const variantStock = selectedVariant?.stock_quantity == null ? null : Math.max(0, Number(selectedVariant.stock_quantity) || 0);
+  const availableStock = productStock == null ? variantStock : variantStock == null ? productStock : Math.min(productStock, variantStock);
+  const isOutOfStock = product.status === 'out_of_stock' || availableStock === 0;
 
   const handleAddToCart = () => {
     if (isOutOfStock) return;
@@ -155,7 +167,7 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
 
   const discount = parseInt(product.discount_percent) || 0;
   const isSaleActive = discount > 0 && (!product.sale_ends_at || new Date(product.sale_ends_at) > new Date());
-  
+
   const basePrice = parseFloat(product.price);
   const effectiveBasePrice = isSaleActive ? basePrice * (1 - discount / 100) : basePrice;
   const currentPrice = effectiveBasePrice + (selectedVariant ? parseFloat(selectedVariant.price_modifier) : 0);
@@ -189,7 +201,7 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
           console.warn('Storage quota exceeded when getting token');
         }
       }
-      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'}/stock_notifications.php`, {
+      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api'}/stock_notifications.php`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -219,9 +231,9 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
 
   return (
     <div className="modal-backdrop active store-product-backdrop" onClick={onClose}>
-      <div className="product-modal modal glass animate-scale-in store-product-dialog" role="dialog" aria-modal="true" aria-label={product.name} onClick={(e) => e.stopPropagation()} style={{ position: 'relative' }}>
+      <div ref={dialogRef} tabIndex={-1} className="product-modal modal glass animate-scale-in store-product-dialog" role="dialog" aria-modal="true" aria-label={product.name} onClick={(e) => e.stopPropagation()} style={{ position: 'relative' }}>
         <div className="product-modal-header">
-          <h3>Product Details</h3>
+          <h3>Product details</h3>
           <button
             type="button"
             className="modal-close-btn"
@@ -266,19 +278,90 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
 
               {/* Primary Image Stage */}
               <div className="modal-image-stage">
-                <img 
-                  src={(selectedVariant && selectedVariant.image_url) ? formatImageUrl(selectedVariant.image_url) : activeImage} 
-                  alt={product.name} 
-                  style={{ 
-                    width: '100%', 
-                    height: '100%', 
-                    objectFit: 'contain', 
-                    borderRadius: '16px' 
-                  }} 
+                <img
+                  src={activeImage}
+                  alt={product.name}
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'contain',
+                    borderRadius: '16px'
+                  }}
                 />
               </div>
             </div>
 
+          </div>
+
+          {/* Right Column: Info & Details */}
+          <div className="product-modal-details" style={{ scrollBehavior: 'smooth', minWidth: 0 }}>
+            <div className="store-product-meta-line"><span>{product.category || 'Components & tools'}</span>{product.product_code && <span>Part #{product.product_code}</span>}</div>
+            <h2 className="product-title" style={{ marginBottom: '4px' }}>{product.name}</h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column' }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px' }}>
+                    <p className="product-price" style={{
+                      margin: 0,
+                      color: isSaleActive ? 'var(--success)' : 'inherit',
+                      fontWeight: 800
+                    }}>
+                      {formatPrice(currentPrice)}
+                    </p>
+                    {isSaleActive && (
+                      <p style={{
+                        fontSize: '16px',
+                        margin: 0,
+                        color: 'var(--text-muted)',
+                        textDecoration: 'line-through',
+                        opacity: 0.6
+                      }}>
+                        {formatPrice(basePrice + (selectedVariant ? parseFloat(selectedVariant.price_modifier) : 0))}
+                      </p>
+                    )}
+                  </div>
+                  {isSaleActive && (
+                    <div style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      marginTop: '4px',
+                      color: 'var(--danger)',
+                      fontSize: '13px',
+                      fontWeight: 700
+                    }}>
+                      <Info size={14} /> Flash Sale: {discount}% OFF
+                      {product.sale_ends_at && (
+                        <span style={{ fontWeight: 400, opacity: 0.8 }}>
+                          (Ends {new Date(product.sale_ends_at).toLocaleDateString()})
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'var(--warning-bg)', padding: '6px 14px', borderRadius: '100px', alignSelf: 'flex-start', marginTop: '6px' }}>
+                    <div style={{ display: 'flex', gap: '2px' }}>
+                        {[1, 2, 3, 4, 5].map(s => (
+                            <Star
+                                key={s}
+                                size={14}
+                                fill={s <= Math.round(product.rating || 0) ? "var(--warning)" : "transparent"}
+                                color={s <= Math.round(product.rating || 0) ? "var(--warning)" : "var(--text-muted)"}
+                            />
+                        ))}
+                    </div>
+                    <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--warning)' }}>{Number(product.rating) > 0 ? Number(product.rating).toFixed(1) : 'Not rated'}</span>
+                </div>
+            </div>
+
+            {product.description && (
+              <div style={{ margin: '12px 0 10px' }}>
+                <p style={{ fontSize: '14px', lineHeight: 1.5, color: 'var(--text-muted)', margin: 0 }}>
+                  {productSummary(product.description)}
+                </p>
+              </div>
+            )}
+
+            <div className="store-product-stock" role="status"><span className={isOutOfStock ? 'unavailable' : ''}>{isOutOfStock ? 'Currently out of stock' : availableStock == null ? 'Available to order' : `${availableStock} in stock`}</span>{product.product_code && <span>SKU {product.product_code}</span>}</div>
             {/* Config & Actions Group */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', width: '100%' }}>
               {/* Quantity & Color Row */}
@@ -286,9 +369,9 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                 <div className="detail-section">
                   <label style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '8px', display: 'block' }}>Quantity</label>
                   <div className="quantity-selector" style={{ background: 'var(--bg-surface-secondary)', padding: '4px', borderRadius: '12px', opacity: isOutOfStock ? 0.5 : 1 }}>
-                    <button aria-label="Decrease quantity" onClick={() => setQuantity(Math.max(1, quantity - 1))} disabled={isOutOfStock}><Minus size={14} /></button>
+                    <button aria-label="Decrease quantity" onClick={() => setQuantity(Math.max(1, quantity - 1))} disabled={isOutOfStock || quantity <= 1}><Minus size={14} /></button>
                     <span style={{ margin: '0 12px', fontWeight: 700 }}>{isOutOfStock ? 0 : quantity}</span>
-                    <button aria-label="Increase quantity" onClick={() => setQuantity(quantity + 1)} disabled={isOutOfStock}><Plus size={14} /></button>
+                    <button aria-label="Increase quantity" onClick={() => setQuantity(quantity + 1)} disabled={isOutOfStock || (availableStock != null && quantity >= availableStock)}><Plus size={14} /></button>
                   </div>
                 </div>
 
@@ -297,12 +380,13 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                     <label style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '8px', display: 'block' }}>Color</label>
                     <div className="color-swatches" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                       {product.colors.map(color => (
-                        <button 
-                          key={color} 
+                        <button
+                          key={color}
                           className={`color-swatch ${selectedColor === color ? 'active' : ''}`}
                           style={{ backgroundColor: color.toLowerCase(), width: '28px', height: '28px' }}
                           onClick={() => setSelectedColor(color)}
                           title={color}
+                          aria-label={`Select ${color}`} aria-pressed={selectedColor === color}
                         />
                       ))}
                     </div>
@@ -319,13 +403,13 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                         const label = v.sku || Object.values(v.attributes || {}).join(' - ') || 'Variant';
                         const isSelected = selectedVariant?.id === v.id;
                         return (
-                          <button 
-                            key={v.id} 
-                            onClick={() => setSelectedVariant(v)}
+                          <button
+                            key={v.id}
+                            onClick={() => { setSelectedVariant(v); setQuantity(1); setActiveImage(v.image_url ? formatImageUrl(v.image_url) : product.image); }}
                             className={`variant-chip ${isSelected ? 'active' : ''}`}
-                            style={{ 
-                              padding: '10px 16px', 
-                              borderRadius: '12px', 
+                            style={{
+                              padding: '10px 16px',
+                              borderRadius: '12px',
                               fontSize: '13px',
                               fontWeight: 600,
                               border: '2px solid',
@@ -346,8 +430,8 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                             {isSelected && <CheckCircle size={14} className="animate-scale-in" />}
                             <span>{label}</span>
                             {parseFloat(v.price_modifier) > 0 && (
-                              <span style={{ 
-                                fontSize: '11px', 
+                              <span style={{
+                                fontSize: '11px',
                                 opacity: 0.8,
                                 background: isSelected ? 'var(--primary-blue)' : 'var(--bg-surface-secondary)',
                                 color: isSelected ? 'white' : 'var(--text-muted)',
@@ -490,79 +574,10 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
               )}
             </div>
           </div>
-
-          {/* Right Column: Info & Details */}
-          <div className="product-modal-details" style={{ scrollBehavior: 'smooth', minWidth: 0 }}>
-            <div className="store-product-meta-line"><span>{product.category || 'Components & tools'}</span>{product.product_code && <span>Part #{product.product_code}</span>}</div>
-            <h2 className="product-title" style={{ marginBottom: '4px' }}>{product.name}</h2>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
-                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px' }}>
-                    <p className="product-price" style={{ 
-                      margin: 0, 
-                      color: isSaleActive ? 'var(--success)' : 'inherit',
-                      fontWeight: 800
-                    }}>
-                      {formatPrice(currentPrice)}
-                    </p>
-                    {isSaleActive && (
-                      <p style={{ 
-                        fontSize: '16px', 
-                        margin: 0, 
-                        color: 'var(--text-muted)', 
-                        textDecoration: 'line-through',
-                        opacity: 0.6
-                      }}>
-                        {formatPrice(basePrice + (selectedVariant ? parseFloat(selectedVariant.price_modifier) : 0))}
-                      </p>
-                    )}
-                  </div>
-                  {isSaleActive && (
-                    <div style={{ 
-                      display: 'inline-flex', 
-                      alignItems: 'center', 
-                      gap: '6px', 
-                      marginTop: '4px',
-                      color: 'var(--danger)',
-                      fontSize: '13px',
-                      fontWeight: 700
-                    }}>
-                      <Info size={14} /> Flash Sale: {discount}% OFF 
-                      {product.sale_ends_at && (
-                        <span style={{ fontWeight: 400, opacity: 0.8 }}>
-                          (Ends {new Date(product.sale_ends_at).toLocaleDateString()})
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'var(--warning-bg)', padding: '6px 14px', borderRadius: '100px', alignSelf: 'flex-start', marginTop: '6px' }}>
-                    <div style={{ display: 'flex', gap: '2px' }}>
-                        {[1, 2, 3, 4, 5].map(s => (
-                            <Star 
-                                key={s} 
-                                size={14} 
-                                fill={s <= Math.round(product.rating || 0) ? "var(--warning)" : "transparent"}
-                                color={s <= Math.round(product.rating || 0) ? "var(--warning)" : "var(--text-muted)"}
-                            />
-                        ))}
-                    </div>
-                    <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--warning)' }}>{Number(product.rating) > 0 ? Number(product.rating).toFixed(1) : 'Not rated'}</span>
-                </div>
-            </div>
-
-            {product.description && (
-              <div style={{ margin: '12px 0 10px' }}>
-                <p style={{ fontSize: '14px', lineHeight: 1.5, color: 'var(--text-muted)', margin: 0 }}>
-                  {productSummary(product.description)}
-                </p>
-              </div>
-            )}
-
-            <div style={{ borderTop: '1px solid var(--border-light)', margin: '12px 0' }}></div>
-
+        </div>
 
             <div className="product-info-tabs">
+              <div className="store-product-reference">
               {(product.datasheet_url || product.directions) && (
                 <div className="info-tab">
                   <h3><FileText size={16} /> Documentation</h3>
@@ -663,10 +678,12 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                 </div>
               )}
 
+              </div>
+              <div className="store-product-reviews">
               {/* Customer Reviews Section */}
               <div className="info-tab">
                 <h3><MessageSquare size={16} /> Customer Reviews ({reviewStats.total_reviews})</h3>
-                
+
                 {/* Average Rating Summary */}
                 {reviewStats.total_reviews > 0 && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px', padding: '12px', background: 'var(--bg-surface-secondary)', borderRadius: '12px' }}>
@@ -715,7 +732,7 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                     <h4 style={{ margin: '0 0 12px 0', fontSize: '14px', fontWeight: 700 }}>Write a Review</h4>
                     <div style={{ display: 'flex', gap: '4px', marginBottom: '12px' }}>
                       {[1,2,3,4,5].map(s => (
-                        <button key={s} onClick={() => setReviewRating(s)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '2px' }}>
+                        <button key={s} type="button" aria-label={`Rate ${s} out of 5`} aria-pressed={reviewRating === s} onClick={() => setReviewRating(s)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '2px' }}>
                           <Star size={20} fill={s <= reviewRating ? 'var(--warning)' : 'transparent'} color={s <= reviewRating ? 'var(--warning)' : 'var(--text-muted)'} />
                         </button>
                       ))}
@@ -723,6 +740,7 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                     <textarea
                       value={reviewComment}
                       onChange={(e) => setReviewComment(e.target.value)}
+                      aria-label="Your product review"
                       placeholder="Share your experience with this product..."
                       rows={3}
                       style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid var(--border-light)', background: 'var(--bg-surface)', color: 'var(--text-main)', fontSize: '13px', resize: 'vertical', fontFamily: 'inherit' }}
@@ -743,16 +761,17 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
               </div>
 
               {/* Related Products Section */}
+              </div>
               {related.length > 0 && (
                 <div className="related-products-section" style={{ marginTop: '22px', borderTop: '1px solid var(--border-light)', paddingTop: '18px' }}>
                   <h3 style={{ fontSize: '18px', fontWeight: 800, marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <ShoppingBag size={18} color="var(--primary-blue)" /> 
-                    Frequently Bought Together
+                    <ShoppingBag size={18} color="var(--primary-blue)" />
+                    You may also like
                   </h3>
-                  <div className="related-carousel custom-scrollbar" style={{ 
-                    display: 'flex', 
-                    gap: '12px', 
-                    overflowX: 'auto', 
+                  <div className="related-carousel custom-scrollbar" style={{
+                    display: 'flex',
+                    gap: '12px',
+                    overflowX: 'auto',
                     paddingBottom: '10px',
                     scrollSnapType: 'x mandatory',
                     WebkitOverflowScrolling: 'touch',
@@ -772,7 +791,7 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                         flexDirection: 'column',
                         border: '1px solid var(--border-light)',
                         transition: 'all 0.3s ease'
-                      }} 
+                      }}
                       onClick={() => {
                           if (onProductClick) onProductClick(rp);
                           const details = document.querySelector('.product-modal-details');
@@ -782,15 +801,15 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                       onMouseOut={(e) => e.currentTarget.style.borderColor = 'var(--border-light)'}
                       >
                         <div style={{ width: '100%', height: '120px', background: 'white', borderRadius: '10px', overflow: 'hidden', marginBottom: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                            <img 
-                              src={formatImageUrl(rp.image_url || rp.image)} 
-                              alt={rp.name} 
-                              style={{ 
-                                width: '100%', 
-                                height: '100%', 
-                                objectFit: 'contain', 
-                                borderRadius: '10px' 
-                              }} 
+                            <img
+                              src={formatImageUrl(rp.image_url || rp.image)}
+                              alt={rp.name}
+                              style={{
+                                width: '100%',
+                                height: '100%',
+                                objectFit: 'contain',
+                                borderRadius: '10px'
+                              }}
                             />
                         </div>
                         <h4 style={{ fontSize: '13px', fontWeight: 600, margin: '0 0 6px 0', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', textOverflow: 'ellipsis', lineHeight: 1.3 }}>{rp.name}</h4>
@@ -818,8 +837,6 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                   </div>
                 </div>
               )}
-            </div>
-          </div>
         </div>
       </div>
     </div>
