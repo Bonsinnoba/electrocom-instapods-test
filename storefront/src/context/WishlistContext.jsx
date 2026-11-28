@@ -1,17 +1,12 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
-import { useUser } from './UserContext';
+import { WishlistContext } from '../hooks/useWishlist';
+import React, { useState, useEffect, useRef } from 'react';
+import { useUser } from '../hooks/useUser';
 import { secureStorage } from '../utils/secureStorage';
 import { fetchWishlist, addToWishlist, removeFromWishlist } from '../services/api';
 
-const WishlistContext = createContext();
 
-export const useWishlist = () => {
-  const context = useContext(WishlistContext);
-  if (!context) {
-    throw new Error('useWishlist must be used within a WishlistProvider');
-  }
-  return context;
-};
+
+
 
 export const WishlistProvider = ({ children }) => {
   const { user } = useUser();

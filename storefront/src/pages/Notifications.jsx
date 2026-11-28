@@ -1,10 +1,11 @@
 
 import React, { useEffect, useState } from 'react';
 import { Bell, Clock, Trash2, Check, CheckCircle, Mail, ShieldCheck, Filter } from 'lucide-react';
-import { useSettings } from '../context/SettingsContext';
-import { useNotifications } from '../context/NotificationContext';
-import { useConfirm } from '../context/ConfirmContext';
-import { useUser } from '../context/UserContext';
+import { useSettings } from '../hooks/useSettings';
+import { useNotifications } from '../hooks/useNotifications';
+import { useConfirm } from '../hooks/useConfirm';
+import { StorePageHeader, StoreEmptyState } from '../components/StorePage';
+import { useUser } from '../hooks/useUser';
 import { formatRelativeTime } from '../utils/dateFormatter';
 import { fetchMissingItemConfirmations, submitMissingItemConfirmation } from '../services/api';
 
@@ -20,7 +21,7 @@ const NotificationIcon = ({ type }) => {
 export default function Notifications({ searchQuery }) {
   const { siteSettings } = useSettings();
   const siteName = siteSettings.siteName || 'your store';
-  const { notifications, markAsRead, markAllAsRead, deleteNotification, clearAllNotifications, unreadCount } = useNotifications();
+  const { notifications, markAsRead, markAllAsRead, deleteNotification, clearAllNotifications } = useNotifications();
   const { confirm } = useConfirm();
   const { user } = useUser();
   const [filter, setFilter] = useState('all');
@@ -153,21 +154,12 @@ export default function Notifications({ searchQuery }) {
   );
 
   return (
-    <div className="notifications-page" style={{ 
+    <div className="notifications-page store-account-page store-notifications-page" style={{
       display: 'flex', 
       flexDirection: 'column', 
       gap: '24px'
     }}>
-      <div className="page-header" style={{ 
-        display: 'flex', 
-        justifyContent: 'space-between', 
-        alignItems: 'center',
-        padding: '24px 0 8px' 
-      }}>
-        <div>
-          <h1 style={{ fontSize: '32px', fontWeight: 800, letterSpacing: '-1px' }}>Notifications</h1>
-          <p style={{ color: 'var(--text-muted)', fontSize: '16px', marginTop: '4px' }}>{`See what's happening at ${siteName}.`}</p>
-        </div>
+      <StorePageHeader title="Notifications" eyebrow="Your account" description={`Order updates and messages from ${siteName}.`}>
         <div style={{ display: 'flex', gap: '12px', flex: 1, maxWidth: '500px', marginLeft: '24px' }}>
           <button 
             className="btn-secondary" 
@@ -220,13 +212,14 @@ export default function Notifications({ searchQuery }) {
             <Trash2 size={18} /> Clear all
           </button>
         </div>
-      </div>
+      </StorePageHeader>
 
-      <div style={{ display: 'flex', gap: '10px', overflowX: 'auto', paddingBottom: '8px', scrollbarWidth: 'none' }}>
+      <div className="store-account-tabs" style={{ display: 'flex', gap: '10px', overflowX: 'auto', paddingBottom: '8px', scrollbarWidth: 'none' }}>
         {filters.map(f => (
           <button
             key={f.id}
             onClick={() => setFilter(f.id)}
+            aria-pressed={filter === f.id}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -250,6 +243,7 @@ export default function Notifications({ searchQuery }) {
         ))}
       </div>
 
+      {!filteredNotifications.length && !pendingConfirmations.length && <StoreEmptyState icon={<Bell size={26} />} title="You’re all caught up" description="Order updates and store messages will appear here. Try another filter if you’re looking for something specific." />}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
         {pendingConfirmations.length > 0 && (
           <div className="notif-section">
@@ -325,7 +319,7 @@ export default function Notifications({ searchQuery }) {
         )}
 
         {/* Earlier Notifications */}
-        <div className="notif-section">
+        {readNotifs.length > 0 && <div className="notif-section">
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px', paddingLeft: '4px' }}>
             <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--text-muted)', opacity: 0.5 }}></div>
             <h2 style={{ fontSize: '18px', fontWeight: 800, margin: 0 }}>Earlier History</h2>
@@ -337,7 +331,7 @@ export default function Notifications({ searchQuery }) {
           }}>
             {readNotifs.map(notif => <NotificationCard key={notif.id} notif={notif} />)}
           </div>
-        </div>
+        </div>}
       </div>
 
       <style dangerouslySetInnerHTML={{ __html: `

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Gift, Copy, Check } from 'lucide-react';
-import { useSettings } from '../context/SettingsContext';
+import { useSettings } from '../hooks/useSettings';
 
 export default function CouponBanner() {
   const [coupons, setCoupons] = useState([]);

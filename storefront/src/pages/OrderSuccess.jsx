@@ -7,12 +7,10 @@ export default function OrderSuccess() {
   const [searchParams] = useSearchParams();
   const orderRef = searchParams.get('ref');
   const [orderData, setOrderData] = useState(null);
-  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchOrderData = async () => {
       if (!orderRef) {
-        setLoading(false);
         return;
       }
 
@@ -27,8 +25,6 @@ export default function OrderSuccess() {
         }
       } catch (err) {
         console.error('Failed to fetch order data:', err);
-      } finally {
-        setLoading(false);
       }
     };
 

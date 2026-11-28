@@ -1,27 +1,11 @@
 <?php
 require_once __DIR__ . '/../app/db.php';
 require_once __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/coupon_rules.php';
 
 header('Content-Type: application/json');
 
-// Self-heal schema for coupon targeting
-$pdo->exec("CREATE TABLE IF NOT EXISTS coupon_products (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    coupon_id INT NOT NULL,
-    product_id INT NOT NULL,
-    FOREIGN KEY (coupon_id) REFERENCES coupons(id) ON DELETE CASCADE,
-    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE,
-    UNIQUE KEY unique_coupon_product (coupon_id, product_id)
-)");
-
-$pdo->exec("CREATE TABLE IF NOT EXISTS coupon_categories (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    coupon_id INT NOT NULL,
-    category VARCHAR(100) NOT NULL,
-    FOREIGN KEY (coupon_id) REFERENCES coupons(id) ON DELETE CASCADE,
-    UNIQUE KEY unique_coupon_category (coupon_id, category)
-)");
-
+// Coupon targeting tables are installed by the database schema.
 $method = $_SERVER['REQUEST_METHOD'];
 
 // 1. Storefront Validation Endpoint (Public/User)
@@ -30,128 +14,13 @@ $action = validateString($_GET['action'] ?? '');
 if ($method === 'POST' && $action === 'validate') {
     $data = json_decode(file_get_contents('php://input'), true);
     $code = validateString($data['code'] ?? '');
-    $cartTotal = validateFloat($data['cartTotal'] ?? 0, 0, 1000000);
-    $cartItems = $data['cartItems'] ?? [];
-
-    if (!$code) {
-        sendResponse(false, 'Coupon code is required', null, 400);
-    }
-
     try {
-        $stmt = $pdo->prepare("SELECT * FROM coupons WHERE code = ? AND is_active = TRUE");
-        $stmt->execute([$code]);
-        $coupon = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if (!$coupon) {
-            sendResponse(false, 'Invalid or expired coupon code.');
-        }
-
-        // Check if expired
-        if ($coupon['valid_until'] && strtotime($coupon['valid_until']) < time()) {
-            sendResponse(false, 'This coupon has expired.');
-        }
-
-        // Check uses
-        if ($coupon['max_uses'] !== null && $coupon['current_uses'] >= $coupon['max_uses']) {
-            sendResponse(false, 'This coupon has reached its maximum usage limit.');
-        }
-
-        // Check min spend
-        if ($cartTotal > 0 && $cartTotal < (float)$coupon['min_spend']) {
-            sendResponse(false, 'Minimum spend of $' . number_format($coupon['min_spend'], 2) . ' required for this coupon.');
-        }
-
-        // Check product/category restrictions
-        $applicableItems = [];
-        $restrictedProducts = [];
-        $restrictedCategories = [];
-
-        // Get restricted products
-        $prodStmt = $pdo->prepare("SELECT product_id FROM coupon_products WHERE coupon_id = ?");
-        $prodStmt->execute([$coupon['id']]);
-        $restrictedProducts = $prodStmt->fetchAll(PDO::FETCH_COLUMN);
-
-        // Get restricted categories
-        $catStmt = $pdo->prepare("SELECT category FROM coupon_categories WHERE coupon_id = ?");
-        $catStmt->execute([$coupon['id']]);
-        $restrictedCategories = $catStmt->fetchAll(PDO::FETCH_COLUMN);
-
-        // If coupon has restrictions, check cart items
-        if (!empty($restrictedProducts) || !empty($restrictedCategories)) {
-            foreach ($cartItems as $item) {
-                $productId = (int)($item['id'] ?? $item['product_id'] ?? 0);
-                $productCategory = $item['category'] ?? '';
-
-                $isApplicable = false;
-
-                // Check if product is in restricted products list
-                if (in_array($productId, $restrictedProducts)) {
-                    $isApplicable = true;
-                }
-
-                // Check if product category is in restricted categories
-                if (!empty($restrictedCategories) && in_array($productCategory, $restrictedCategories)) {
-                    $isApplicable = true;
-                }
-
-                if ($isApplicable) {
-                    $applicableItems[] = $item;
-                }
-            }
-
-            if (empty($applicableItems)) {
-                sendResponse(false, 'This coupon is only applicable to specific products or categories.');
-            }
-
-            // Calculate discount only on applicable items
-            $applicableTotal = 0;
-            foreach ($applicableItems as $item) {
-                $price = (float)($item['price'] ?? $item['price_at_purchase'] ?? 0);
-                $qty = (int)($item['quantity'] ?? 1);
-                $applicableTotal += $price * $qty;
-            }
-
-            $discountAmount = 0;
-            if ($coupon['discount_type'] === 'percent') {
-                $discountAmount = $applicableTotal * ((float)$coupon['discount_value'] / 100);
-            } elseif ($coupon['discount_type'] === 'fixed') {
-                $discountAmount = (float)$coupon['discount_value'];
-            }
-
-            // Ensure discount doesn't exceed applicable total
-            $discountAmount = min($discountAmount, $applicableTotal);
-
-            sendResponse(true, 'Coupon validated', [
-                'id' => $coupon['id'],
-                'code' => $coupon['code'],
-                'type' => $coupon['discount_type'],
-                'value' => (float)$coupon['discount_value'],
-                'discountAmount' => $discountAmount,
-                'applicableItems' => $applicableItems,
-                'applicableTotal' => $applicableTotal
-            ]);
-        }
-
-        // No restrictions - apply to entire cart
-        $discountAmount = 0;
-        if ($coupon['discount_type'] === 'percent') {
-            $discountAmount = $cartTotal * ((float)$coupon['discount_value'] / 100);
-        } elseif ($coupon['discount_type'] === 'fixed') {
-            $discountAmount = (float)$coupon['discount_value'];
-        }
-
-        // Ensure discount doesn't exceed total
-        $discountAmount = min($discountAmount, $cartTotal);
-
-        sendResponse(true, 'Coupon validated', [
-            'id' => $coupon['id'],
-            'code' => $coupon['code'],
-            'type' => $coupon['discount_type'],
-            'value' => (float)$coupon['discount_value'],
-            'discountAmount' => $discountAmount
-        ]);
-    } catch (PDOException $e) {
-        sendDatabaseError($e, 'Unable to validate coupon code due to a database issue.');
+        $quote = quoteCheckoutCoupon($pdo, $code, $data['cartItems'] ?? []);
+        sendResponse(true, 'Coupon validated', $quote);
+    } catch (InvalidArgumentException $error) {
+        sendResponse(false, $error->getMessage(), null, 400);
+    } catch (PDOException $error) {
+        sendDatabaseError($error, 'Unable to validate coupon code.');
     }
 }
 
@@ -238,6 +107,7 @@ if ($method === 'GET') {
                 }
             }
 
+            $pdo->commit();
             sendResponse(true, 'Coupon updated');
         } else {
             // Create

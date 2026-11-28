@@ -1,8 +1,8 @@
 import React from 'react';
-import { useCart } from '../context/CartContext';
+import { useCart } from '../hooks/useCart';
 import { Trash2, Plus, Minus, ShoppingBag, Tag } from 'lucide-react';
 import TransitionLink from './TransitionLink';
-import { useSettings } from '../context/SettingsContext';
+import { useSettings } from '../hooks/useSettings';
 
 
 export default function CartPreview() {

@@ -8873,7 +8873,7 @@ body.dark-mode .product-card h3,.dark-mode .product-card h3,body.dark-mode .prod
         grid-column: 2;
         grid-row: 1;
         position: sticky;
-        top: 12px !important;
+        top: calc(var(--top-nav-height, 72px) + 16px);
         max-height: calc(100vh - var(--top-nav-height, 72px) - 32px);
         overflow-y: auto;
         scrollbar-width: thin;
@@ -8915,358 +8915,747 @@ body.dark-mode .product-card h3,.dark-mode .product-card h3,body.dark-mode .prod
     }
 }
 
-/* ==========================================================================
-   ELECTROCOM FINAL HOME FLOW — FLASH SALE / RECOMMENDATIONS ARE SEPARATE
-   Desktop: hero + catalog on the left, a sticky right rail on the right.
-   Mobile: hero -> right-rail sections -> catalog.
-   The rail itself never becomes a scroll container.
-   ========================================================================== */
-.home-layout-container.has-sidebar {
-    align-items: start;
+/* ==========================================================
+   ElectroCom Shop — focused retail redesign
+   Scoped to Shop.jsx so existing storefront behavior remains intact.
+   ========================================================== */
+.shop-page-redesign {
+  --shop-rail-width: 286px;
+  --shop-gap: 28px;
+  --shop-card-radius: 18px;
+  width: 100%;
+}
+.shop-page-shell {
+  width: min(100%, 1540px);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: var(--shop-rail-width) minmax(0, 1fr);
+  gap: var(--shop-gap);
+  align-items: start;
+}
+.shop-filter-rail {
+  position: sticky;
+  top: 22px;
+  max-height: calc(100vh - 42px);
+  overflow-y: auto;
+  padding: 20px 18px 22px;
+  border-radius: 22px;
+  scrollbar-width: thin;
+}
+.shop-filter-rail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 4px 16px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border-light);
+}
+.shop-filter-rail-head h2,
+.shop-mobile-sheet-head h2 { margin: 2px 0 0; font-size: 21px; line-height: 1.1; }
+.shop-eyebrow {
+  display: block;
+  color: var(--primary-color, #5b7ff1);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+}
+.shop-clear-link {
+  border: 0;
+  background: transparent;
+  color: var(--primary-color, #5b7ff1);
+  font-weight: 750;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 5px 3px;
+}
+.shop-results { min-width: 0; }
+.shop-results-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 22px;
+  padding: 4px 2px 18px;
+}
+.shop-results-heading { min-width: 0; }
+.shop-title-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
+.shop-title-row h1 { margin: 0; font-size: clamp(28px, 3vw, 38px); line-height: 1.05; letter-spacing: -.035em; }
+.shop-results-heading p { margin: 9px 0 0; color: var(--text-muted); font-size: 13px; max-width: 650px; line-height: 1.5; }
+.shop-count-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary-color, #5b7ff1) 12%, transparent);
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 750;
+}
+.shop-toolbar-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.shop-sort-control {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 7px 5px 12px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-surface);
+  border-radius: 13px;
+}
+.shop-sort-control span { color: var(--text-muted); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.shop-sort-control select {
+  min-width: 160px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 750;
+  cursor: pointer;
+}
+.shop-mobile-filter-button { display: none; }
+.shop-category-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 0 2px 14px;
+  scrollbar-width: none;
+}
+.shop-category-strip::-webkit-scrollbar { display: none; }
+.shop-category-chip {
+  flex: 0 0 auto;
+  border: 1px solid var(--border-light);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 8px 13px;
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+  transition: .18s ease;
+}
+.shop-category-chip:hover { transform: translateY(-1px); color: var(--text-main); }
+.shop-category-chip.active {
+  background: var(--primary-color, #5b7ff1);
+  border-color: var(--primary-color, #5b7ff1);
+  color: #fff;
+}
+.shop-active-filters {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.shop-active-filters button {
+  border: 1px solid var(--border-light);
+  background: var(--bg-surface);
+  color: var(--text-main);
+  border-radius: 999px;
+  padding: 6px 9px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.shop-product-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.shop-product-item { min-width: 0; }
+.shop-product-item > * { height: 100%; }
+.shop-empty-state { text-align: center; padding: 58px 24px 70px; }
+.shop-empty-icon {
+  width: 54px; height: 54px; margin: 0 auto 16px; border-radius: 16px;
+  display: grid; place-items: center;
+  background: color-mix(in srgb, var(--primary-color, #5b7ff1) 12%, transparent);
+  color: var(--primary-color, #5b7ff1);
+}
+.shop-empty-state h3 { margin: 5px 0 7px; font-size: 22px; }
+.shop-empty-state p { max-width: 430px; margin: 0 auto 20px; color: var(--text-muted); }
+.shop-fallback-section { margin-top: 40px; text-align: left; }
+.shop-fallback-title { margin-bottom: 14px; font-weight: 800; font-size: 16px; }
+.shop-load-more {
+  margin: 24px 0 12px;
+  padding: 15px 16px 15px 18px;
+  border: 1px solid var(--border-light);
+  border-radius: 17px;
+  background: var(--bg-surface);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.shop-load-more div { display: flex; flex-direction: column; gap: 3px; }
+.shop-load-more strong { font-size: 12px; }
+.shop-load-more span { color: var(--text-muted); font-size: 11px; }
+.shop-load-more .btn-primary { padding: 10px 20px; border-radius: 11px; font-size: 12px; }
+.shop-mobile-filter-sheet { padding: 20px 18px 26px !important; }
+.shop-mobile-sheet-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
+.shop-mobile-sheet-head > button {
+  width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border-light);
+  background: var(--bg-main); color: var(--text-main); font-size: 24px; line-height: 1; cursor: pointer;
 }
 
-/* The rail is a layout wrapper only; each child remains its own section/card. */
-.home-side-recommendations {
-    overflow: visible !important;
-    max-height: none !important;
-    height: auto !important;
-    padding: 0 !important;
-    background: transparent !important;
-    border: 0 !important;
-    box-shadow: none !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
+body.dark-mode .shop-sort-control,
+body.dark-mode .shop-category-chip,
+body.dark-mode .shop-active-filters button,
+body.dark-mode .shop-load-more,
+body.dark-mode .shop-mobile-sheet-head > button {
+  background: #141e31;
+  border-color: rgba(148,163,184,.18);
+}
+body.dark-mode .shop-filter-rail { background: #141e31; border-color: rgba(148,163,184,.18); }
+body.dark-mode .shop-results-heading p,
+body.dark-mode .shop-sort-control span,
+body.dark-mode .shop-active-filters,
+body.dark-mode .shop-load-more span { color: #aebbd0; }
+
+@media (max-width: 1240px) {
+  .shop-page-shell { grid-template-columns: 260px minmax(0, 1fr); gap: 20px; }
+  .shop-product-grid { gap: 14px; }
+}
+@media (max-width: 1024px) {
+  .shop-page-shell { display: block; width: 100%; }
+  .shop-filter-rail { display: none; }
+  .shop-results-header { align-items: center; }
+  .shop-mobile-filter-button {
+    display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--border-light);
+    background: var(--bg-surface); color: var(--text-main); border-radius: 12px;
+    padding: 10px 13px; font-weight: 750; font-size: 12px; cursor: pointer;
+  }
+  .shop-sort-control span { display: none; }
+  .shop-sort-control select { min-width: 138px; }
+  .shop-product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+}
+@media (max-width: 620px) {
+  .shop-results-header { align-items: flex-start; flex-direction: column; gap: 14px; padding-bottom: 12px; }
+  .shop-title-row h1 { font-size: 28px; }
+  .shop-results-heading p { font-size: 12px; margin-top: 7px; }
+  .shop-toolbar-actions { width: 100%; }
+  .shop-mobile-filter-button { flex: 1; justify-content: center; }
+  .shop-sort-control { flex: 1; justify-content: space-between; }
+  .shop-sort-control select { width: 100%; min-width: 0; }
+  .shop-category-strip { margin-bottom: 2px; padding-bottom: 10px; }
+  .shop-active-filters { margin-bottom: 10px; }
+  .shop-product-grid { gap: 12px !important; }
+  .shop-load-more { align-items: stretch; flex-direction: column; }
+  .shop-load-more .btn-primary { width: 100%; }
+}
+@media (max-width: 360px) {
+  .shop-product-grid { grid-template-columns: 1fr !important; }
+  .shop-count-pill { font-size: 11px; }
 }
 
-.home-flash-sale-rail,
-.home-user-recommendations-wrapper,
-.home-guest-info-rail {
-    overflow: visible;
-}
+/* ==========================================================
+   ElectroCom Shop — FINAL filter rail behavior
+   - Desktop: sticky, fixed viewport height, internally scrollable
+   - Mobile: drawer only; never rendered into desktop page flow
+   ========================================================== */
 
-/* The Flash Sale section is its own card, independent of Recommendations. */
-.home-flash-sale-rail {
-    display: block;
-}
-
-/* Desktop: keep the complete right rail beside the hero/catalog. */
-@media (min-width: 900px) {
-    .home-layout-container.has-sidebar {
-        grid-template-columns: minmax(0, 1fr) 340px;
-        gap: 24px;
-    }
-
-    .home-main-content {
-        grid-column: 1;
-        grid-row: 1;
-        min-width: 0;
-    }
-
-    .home-side-recommendations {
-        grid-column: 2;
-        grid-row: 1;
-        position: sticky;
-        top: 12px !important;
-        align-self: start;
-        display: flex !important;
-        flex-direction: column !important;
-        gap: 16px !important;
-    }
-}
-
-/* Mobile/tablet: flatten the main wrapper so its Hero and Catalog become
-   siblings of the right rail. This gives the intended order:
-   Hero -> Flash Sale -> Recommendations -> Catalog. */
-@media (max-width: 899px) {
-    .home-layout-container.has-sidebar {
-        display: flex !important;
-        flex-direction: column !important;
-        gap: 20px !important;
-    }
-
-    .home-layout-container.has-sidebar .home-main-content {
-        display: contents !important;
-    }
-
-    .home-layout-container.has-sidebar .home-main-content > .hero-slider,
-    .home-layout-container.has-sidebar .home-main-content > :first-child {
-        order: 1;
-    }
-
-    .home-layout-container.has-sidebar .home-side-recommendations {
-        order: 2;
-        display: flex !important;
-        flex-direction: column !important;
-        gap: 16px !important;
-        width: 100% !important;
-        position: static !important;
-        max-height: none !important;
-        height: auto !important;
-        overflow: visible !important;
-    }
-
-    .home-layout-container.has-sidebar .home-catalog-section {
-        order: 3;
-        width: 100%;
-        margin-top: 0 !important;
-    }
-
-    /* Do not turn the rail into a horizontal scroll area. The recommendation
-       list itself remains the only horizontal card rail on mobile. */
-    .home-layout-container.has-sidebar .home-flash-sale-rail {
-        width: 100%;
-        order: 1;
-    }
-
-    .home-layout-container.has-sidebar .home-user-recommendations-wrapper,
-    .home-layout-container.has-sidebar .home-guest-info-rail {
-        width: 100%;
-        order: 2;
-    }
-}
-
-/* Prevent the recommendation section from visually swallowing the Flash Sale. */
-.home-user-recommendations-wrapper {
-    position: relative;
-    z-index: 1;
-}
-
-.home-flash-sale-rail {
-    position: relative;
-    z-index: 2;
-}
-
-
-/* ==========================================================================
-   ELECTROCOM — STICKY RIGHT RAIL TOP-GAP FIX
-   The top navigation scrolls with the page, so the sticky rail must not
-   reserve the navigation's old height after it has left the viewport.
-   ========================================================================== */
-@media (min-width: 900px) {
-    .home-layout-container.has-sidebar .home-side-recommendations {
-        top: 12px !important;
-        max-height: calc(100vh - 24px) !important;
-        overflow: visible !important;
-        align-self: start !important;
-    }
-}
-
-
-/* ==========================================================================
-   ELECTROCOM — FINAL HOME FLOW / RECOMMENDATION SCROLL FIX
-   - Explicit hero / rail / catalog grid; no display:contents dependency.
-   - Desktop right rail is sticky, but NOT a scroll container.
-   - Recommendations list is the only vertical scroll area on desktop.
-   - Recently Viewed remains in normal page flow and cannot be overlapped.
-   - Mobile order: Hero -> Flash Sale -> Recommendations -> Catalog.
-   ========================================================================== */
-.home-layout-container.has-sidebar {
-    display: grid !important;
-    grid-template-columns: minmax(0, 1fr) 340px !important;
-    grid-template-areas:
-        "hero rail"
-        "catalog rail";
-    align-items: start !important;
-    column-gap: 24px !important;
-    row-gap: 24px !important;
-}
-
-.home-layout-container.has-sidebar .home-hero-slot {
-    grid-area: hero;
-    min-width: 0;
-    width: 100%;
-}
-
-.home-layout-container.has-sidebar .home-catalog-section {
-    grid-area: catalog;
-    min-width: 0;
-    width: 100%;
-    margin-top: 0 !important;
-}
-
-.home-layout-container.has-sidebar .home-side-recommendations {
-    grid-area: rail;
-    min-width: 0;
-    width: 100%;
+@media (min-width: 1025px) {
+  .shop-filter-rail {
     position: sticky !important;
-    top: 12px !important;
+    top: calc(var(--top-nav-height, 80px) + 16px) !important;
     align-self: start !important;
-    display: flex !important;
-    flex-direction: column !important;
-    gap: 16px !important;
+
+    height: calc(100vh - var(--top-nav-height, 80px) - 32px) !important;
+    min-height: 0 !important;
+    max-height: calc(100vh - var(--top-nav-height, 80px) - 32px) !important;
+
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    box-sizing: border-box !important;
+
+    overscroll-behavior: contain !important;
+    scrollbar-gutter: stable !important;
+
+    transform: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+
+  /* Do not let the FilterPanel create another moving/bouncing scroll box. */
+  .shop-filter-rail .filter-panel,
+  .shop-filter-rail .filters-panel,
+  .shop-filter-rail .custom-scrollbar {
     height: auto !important;
+    min-height: 0 !important;
     max-height: none !important;
     overflow: visible !important;
-    padding: 0 !important;
-}
-
-/* Only the recommendation feed scrolls on desktop. */
-@media (min-width: 900px) {
-    .home-layout-container.has-sidebar .home-user-recommendations-wrapper {
-        min-height: 0 !important;
-        overflow: hidden !important;
-    }
-
-    .home-layout-container.has-sidebar .home-user-recommendations-wrapper .recommendations-list {
-        display: flex !important;
-        flex-direction: column !important;
-        gap: 10px !important;
-        max-height: 360px !important;
-        min-height: 0 !important;
-        overflow-y: auto !important;
-        overflow-x: hidden !important;
-        overscroll-behavior: contain;
-        scrollbar-width: thin;
-        padding-right: 4px !important;
-    }
-
-    .home-layout-container.has-sidebar .home-user-recommendations-wrapper .recommendations-list::-webkit-scrollbar { width: 6px; }
-    .home-layout-container.has-sidebar .home-user-recommendations-wrapper .recommendations-list::-webkit-scrollbar-track { background: transparent; }
-    .home-layout-container.has-sidebar .home-user-recommendations-wrapper .recommendations-list::-webkit-scrollbar-thumb {
-        background: rgba(var(--primary-blue-rgb), .22);
-        border-radius: 999px;
-    }
-}
-
-/* Reduce the hero a little without touching its controls. */
-@media (min-width: 1201px) {
-    .home-hero-slot .hero-slider { height: 380px !important; }
-}
-
-@media (min-width: 900px) and (max-width: 1200px) {
-    .home-hero-slot .hero-slider { height: 300px !important; }
-}
-
-/* Mobile: explicit flow prevents the hero from disappearing via display:contents. */
-@media (max-width: 899px) {
-    .home-layout-container.has-sidebar {
-        display: flex !important;
-        flex-direction: column !important;
-        gap: 20px !important;
-    }
-
-    .home-layout-container.has-sidebar .home-hero-slot {
-        order: 1 !important;
-        display: block !important;
-        width: 100% !important;
-        min-height: 0;
-    }
-
-    .home-layout-container.has-sidebar .home-side-recommendations {
-        order: 2 !important;
-        position: static !important;
-        width: 100% !important;
-        display: flex !important;
-        flex-direction: column !important;
-        gap: 16px !important;
-        overflow: visible !important;
-    }
-
-    .home-layout-container.has-sidebar .home-catalog-section {
-        order: 3 !important;
-        width: 100% !important;
-    }
-
-    .home-layout-container.has-sidebar .home-flash-sale-rail {
-        order: 1 !important;
-    }
-
-    .home-layout-container.has-sidebar .home-user-recommendations-wrapper,
-    .home-layout-container.has-sidebar .home-guest-info-rail {
-        order: 2 !important;
-    }
-
-    .home-hero-slot .hero-slider {
-        display: block !important;
-        width: 100% !important;
-        height: 290px !important;
-        visibility: visible !important;
-        opacity: 1 !important;
-    }
-
-    .home-layout-container.has-sidebar .home-user-recommendations-wrapper .recommendations-list {
-        display: flex !important;
-        flex-wrap: nowrap !important;
-        overflow-x: auto !important;
-        overflow-y: hidden !important;
-        max-height: none !important;
-        gap: 12px !important;
-        padding-bottom: 4px !important;
-        overscroll-behavior-x: contain;
-    }
-}
-
-
-/* ==========================================================================\n   ELECTROCOM — COMPACT FLASH SALE / HERO HEIGHT REFINEMENT\n   ========================================================================== */
-.flash-sale-banner {
-  padding: 12px 14px !important;
-  border-radius: 18px !important;
-  gap: 10px !important;
-}
-.flash-sale-banner > div:first-of-type { gap: 5px !important; }
-.flash-sale-banner h2 { font-size: 18px !important; line-height: 1.15 !important; margin: 2px 0 0 !important; }
-.flash-sale-banner p { margin: 3px 0 0 !important; font-size: 11px !important; line-height: 1.25 !important; }
-.flash-sale-banner .banner-actions-row {
-  width: 100% !important;
-  display: flex !important;
-  flex-wrap: nowrap !important;
-  align-items: center !important;
-  justify-content: space-between !important;
-  gap: 8px !important;
-}
-.flash-sale-banner .banner-product-card { flex: 1 1 auto !important; min-width: 0 !important; }
-.flash-sale-banner .banner-bottom-actions {
-  width: 100% !important;
-  display: grid !important;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
-  gap: 8px !important;
-  align-items: stretch !important;
-}
-.flash-sale-banner .banner-bottom-actions > button {
-  min-width: 0 !important;
-  width: 100% !important;
-  height: 34px !important;
-  padding: 0 10px !important;
-  border-radius: 10px !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  gap: 5px !important;
-  font-size: 12px !important;
-  font-weight: 800 !important;
-  white-space: nowrap !important;
-}
-.flash-sale-banner .banner-secondary-button {
-  background: rgba(255,255,255,.035) !important;
-  border: 1px solid rgba(148,163,184,.22) !important;
-  color: var(--text-main) !important;
-}
-.flash-sale-banner .banner-secondary-button:hover { border-color: rgba(96,165,250,.45) !important; }
-.flash-sale-banner .banner-cta-button { border: 0 !important; }
-
-@media (min-width: 900px) {
-  .home-hero-slot .hero-slider { height: 360px !important; }
-}
-@media (min-width: 1201px) {
-  .home-hero-slot .hero-slider { height: 360px !important; }
-}
-@media (min-width: 900px) and (max-width: 1200px) {
-  .home-hero-slot .hero-slider { height: 286px !important; }
-}
-@media (max-width: 899px) {
-  .home-hero-slot .hero-slider {
-    height: 270px !important;
-    min-height: 270px !important;
+    transform: none !important;
+    animation: none !important;
+    transition: none !important;
   }
-  .flash-sale-banner {
-    padding: 10px 10px !important;
-    border-radius: 16px !important;
-    gap: 8px !important;
+
+  /* The mobile drawer exists in the React tree, but must be completely
+     absent from the desktop layout/viewport. */
+  .mobile-filter-drawer {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+}
+
+@media (max-width: 1024px) {
+  .shop-filter-rail {
+    display: none !important;
+  }
+
+  /* Keep the mobile filter as a true overlay, not page content. */
+  .mobile-filter-drawer {
+    display: block !important;
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 9999 !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+
+  .mobile-filter-drawer.active {
+    visibility: visible !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
+
+  .mobile-filter-content {
+    position: absolute !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: min(430px, 92vw) !important;
+    max-width: 100% !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    overscroll-behavior: contain !important;
+  }
+}
+
+.shop-filter-rail {
+  animation: none !important;
+}
+
+/* ==========================================================
+   ElectroCom Shop — Filter Rail Behavior v2
+   Desired desktop behavior:
+   1. Rail starts in the same grid row as the product area (no
+      header/category-sized gap above it).
+   2. Rail has the same viewport-height footprint as the fixed
+      left navigation: 16px from top/bottom.
+   3. It follows normal page scrolling until its top reaches 16px,
+      then sticks.
+   4. Its filter contents can scroll internally.
+   5. Sticky positioning is constrained by .shop-page-shell, so
+      once the product column ends, the rail is allowed to leave
+      with the page instead of remaining pinned forever.
+   6. No hover "bounce" / transform on the filter rail.
+   ========================================================== */
+
+@media (min-width: 1025px) {
+  .shop-page-redesign {
+    width: 100%;
+  }
+
+  /* Force both columns to begin in the same grid row. */
+  .shop-page-shell {
+    position: relative !important;
+    display: grid !important;
+    grid-template-columns: var(--shop-rail-width, 286px) minmax(0, 1fr) !important;
+    align-items: start !important;
+    grid-auto-flow: row !important;
+  }
+
+  .shop-filter-rail {
+    grid-column: 1 !important;
+    grid-row: 1 !important;
+
+    /* Same footprint as the fixed left navigation. */
+    height: calc(100vh - 32px) !important;
+    min-height: calc(100vh - 32px) !important;
+    max-height: calc(100vh - 32px) !important;
+
+    /* Same top alignment as the left navigation. */
+    position: sticky !important;
+    top: 16px !important;
+
+    /* This is the ONLY scroll box for the desktop filter rail. */
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    overscroll-behavior-y: auto !important;
+    scrollbar-gutter: stable !important;
+
+    /* Never let generic card hover physics move the rail. */
+    transform: none !important;
+    animation: none !important;
+    transition: box-shadow .2s ease, border-color .2s ease !important;
+    will-change: auto !important;
+
+    /* Remove any inherited spacing that can recreate the gap. */
+    margin-top: 0 !important;
+  }
+
+  .shop-filter-rail:hover,
+  .shop-filter-rail:focus-within {
+    transform: none !important;
+  }
+
+  .shop-results {
+    grid-column: 2 !important;
+    grid-row: 1 !important;
+    min-width: 0 !important;
+  }
+
+  /* Do not create a second nested scrolling surface inside the rail. */
+  .shop-filter-rail .filter-panel,
+  .shop-filter-rail .filters-panel,
+  .shop-filter-rail .custom-scrollbar {
+    height: auto !important;
     min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    overscroll-behavior: auto !important;
+    transform: none !important;
+    animation: none !important;
   }
-  .flash-sale-banner h2 { font-size: 16px !important; }
-  .flash-sale-banner p { font-size: 10px !important; }
-  .flash-sale-banner .banner-actions-row { gap: 6px !important; }
-  .flash-sale-banner .banner-bottom-actions { gap: 6px !important; }
-  .flash-sale-banner .banner-bottom-actions > button { height: 32px !important; font-size: 11px !important; }
+
+  /* The rail must not inherit the generic glass-card hover lift. */
+  body.dark-mode .shop-filter-rail:hover,
+  .dark-mode .shop-filter-rail:hover {
+    transform: none !important;
+  }
+}
+
+
+/* =========================================================
+   ElectroCom Settings v5 — account center redesign
+   Full-width hierarchy; no generic two-column dashboard.
+   ========================================================= */
+.settings-redesign {
+  width: min(100%, 1080px);
+  margin: 0 auto;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 18px !important;
+  padding: 18px 0 42px;
+  box-sizing: border-box;
+}
+
+.settings-redesign .settings-hero {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 156px;
+  padding: 28px 30px;
+  border: 1px solid var(--border-light);
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 82% 18%, rgba(59,130,246,.18), transparent 34%),
+    linear-gradient(135deg, rgba(59,130,246,.10), rgba(255,255,255,.025));
+  overflow: hidden;
+}
+
+.settings-redesign .settings-hero::after {
+  content: "";
+  position: absolute;
+  width: 190px;
+  height: 190px;
+  right: -75px;
+  bottom: -105px;
+  border-radius: 50%;
+  border: 1px solid rgba(59,130,246,.20);
+  pointer-events: none;
+}
+
+.settings-redesign .settings-hero-copy {
+  position: relative;
+  z-index: 1;
+  max-width: 680px;
+}
+
+.settings-redesign .settings-eyebrow {
+  margin-bottom: 8px;
+  color: var(--primary-blue);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .16em;
+}
+
+.settings-redesign .settings-hero h1 {
+  margin: 0;
+  font-size: clamp(34px, 4vw, 48px);
+  line-height: .98;
+  letter-spacing: -.045em;
+  font-weight: 850;
+}
+
+.settings-redesign .settings-hero p {
+  margin: 12px 0 0;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.settings-redesign .settings-hero-profile {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 220px;
+  padding: 10px 13px;
+  border: 1px solid var(--border-light);
+  border-radius: 14px;
+  background: rgba(0,0,0,.10);
+  backdrop-filter: blur(12px);
+}
+
+.settings-redesign .settings-avatar {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--primary-blue);
+  color: #fff;
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.settings-redesign .settings-profile-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-redesign .settings-profile-copy strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.settings-redesign .settings-profile-copy span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.settings-redesign .setting-card,
+.settings-redesign .card.setting-card {
+  width: 100% !important;
+  box-sizing: border-box;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: block !important;
+  border-radius: 18px !important;
+  overflow: hidden;
+  transition: border-color .18s ease, box-shadow .18s ease !important;
+}
+
+.settings-redesign .setting-card:hover {
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+.settings-redesign .setting-card > div:first-child {
+  display: flex !important;
+  align-items: center !important;
+  gap: 12px !important;
+  min-height: 62px;
+  padding: 15px 20px !important;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.settings-redesign .setting-card > div:first-child > div {
+  padding: 9px !important;
+  border-radius: 11px !important;
+}
+
+.settings-redesign .setting-card > div:first-child h3 {
+  font-size: 16px !important;
+  letter-spacing: -.02em;
+}
+
+.settings-redesign .setting-card > div:nth-child(2) {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+  padding: 4px 12px 10px !important;
+}
+
+.settings-redesign .setting-row {
+  min-height: 62px !important;
+  box-sizing: border-box;
+  padding: 10px 8px !important;
+  border-radius: 10px !important;
+}
+
+.settings-redesign .setting-row + .setting-row {
+  border-top: 1px solid var(--border-light);
+}
+
+.settings-redesign .setting-row:hover {
+  background: rgba(59,130,246,.055) !important;
+}
+
+.settings-redesign .setting-row > div:first-child {
+  gap: 12px !important;
+}
+
+.settings-redesign .setting-row > div:first-child > div:first-child {
+  padding: 9px !important;
+  border-radius: 10px !important;
+}
+
+.settings-redesign .setting-row > div:first-child > div:nth-child(2) > div:first-child {
+  font-size: 14px !important;
+}
+
+.settings-redesign .setting-row > div:first-child > div:nth-child(2) > div:nth-child(2) {
+  font-size: 11.5px !important;
+}
+
+.settings-redesign .settings-action-header {
+  padding: 12px 8px !important;
+  margin: 0 !important;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.settings-redesign .settings-action-header button {
+  width: auto !important;
+  min-width: 132px;
+  min-height: 36px !important;
+  padding: 7px 13px !important;
+}
+
+.settings-redesign .setting-card > div:last-child:not(:nth-child(2)) {
+  box-sizing: border-box;
+}
+
+.settings-redesign .setting-card .btn-secondary,
+.settings-redesign .setting-card .btn-primary,
+.settings-redesign .setting-card .btn-outline {
+  min-height: 34px !important;
+  padding: 7px 12px !important;
+  border-radius: 8px !important;
+  font-size: 11px !important;
+}
+
+.settings-redesign .setting-card select {
+  min-height: 36px !important;
+  padding: 7px 11px !important;
+  border-radius: 9px !important;
+}
+
+.settings-redesign .settings-section {
+  scroll-margin-top: 20px;
+}
+
+.settings-redesign .settings-section:nth-of-type(6) {
+  margin-top: 2px !important;
+}
+
+.settings-redesign .settings-section:nth-of-type(6) .setting-row {
+  min-height: 58px !important;
+}
+
+.settings-redesign > .settings-section:last-of-type {
+  margin-bottom: 0 !important;
+}
+
+.settings-redesign .setting-card > div[style*="borderTop"] {
+  margin: 0 !important;
+  padding: 12px 20px !important;
+}
+
+.settings-redesign .setting-card .btn-danger {
+  min-height: 34px !important;
+  padding: 7px 12px !important;
+  font-size: 11px !important;
+}
+
+.settings-redesign > style {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .settings-redesign {
+    width: 100%;
+    padding: 10px 0 28px;
+    gap: 12px !important;
+  }
+
+  .settings-redesign .settings-hero {
+    min-height: auto;
+    padding: 21px 18px;
+    border-radius: 17px;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 17px;
+  }
+
+  .settings-redesign .settings-hero h1 {
+    font-size: 34px;
+  }
+
+  .settings-redesign .settings-hero-profile {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .settings-redesign .setting-card {
+    border-radius: 15px !important;
+  }
+
+  .settings-redesign .setting-card > div:first-child {
+    min-height: 56px;
+    padding: 12px 14px !important;
+  }
+
+  .settings-redesign .setting-card > div:nth-child(2) {
+    padding: 3px 8px 8px !important;
+  }
+
+  .settings-redesign .setting-row {
+    min-height: 58px !important;
+    padding: 9px 6px !important;
+  }
+
+  .settings-redesign .setting-row > div:first-child {
+    min-width: 0;
+  }
+
+  .settings-redesign .setting-row > div:first-child > div:nth-child(2) {
+    min-width: 0;
+  }
+
+  .settings-redesign .setting-row > div:first-child > div:nth-child(2) > div:first-child,
+  .settings-redesign .setting-row > div:first-child > div:nth-child(2) > div:nth-child(2) {
+    overflow-wrap: anywhere;
+  }
+
+  .settings-redesign .settings-action-header button {
+    width: 100% !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-redesign *,
+  .settings-redesign *::before,
+  .settings-redesign *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

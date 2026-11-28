@@ -1,8 +1,12 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { useResettablePagination } from '../hooks/useResettablePagination';
 import ProductCard from '../components/ProductCard';
 import FilterPanel from '../components/FilterPanel';
 import ProductSkeleton from '../components/ProductSkeleton';
 import { Filter as FilterIcon } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { useSettings } from '../hooks/useSettings';
+import { catalogPageSize } from '../utils/storefrontConfig';
 import {
   normalizeSearchText,
   isFuzzyPartMatch,
@@ -12,34 +16,49 @@ import {
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
 export default function Shop({ products, onProductClick, searchQuery, loading }) {
+  const { siteSettings } = useSettings();
+  const itemsPerPage = catalogPageSize(siteSettings?.defaultItemsPerPage);
+  const [searchParams] = useSearchParams();
   const [showMobileFilters, setShowMobileFilters] = useState(false);
-  const [visibleCount, setVisibleCount] = useState(9);
   const [sortBy, setSortBy] = useState('new');
   const [categories, setCategories] = useState([]);
-  const [localPrice, setLocalPrice] = useState(2000); // Local state for responsive slider
-  const [filters, setFilters] = useState({
-    categories: [],
+  const [priceDraft, setLocalPrice] = useState(null);
+  const [filterState, setFilterState] = useState({
+    categories: searchParams.get('category') ? [searchParams.get('category')] : [],
     minPrice: 0,
-    maxPrice: 2000, // Initial high default
+    maxPrice: null, // Derive the default from the loaded products
     minRating: 0,
     minDiscount: 0,
     inStockOnly: false
   });
 
-  // Sync local price with filters.maxPrice when filters change (e.g., on reset)
-  useEffect(() => {
-    setLocalPrice(filters.maxPrice);
-  }, [filters.maxPrice]);
+  // Find the maximum price among all products precisely
+  const maxPriceInRange = useMemo(() => {
+    if (products.length === 0) return 1000;
+    const prices = products.map(p => {
+      const rawPrice = String(p.price || '0').replace(/[^0-9.]/g, '');
+      return parseFloat(rawPrice) || 0;
+    });
+    return Math.max(...prices, 1); // Ensure at least 1 to avoid slider errors
+  }, [products]);
+
+  const filters = useMemo(() => ({ ...filterState, maxPrice: filterState.maxPrice ?? maxPriceInRange }), [filterState, maxPriceInRange]);
+  const localPrice = priceDraft ?? filters.maxPrice;
+  const setFilters = (update) => {
+    setFilterState(previous => {
+      const current = { ...previous, maxPrice: previous.maxPrice ?? maxPriceInRange };
+      return typeof update === 'function' ? update(current) : update;
+    });
+    setLocalPrice(null);
+  };
 
   const effectiveSearch = useMemo(
     () => applySynonymsToQuery(searchQuery).toLowerCase().trim(),
     [searchQuery],
   );
 
-  // Reset visible count when filters or search change
-  useEffect(() => {
-    setVisibleCount(9);
-  }, [filters, effectiveSearch]);
+  const filterKey = JSON.stringify([filters, effectiveSearch, itemsPerPage]);
+  const [visibleCount, showMore] = useResettablePagination(filterKey, itemsPerPage);
 
   // Fetch categories from API
   useEffect(() => {
@@ -62,23 +81,6 @@ export default function Shop({ products, onProductClick, searchQuery, loading })
     const apiCategories = categories.filter(c => c.is_active).map(c => c.name);
     return Array.from(apiCategories).sort();
   }, [categories]);
-
-  // Find the maximum price among all products precisely
-  const maxPriceInRange = useMemo(() => {
-    if (products.length === 0) return 1000;
-    const prices = products.map(p => {
-      const rawPrice = String(p.price || '0').replace(/[^0-9.]/g, '');
-      return parseFloat(rawPrice) || 0;
-    });
-    return Math.max(...prices, 1); // Ensure at least 1 to avoid slider errors
-  }, [products]);
-
-  // Sync maxPrice filter default ONLY on initial load or if maxPrice is currently at 2000 (unset)
-  useEffect(() => {
-    if (products.length > 0 && filters.maxPrice === 2000) {
-      setFilters(f => ({ ...f, maxPrice: maxPriceInRange }));
-    }
-  }, [maxPriceInRange, products.length]);
 
   const filteredProducts = useMemo(() => {
     const filtered = products.filter(p => {
@@ -176,194 +178,161 @@ export default function Shop({ products, onProductClick, searchQuery, loading })
     setLocalPrice(maxPriceInRange);
   };
 
+  const activeFilterCount = filters.categories.length +
+    (filters.minPrice > 0 ? 1 : 0) +
+    (filters.maxPrice < maxPriceInRange ? 1 : 0) +
+    (filters.minRating > 0 ? 1 : 0) +
+    (filters.minDiscount > 0 ? 1 : 0) +
+    (filters.inStockOnly ? 1 : 0);
+
+  const formatCount = loading ? '—' : filteredProducts.length;
+
   return (
-    <div className="shop-container" style={{ 
-      display: 'grid', 
-      gridTemplateColumns: '280px 1fr', 
-      gap: '24px',
-      alignItems: 'start'
-    }}>
-      {/* Desktop Filter Sidebar */}
-      <aside className="desktop-filters card glass custom-scrollbar" style={{ position: 'sticky', top: '24px', maxHeight: 'calc(100vh - 24px)', overflowY: 'auto', alignSelf: 'start' }}>
-        <FilterPanel
-          filters={filters}
-          setFilters={setFilters}
-          onReset={resetFilters}
-          categories={availableCategories}
-          maxRange={maxPriceInRange}
-          priceValue={localPrice}
-          onPriceChange={setLocalPrice}
-        />
-      </aside>
-
-      <div className="shop-content-area" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-        {/* Secondary Mobile Navbar - Sticky filter & count */}
-        <div className="shop-secondary-nav mobile-only" style={{ 
-          display: 'none', 
-          justifyContent: 'space-between', 
-          alignItems: 'center', 
-          padding: '12px max(20px, env(safe-area-inset-left))',
-          margin: '16px 0 24px 0',
-          borderRadius: '16px',
-          background: 'var(--bg-surface)',
-          borderBottom: '1px solid var(--border-light)',
-          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.04)',
-        }}>
-          <button 
-            className="btn-primary" 
-            onClick={() => setShowMobileFilters(true)}
-            style={{ 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: '8px', 
-              padding: '8px 20px', 
-              fontSize: '14px', 
-              borderRadius: '100px',
-              fontWeight: 700,
-              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.1)'
-            }}
-          >
-            <FilterIcon size={16} /> Filter & Sort
-          </button>
-          
-          <div style={{ 
-            color: 'var(--text-main)', 
-            fontSize: '13px', 
-            fontWeight: 700,
-            paddingRight: '8px'
-          }}>
-            {loading ? '...' : filteredProducts.length} <span style={{ color: 'var(--text-muted)' }}>Items</span>
-          </div>
-        </div>
-
-        <div style={{ padding: '0 0 24px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-            <h1 style={{ fontSize: '28px', fontWeight: 800, margin: 0 }}>Shop All</h1>
-            
-            <button 
-              className="btn-secondary mobile-filter-trigger desktop-only-flex" 
-              onClick={() => setShowMobileFilters(true)}
-              style={{ display: 'none', gap: '8px' }}
-            >
-              <FilterIcon size={18} /> Filters
-            </button>
-
-            <div className="desktop-only-block" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <div style={{ color: 'var(--text-muted)', fontSize: '14px', fontWeight: 600 }}>
-                Showing {loading ? '...' : filteredProducts.length} Products
-              </div>
-              <select
-                className="input-field"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
-                style={{ width: '220px', padding: '8px 10px' }}
-              >
-                <option value="featured">Sort: Featured</option>
-                <option value="best_selling">Sort: Best Selling</option>
-                <option value="new">Sort: New Arrivals</option>
-                <option value="rating">Sort: Highest Rated</option>
-                <option value="price_low">Sort: Price Low to High</option>
-                <option value="price_high">Sort: Price High to Low</option>
-                <option value="stock_low">Sort: Low Stock First</option>
-              </select>
+    <div className="shop-page-redesign">
+      <div className="shop-page-shell">
+        <aside className="shop-filter-rail custom-scrollbar">
+          <div className="shop-filter-rail-head">
+            <div>
+              <h2>Filters</h2>
             </div>
+            {activeFilterCount > 0 && (
+              <button type="button" className="shop-clear-link" onClick={resetFilters}>Clear</button>
+            )}
           </div>
+          <FilterPanel
+            filters={filters}
+            setFilters={setFilters}
+            onReset={resetFilters}
+            categories={availableCategories}
+            maxRange={maxPriceInRange}
+            priceValue={localPrice}
+            onPriceChange={setLocalPrice}
+          />
+        </aside>
 
-          <div className="mobile-only" style={{ display: 'none', marginBottom: '16px' }}>
-            <select
-              className="input-field"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              style={{ width: '100%', padding: '10px 12px' }}
-            >
-              <option value="featured">Featured</option>
-              <option value="best_selling">Best Selling</option>
-              <option value="new">New Arrivals</option>
-              <option value="rating">Highest Rated</option>
-              <option value="price_low">Price Low to High</option>
-              <option value="price_high">Price High to Low</option>
-              <option value="stock_low">Low Stock First</option>
-            </select>
-          </div>
+        <main className="shop-results">
+          <header className="shop-results-header">
+            <div className="shop-results-heading">
+              <span className="shop-eyebrow">ElectroCom Store</span>
+              <div className="shop-title-row">
+                <h1>{effectiveSearch ? `Results for “${searchQuery}”` : 'Shop All'}</h1>
+                <span className="shop-count-pill">{formatCount} products</span>
+              </div>
+              <p>Find the right components faster with focused filters and a clean product grid.</p>
+            </div>
+
+            <div className="shop-toolbar-actions">
+              <button
+                type="button"
+                className="shop-mobile-filter-button"
+                onClick={() => setShowMobileFilters(true)}
+              >
+                <FilterIcon size={17} />
+                Filters{activeFilterCount > 0 ? ` · ${activeFilterCount}` : ''}
+              </button>
+              <label className="shop-sort-control">
+                <span>Sort by</span>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value)}
+                  aria-label="Sort products"
+                >
+                  <option value="featured">Featured</option>
+                  <option value="best_selling">Best Selling</option>
+                  <option value="new">New Arrivals</option>
+                  <option value="rating">Highest Rated</option>
+                  <option value="price_low">Price: Low to High</option>
+                  <option value="price_high">Price: High to Low</option>
+                  <option value="stock_low">Low Stock First</option>
+                </select>
+              </label>
+            </div>
+          </header>
+
+          {availableCategories.length > 0 && (
+            <div className="shop-category-strip" aria-label="Product categories">
+              <button
+                type="button"
+                className={`shop-category-chip ${filters.categories.length === 0 ? 'active' : ''}`}
+                onClick={() => setFilters(f => ({ ...f, categories: [] }))}
+              >
+                All
+              </button>
+              {availableCategories.slice(0, 10).map((cat) => (
+                <button
+                  type="button"
+                  key={cat}
+                  className={`shop-category-chip ${filters.categories.includes(cat) ? 'active' : ''}`}
+                  onClick={() => setFilters(f => ({
+                    ...f,
+                    categories: f.categories.includes(cat) ? f.categories.filter(c => c !== cat) : [...f.categories, cat]
+                  }))}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {activeFilterCount > 0 && (
+            <div className="shop-active-filters">
+              <span>Active:</span>
+              {filters.categories.map(cat => (
+                <button key={cat} type="button" onClick={() => setFilters(f => ({ ...f, categories: f.categories.filter(c => c !== cat) }))}>
+                  {cat} ×
+                </button>
+              ))}
+              {filters.minRating > 0 && <button type="button" onClick={() => setFilters(f => ({ ...f, minRating: 0 }))}>★ {filters.minRating}+ ×</button>}
+              {filters.minDiscount > 0 && <button type="button" onClick={() => setFilters(f => ({ ...f, minDiscount: 0 }))}>{filters.minDiscount}%+ off ×</button>}
+              {filters.inStockOnly && <button type="button" onClick={() => setFilters(f => ({ ...f, inStockOnly: false }))}>In stock ×</button>}
+              {(filters.minPrice > 0 || filters.maxPrice < maxPriceInRange) && <button type="button" onClick={() => setFilters(f => ({ ...f, minPrice: 0, maxPrice: maxPriceInRange }))}>Price range ×</button>}
+            </div>
+          )}
 
           {loading ? (
-            <div className="product-grid">
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(i => <ProductSkeleton key={i} />)}
+            <div className="product-grid shop-product-grid">
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => <ProductSkeleton key={i} />)}
             </div>
           ) : filteredProducts.length === 0 ? (
-            <div className="card glass" style={{ textAlign: 'center', padding: '48px 20px 64px', color: 'var(--text-muted)' }}>
-              <div style={{ width: '64px', height: '64px', background: 'var(--bg-main)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px' }}>
-                <FilterIcon size={32} />
-              </div>
-              <h3 style={{ color: 'var(--text-main)', marginBottom: '8px' }}>No exact matches</h3>
-              <p style={{ maxWidth: 480, margin: '0 auto 16px', lineHeight: 1.5 }}>
-                Try a shorter keyword, check spelling, or browse a category below. We also expanded common typos (for example “capasitor” → capacitor).
-              </p>
-              {availableCategories.length > 1 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'center', marginBottom: '20px' }}>
-                  {availableCategories.filter((c) => c !== 'All').slice(0, 8).map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      className="btn-outline"
-                      style={{ fontSize: '12px', padding: '6px 12px' }}
-                      onClick={() => setFilters((f) => ({ ...f, categories: [cat] }))}
-                    >
-                      {cat}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <button className="btn-outline" onClick={resetFilters} style={{ marginBottom: '32px' }}>Clear All Filters</button>
+            <div className="shop-empty-state card glass">
+              <div className="shop-empty-icon"><FilterIcon size={25} /></div>
+              <span className="shop-eyebrow">Nothing matched</span>
+              <h3>No products found</h3>
+              <p>Try removing a filter or searching with a shorter keyword.</p>
+              <button type="button" className="btn-primary" onClick={resetFilters}>Clear all filters</button>
               {popularFallback.length > 0 && (
-                <>
-                  <h4 style={{ color: 'var(--text-main)', marginBottom: '16px', fontSize: '16px' }}>Popular picks</h4>
-                  <div className="product-grid" style={{
-                    textAlign: 'left',
-                    maxWidth: 900,
-                    margin: '0 auto',
-                  }}>
+                <div className="shop-fallback-section">
+                  <div className="shop-fallback-title">Popular picks</div>
+                  <div className="product-grid shop-product-grid">
                     {popularFallback.map((p) => (
-                      <ProductCard
-                        key={p.id}
-                        id={p.id}
-                        name={p.name}
-                        price={p.price}
-                        image={p.image}
-                        rating={p.rating}
-                        discount_percent={p.discount_percent}
-                        sale_ends_at={p.sale_ends_at}
-                        stock_quantity={p.stock_quantity}
-                        description={p.description}
-                        onClick={() => onProductClick(p)}
-                      />
+                      <ProductCard key={p.id} {...p} onClick={() => onProductClick(p)} />
                     ))}
                   </div>
-                </>
+                </div>
               )}
             </div>
           ) : (
-            <div className="product-grid">
+            <div className="product-grid shop-product-grid">
               {displayedProducts.map((p, idx) => (
-                <div 
-                  key={p.id} 
-                  className="animate-slide-up" 
-                  style={{ 
-                    animationDelay: `${idx * 0.05}s`,
-                    animationFillMode: 'both'
-                  }}
+                <div
+                  key={p.id}
+                  className="shop-product-item animate-slide-up"
+                  style={{ animationDelay: `${idx * 0.035}s`, animationFillMode: 'both' }}
                 >
                   <ProductCard
-                    key={p.id}
                     id={p.id}
                     name={p.name}
+                    category={p.category}
                     price={p.price}
                     image={p.image}
                     rating={p.rating}
                     discount_percent={p.discount_percent}
                     sale_ends_at={p.sale_ends_at}
                     stock_quantity={p.stock_quantity}
+                    status={p.status}
                     description={p.description}
+                    product_code={p.product_code}
+                    specs={p.specs}
                     onClick={() => onProductClick(p)}
                   />
                 </div>
@@ -371,32 +340,27 @@ export default function Shop({ products, onProductClick, searchQuery, loading })
             </div>
           )}
 
-          {visibleCount < sortedProducts.length && !loading && (
-            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '48px', marginBottom: '24px' }}>
-              <button 
-                className="btn-primary" 
-                onClick={() => setVisibleCount(prev => prev + 9)}
-                style={{ 
-                  padding: '14px 48px', 
-                  borderRadius: '100px', 
-                  fontWeight: 800,
-                  fontSize: '15px',
-                  boxShadow: '0 8px 24px rgba(var(--primary-rgb), 0.2)',
-                  transition: 'transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1)'
-                }}
-                onMouseOver={(e) => e.currentTarget.style.transform = 'scale(1.05)'}
-                onMouseOut={(e) => e.currentTarget.style.transform = 'scale(1)'}
-              >
-                View More
+          {!loading && visibleCount < sortedProducts.length && (
+            <div className="shop-load-more">
+              <div>
+                <strong>Showing {displayedProducts.length} of {sortedProducts.length}</strong>
+                <span>More products are waiting below.</span>
+              </div>
+              <button type="button" className="btn-primary" onClick={showMore}>
+                View more
               </button>
             </div>
           )}
-        </div>
+        </main>
       </div>
 
-      {/* Mobile Filter Drawer Overlay - Styled in CSS */}
       <div className={`mobile-filter-drawer ${showMobileFilters ? 'active' : ''}`}>
-        <div className="mobile-filter-content">
+        <div className="mobile-filter-backdrop" onClick={() => setShowMobileFilters(false)}></div>
+        <div className="mobile-filter-content shop-mobile-filter-sheet">
+          <div className="shop-mobile-sheet-head">
+            <div><span className="shop-eyebrow">Refine results</span><h2>Filters</h2></div>
+            <button type="button" onClick={() => setShowMobileFilters(false)} aria-label="Close filters">×</button>
+          </div>
           <FilterPanel
             filters={filters}
             setFilters={setFilters}
@@ -409,119 +373,7 @@ export default function Shop({ products, onProductClick, searchQuery, loading })
             onPriceChange={setLocalPrice}
           />
         </div>
-        <div className="mobile-filter-backdrop" onClick={() => setShowMobileFilters(false)}></div>
       </div>
-
-      <style dangerouslySetInnerHTML={{ __html: `
-        @media (min-width: 1025px) {
-          .mobile-filter-drawer {
-            display: none !important;
-          }
-          .mobile-only {
-            display: none !important;
-          }
-        }
-`}} />
-      <style dangerouslySetInnerHTML={{ __html: `
-        @media (max-width: 1024px) {
-          .shop-container {
-            grid-template-columns: 1fr !important;
-            padding-top: 16px !important;
-          }
-          .product-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-            gap: 16px !important;
-          }
-          .desktop-filters {
-            display: none !important;
-          }
-          .desktop-only-flex {
-            display: none !important;
-          }
-          .desktop-only-block {
-            display: none !important;
-          }
-          .mobile-only {
-            display: flex !important;
-          }
-          .shop-secondary-nav {
-            display: flex !important;
-          }
-        }
-
-        @media (max-width: 330px) {
-          .product-grid {
-            grid-template-columns: 1fr !important;
-            gap: 16px !important;
-          }
-        }
-
-        .mobile-filter-drawer {
-          position: fixed;
-          top: 0;
-          left: 0;
-          width: 100%;
-          height: 100%;
-          z-index: 5000;
-          visibility: hidden;
-          transition: visibility 0.3s;
-        }
-        .mobile-filter-drawer.active {
-          visibility: visible;
-        }
-        .mobile-filter-content {
-          position: absolute;
-          bottom: 16px;
-          left: 50%;
-          width: calc(100% - 32px);
-          max-width: 420px;
-          max-height: calc(100vh - 120px);
-          overflow-y: auto;
-          z-index: 5002;
-          background: var(--bg-surface);
-          border-radius: 32px !important;
-          padding: 24px 20px 32px;
-          transform: translate(-50%, 120%);
-          transition: transform 0.5s cubic-bezier(0.32, 0.72, 0, 1);
-          box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
-          border: 1px solid var(--border-light);
-          will-change: transform;
-          -webkit-backface-visibility: hidden;
-          backface-visibility: hidden;
-          -webkit-transform: translate3d(-50%, 120%, 0);
-        }
-        .category-scroll-container::-webkit-scrollbar {
-          display: none;
-        }
-        .dark-mode .mobile-filter-content {
-          background: rgba(15, 23, 42, 0.98);
-          border-top: 1px solid rgba(255, 255, 255, 0.08);
-          box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.6);
-        }
-        .mobile-filter-drawer.active .mobile-filter-content {
-          transform: translate(-50%, 0);
-          -webkit-transform: translate3d(-50%, 0, 0);
-        }
-        .mobile-filter-backdrop {
-          position: absolute;
-          top: 0;
-          left: 0;
-          width: 100%;
-          height: 100%;
-          background: rgba(0, 0, 0, 0.3);
-          backdrop-filter: blur(8px);
-          -webkit-backdrop-filter: blur(8px);
-          opacity: 0;
-          transition: opacity 0.4s ease;
-          z-index: 5001;
-          will-change: opacity;
-          -webkit-backface-visibility: hidden;
-          backface-visibility: hidden;
-        }
-        .mobile-filter-drawer.active .mobile-filter-backdrop {
-          opacity: 1;
-        }
-      `}} />
     </div>
   );
 }

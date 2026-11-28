@@ -1,4 +1,7 @@
 <?php
+require_once __DIR__ . '/../app/http.php';
+requireCli();
+
 /**
  * Background worker to prune expired revoked tokens from the blacklist.
  * Run via cron or manual trigger: php cron_prune_revoked_tokens.php

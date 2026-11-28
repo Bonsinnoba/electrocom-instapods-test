@@ -1,0 +1,481 @@
+"""Offline HTTP regressions. Usage: python tests/regression.py --php PATH/TO/php.exe
+
+Runs real endpoint copies in a temporary directory with synthetic SQLite data.
+The fixture translates MySQL date/locking syntax; it does NOT test MySQL locks,
+DDL, production configuration, SMTP, or real payment-gateway behavior.
+"""
+import argparse
+from contextlib import closing
+import base64
+import hashlib
+import hmac
+import http.client
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import sqlite3
+import subprocess
+import tempfile
+import time
+import unittest
+import uuid
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+SECRET = b'test-only-' * 8
+
+
+def token(user=1, role='customer'):
+    encode = lambda value: base64.urlsafe_b64encode(value).rstrip(b'=')
+    body = b'.'.join(encode(json.dumps(v).encode()) for v in (
+        {'alg': 'HS256', 'typ': 'JWT'}, {'user_id': user, 'role': role, 'exp': int(time.time()) + 600}))
+    return (body + b'.' + encode(hmac.new(SECRET, body, hashlib.sha256).digest())).decode()
+
+
+class Regression(unittest.TestCase):
+    @classmethod
+    def mysql(cls, sql, database=True):
+        # This runner only targets a disposable database on loopback, never a
+        # database supplied by application configuration or production credentials.
+        assert re.fullmatch(r'electrocom_audit_[a-f0-9]+', cls.database)
+        args = [ARGS.mysql_client, '--no-defaults', '--host=127.0.0.1',
+                f'--port={ARGS.mysql_port}', '--user=root', '--batch', '--raw', '--skip-column-names']
+        if database: args.append(cls.database)
+        result = subprocess.run(args, input=sql, capture_output=True, text=True, check=True)
+        def value(text):
+            if text == 'NULL': return None
+            try: return int(text)
+            except ValueError:
+                try: return float(text)
+                except ValueError: return text
+        return [tuple(value(v) for v in line.split('\t')) for line in result.stdout.splitlines()]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory(prefix='electrocom-offline-')
+        cls.site = Path(cls.temp.name)
+        shutil.copytree(ROOT / 'app', cls.site / 'app', ignore=shutil.ignore_patterns('vendor', '.env*', 'logs', 'cache'))
+        shutil.copytree(ROOT / 'api', cls.site / 'api', ignore=shutil.ignore_patterns('vendor', '.env*', 'uploads', 'backups', 'logs', 'data'))
+        shutil.copy2(ROOT / 'index.php', cls.site / 'index.php')
+        shutil.copy2(ROOT / 'tests/fixtures/bootstrap.php', cls.site / 'app/db.php')
+        (cls.site / 'app/brand_settings.php').write_text("<?php function eh_merged_super_settings() { return array_replace(['vatRate'=>0, 'allowDoorToDoorDelivery'=>true], json_decode(@file_get_contents(dirname(__DIR__) . '/test-settings.json'), true) ?: []); } function eh_brand_site_name() { return 'Offline'; }")
+        (cls.site / 'app/cache.php').write_text('<?php function eh_cache_delete($key, $group = null) {}')
+        (cls.site / 'app/cors_middleware.php').write_text('<?php')
+        (cls.site / 'api/email/EmailEngine.php').write_text('<?php class EmailEngine {}')
+        (cls.site / 'api/test_security.php').write_text("<?php require_once __DIR__ . '/../app/db.php'; echo json_encode(['super' => isSuperAdmin($pdo)]);")
+        (cls.site / 'app/.env').write_text('OFFLINE_SENTINEL_DO_NOT_SERVE=1')
+        (cls.site / 'public/admin').mkdir(parents=True)
+        (cls.site / 'public/index.html').write_text('OFFLINE STOREFRONT')
+        (cls.site / 'public/admin/index.html').write_text('OFFLINE ADMIN')
+        (cls.site / 'public/app.js').write_text('console.log("offline")')
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            cls.port = sock.getsockname()[1]
+        cls.log = (cls.site / 'server.log').open('w')
+        cls.addClassCleanup(cls.log.close)
+        php = Path(ARGS.php).resolve()
+        cls.database = 'electrocom_audit_' + uuid.uuid4().hex[:12]
+        env = os.environ.copy()
+        env.pop('ELECTROCOM_TEST_MYSQL_DSN', None)
+        if ARGS.mysql_client:
+            cls.mysql(f'CREATE DATABASE `{cls.database}`', database=False)
+            env['ELECTROCOM_TEST_MYSQL_DSN'] = f'mysql:host=127.0.0.1;port={ARGS.mysql_port};dbname={cls.database};charset=utf8mb4'
+            shutil.copy2(ROOT / 'app/db.php', cls.site / 'app/real_db.php')
+            (cls.site / 'fixture-config.json').write_text(json.dumps({
+                'DB_HOST': '127.0.0.1', 'DB_PORT': ARGS.mysql_port, 'DB_USER': 'root', 'DB_PASS': '',
+                'DB_NAME': cls.database, 'DB_SSL': False, 'DB_AUTO_REPAIR': False,
+                'JWT_SECRET': SECRET.decode(), 'APP_ENV': 'production', 'ALLOWED_ORIGINS': [],
+            }))
+            (cls.site / 'app/config.php').write_text("<?php $config = json_decode(file_get_contents(dirname(__DIR__) . '/fixture-config.json'), true); $GLOBALS['config'] = $config; return $config;")
+            (cls.site / 'api/test_real_boot.php').write_text("<?php require __DIR__ . '/../app/real_db.php'; echo json_encode(['success'=>true]);")
+        cls.php = [str(php), '-n', '-d', f'extension_dir={php.parent / "ext"}', '-d', 'extension=pdo_mysql', '-d', 'extension=mbstring']
+        cls.env = env
+        cls.server = subprocess.Popen([str(php), '-n', '-d', f'extension_dir={php.parent / "ext"}',
+            '-d', 'extension=pdo_sqlite', '-d', 'extension=pdo_mysql', '-d', 'extension=mbstring', '-d', 'display_errors=0', '-S', f'127.0.0.1:{cls.port}', 'index.php'],
+            cwd=cls.site, stdout=cls.log, stderr=cls.log, env=env)
+        for _ in range(100):
+            try:
+                with socket.create_connection(('127.0.0.1', cls.port), timeout=.1):
+                    break
+            except OSError:
+                time.sleep(.05)
+        else:
+            raise RuntimeError('Local PHP server did not start')
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.terminate()
+        cls.server.wait(timeout=10)
+        cls.log.close()
+        if ARGS.mysql_client: cls.mysql(f'DROP DATABASE `{cls.database}`', database=False)
+        cls.temp.cleanup()
+
+    def setUp(self):
+        (self.site / 'test-settings.json').write_text('{}')
+        if ARGS.mysql_client:
+            self.mysql(f'DROP DATABASE `{self.database}`; CREATE DATABASE `{self.database}`', database=False)
+            self.mysql((ROOT / 'tests/fixtures/schema_mysql.sql').read_text())
+            return
+        self.dbfile = self.site / 'fixture.sqlite'
+        if self.dbfile.exists():
+            self.dbfile.unlink()
+        with closing(sqlite3.connect(self.dbfile)) as db:
+            db.executescript((ROOT / 'tests/fixtures/schema.sql').read_text())
+
+    def sql(self, sql, args=()):
+        if ARGS.mysql_client:
+            sql = sql.replace("datetime('now', '+1 hour')", 'DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 HOUR)')
+            for arg in args:
+                literal = str(arg) if isinstance(arg, (int, float)) else "'" + str(arg).replace('\\', '\\\\').replace("'", "''") + "'"
+                sql = sql.replace('?', literal, 1)
+            return self.mysql(sql)
+        with closing(sqlite3.connect(self.dbfile)) as db:
+            result = db.execute(sql, args).fetchall()
+            db.commit()
+            return result
+
+    def request(self, path, method='GET', body=None, user=1, role='customer', headers=None):
+        hdrs = {'Content-Type': 'application/json'}
+        if user is not None:
+            hdrs['Authorization'] = 'Bearer ' + token(user, role)
+        hdrs.update(headers or {})
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
+        conn.request(method, path, None if body is None else json.dumps(body), hdrs)
+        response = conn.getresponse()
+        result = response.status, response.read().decode(), response.getheaders()
+        conn.close()
+        return result
+
+    def checkout(self, **changes):
+        body = {'items': [{'id': 1, 'quantity': 1}], 'delivery_method': 'pickup', 'pickup_location_id': 1}
+        body.update(changes)
+        status, text, _ = self.request('/api/orders.php', 'POST', body)
+        self.assertEqual(status, 200, text)
+        result = json.loads(text)
+        self.assertTrue(result.get('success'), result)
+        return result
+
+    def add_coupon(self, kind='percent', value=10):
+        self.sql('INSERT INTO coupons (id,code,discount_type,discount_value) VALUES (1,?,?,?)', ('ADMIN10', kind, value))
+
+    def coupon_quote(self, items=None, **changes):
+        body = {'code': 'ADMIN10', 'cartTotal': 99999, 'cartItems': items or [{'id': 1, 'quantity': 1, 'price': 99999, 'category': 'Forged'}]}
+        body.update(changes)
+        status, text, _ = self.request('/api/coupons.php?action=validate', 'POST', body)
+        return status, json.loads(text)
+
+    def test_admin_coupon_quote_and_order_use_same_percent(self):
+        self.add_coupon()
+        status, result = self.coupon_quote()
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result['data']['discountAmount'], 10)
+        order = self.checkout(coupon_code='ADMIN10', discount_amount=10)
+        self.assertEqual(self.sql('SELECT total_amount,discount_amount FROM orders WHERE id=?', (order['order_id'],))[0], (90, 10))
+
+    def test_fixed_coupon_cannot_exceed_eligible_total(self):
+        self.add_coupon('fixed', 500)
+        self.assertEqual(self.coupon_quote()[1]['data']['discountAmount'], 100)
+
+    def test_coupon_restrictions_use_server_categories_and_selected_items(self):
+        self.add_coupon()
+        self.sql("UPDATE products SET category='Passives' WHERE id=2")
+        self.sql("INSERT INTO coupon_categories (coupon_id,category) VALUES (1,'passives')")
+        self.assertEqual(self.coupon_quote()[0], 400)
+        status, result = self.coupon_quote([{'id': 1, 'quantity': 1}, {'id': 2, 'quantity': 2}])
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result['data']['discountAmount'], 18)
+        self.assertEqual(self.coupon_quote([{'id': 2, 'quantity': 1}])[1]['data']['discountAmount'], 9)
+
+    def test_coupon_product_targeting_and_sale_expiry(self):
+        self.add_coupon()
+        self.sql('INSERT INTO coupon_products (coupon_id,product_id) VALUES (1,1)')
+        self.sql("UPDATE products SET discount_percent=20,sale_ends_at='2099-01-01' WHERE id=1")
+        self.assertEqual(self.coupon_quote()[1]['data']['discountAmount'], 8)
+        self.sql("UPDATE products SET sale_ends_at='2000-01-01' WHERE id=1")
+        self.assertEqual(self.coupon_quote()[1]['data']['discountAmount'], 10)
+        self.assertEqual(self.coupon_quote([{'id': 2, 'quantity': 1}])[0], 400)
+
+    def test_coupon_disabled_expired_usage_limit_and_minimum(self):
+        self.add_coupon()
+        for field, value in [('is_active', 0), ('valid_until', '2000-01-01'), ('max_uses', 0), ('min_spend', 101)]:
+            with self.subTest(field=field):
+                self.sql('UPDATE coupons SET is_active=1,valid_until=NULL,max_uses=NULL,min_spend=0')
+                self.sql('UPDATE coupons SET ' + field + '=?', (value,))
+                self.assertEqual(self.coupon_quote()[0], 400)
+                status, text, _ = self.request('/api/orders.php', 'POST', {'items': [{'id': 1, 'quantity': 1}], 'delivery_method': 'pickup', 'pickup_location_id': 1, 'coupon_code': 'ADMIN10'})
+                self.assertEqual(status, 400, text)
+
+    def test_coupon_admin_edit_is_committed(self):
+        self.add_coupon()
+        status, text, _ = self.request('/api/coupons.php', 'POST', {'id': 1, 'code': 'ADMIN10', 'discount_type': 'fixed', 'discount_value': 25, 'is_active': 1, 'product_ids': [1]}, user=2, role='super')
+        self.assertEqual(status, 200, text)
+        self.assertEqual(self.coupon_quote()[1]['data']['discountAmount'], 25)
+        self.assertEqual(self.sql('SELECT product_id FROM coupon_products WHERE coupon_id=1')[0][0], 1)
+
+    def test_admin_card_disable_is_enforced_by_checkout(self):
+        (self.site / 'test-settings.json').write_text(json.dumps({'allowCardPayment': False}))
+        status, text, _ = self.request('/api/orders.php', 'POST', {'items': [{'id': 1, 'quantity': 1}], 'delivery_method': 'pickup', 'pickup_location_id': 1, 'payment_method': 'card'})
+        self.assertEqual(status, 400, text)
+        self.checkout(payment_method='momo')
+
+    def test_admin_vat_and_loyalty_change_server_totals(self):
+        (self.site / 'test-settings.json').write_text(json.dumps({'vatRate': 15, 'integrityDiscountThreshold': 100, 'integrityDiscountPct': 10}))
+        first = self.checkout()
+        self.assertEqual(self.sql('SELECT total_amount FROM orders WHERE id=?', (first['order_id'],))[0][0], 115)
+        self.sql('UPDATE users SET loyalty_points=100 WHERE id=1')
+        second = self.checkout(discount_amount=10)
+        self.assertEqual(float(self.sql('SELECT total_amount FROM orders WHERE id=?', (second['order_id'],))[0][0]), 103.5)
+
+    def test_admin_delivery_disable_and_minimum_are_enforced(self):
+        for settings in [{'allowDoorToDoorDelivery': 'false'}, {'doorToDoorThreshold': 500}]:
+            (self.site / 'test-settings.json').write_text(json.dumps(settings))
+            status, text, _ = self.request('/api/orders.php', 'POST', {'items': [{'id': 1, 'quantity': 1}], 'delivery_method': 'door_to_door', 'shipping_region': 'Greater Accra'})
+            self.assertEqual(status, 400, text)
+        self.checkout()
+
+    def test_router_blocks_source_and_environment_traversal(self):
+        for path in ['/%2e%2e/app/.env', '/admin/%2e%2e/%2e%2e/app/security.php', '/..%5capp%5c.env']:
+            with self.subTest(path=path):
+                status, body, _ = self.request(path, user=None)
+                self.assertEqual(status, 404, body[:100])
+
+    def test_router_does_not_execute_internal_or_include_data_files(self):
+        for path in ['/api/email/EmailEngine.php', '/api/schema.sql', '/api/.htaccess']:
+            with self.subTest(path=path):
+                self.assertEqual(self.request(path, user=None)[0], 404)
+
+    def test_router_preserves_spa_and_static_routes(self):
+        for path, content in [('/shop', 'OFFLINE STOREFRONT'), ('/admin/orders', 'OFFLINE ADMIN'), ('/app.js', 'console.log')]:
+            status, body, _ = self.request(path, user=None)
+            self.assertEqual(status, 200)
+            self.assertIn(content, body)
+
+    def test_customers_cannot_read_staff_batch_resources(self):
+        status, body, _ = self.request('/api/batch.php', 'POST', {'resources': ['users', 'staff_users', 'admin_messages', 'backups']})
+        self.assertEqual(status, 403, body)
+
+    def test_manager_can_read_customers(self):
+        status, body, _ = self.request('/api/batch.php', 'POST', {'resources': ['users']}, user=3, role='store_manager')
+        self.assertEqual(status, 200, body)
+        self.assertEqual(len(json.loads(body)['data']['users']), 6)
+
+    def test_security_reset_scripts_reject_http_without_mutation(self):
+        for name, table in [('clear_rate_limits', 'api_rate_limits'), ('clear_access_restrictions', 'access_restrictions')]:
+            with self.subTest(name=name):
+                self.assertEqual(self.request('/api/' + name + '.php', user=None)[0], 403)
+                self.assertEqual(self.sql('SELECT COUNT(*) FROM ' + table)[0][0], 1)
+
+    def test_logout_revokes_refresh_cookie(self):
+        self.sql('INSERT INTO refresh_tokens (user_id, token_hash) VALUES (1, ?)', (hashlib.sha256(b'offline-refresh').hexdigest(),))
+        status, body, headers = self.request('/api/logout.php', 'POST', headers={'Cookie': 'ehub_store_refresh_token=offline-refresh'})
+        self.assertEqual(status, 200, body)
+        self.assertTrue(json.loads(body)['success'])
+        self.assertEqual(self.sql('SELECT is_revoked FROM refresh_tokens')[0][0], 1)
+        self.assertTrue(any(k.lower() == 'set-cookie' and 'ehub_store_refresh_token=' in v for k, v in headers))
+
+    def test_pending_cancellation_does_not_inflate_stock(self):
+        order = self.checkout()
+        self.assertEqual(self.request('/api/orders.php?order_id=' + str(order['order_id']), 'DELETE')[0], 200)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0], 10)
+
+    def test_paid_checkout_deducts_stock(self):
+        order = self.checkout(payment_reference='offline-paid')
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0], 9)
+        self.assertEqual(self.sql('SELECT status FROM orders WHERE id=?', (order['order_id'],))[0][0], 'processing')
+
+    def test_invalid_quantities_are_rejected(self):
+        for qty in [-1, 0, 1.5, True, '1.5']:
+            with self.subTest(quantity=qty):
+                status, body, _ = self.request('/api/orders.php', 'POST', {'items': [{'id': 1, 'quantity': 2}, {'id': 2, 'quantity': qty}], 'delivery_method': 'pickup', 'pickup_location_id': 1})
+                self.assertEqual(status, 400, body)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM orders')[0][0], 0)
+
+    def test_duplicate_lines_cannot_overreserve(self):
+        status, body, _ = self.request('/api/orders.php', 'POST', {'items': [{'id': 1, 'quantity': 6}, {'id': 1, 'quantity': 6}], 'delivery_method': 'pickup', 'pickup_location_id': 1})
+        self.assertEqual(status, 400, body)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM orders')[0][0], 0)
+
+    def test_pickup_fee_is_included_in_server_total(self):
+        self.sql('UPDATE pickup_locations SET fee=5')
+        order = self.checkout()
+        self.assertEqual(self.sql('SELECT total_amount FROM orders WHERE id=?', (order['order_id'],))[0][0], 105)
+
+    def test_valid_existing_payment_reference_can_complete_own_pending_order(self):
+        order = self.checkout()
+        status, body, _ = self.request('/api/verify_payment.php', 'POST', {'reference': order['payment_reference'], 'order_id': order['order_id']})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0], 9)
+
+    def test_revoked_staff_token_is_rejected(self):
+        staff_token = token(2, 'super')
+        self.sql("INSERT INTO revoked_tokens (token_signature, expires_at) VALUES (?, datetime('now', '+1 hour'))", (staff_token.split('.')[2],))
+        status, body, _ = self.request('/api/cleanup_analytics_history.php', 'POST', {}, user=2, role='super')
+        self.assertEqual(status, 401, body)
+
+    def test_paid_cancellation_restores_stock_only_once(self):
+        order = self.checkout(payment_reference='offline-paid')
+        url = '/api/orders.php?order_id=' + str(order['order_id'])
+        self.assertEqual(self.request(url, 'DELETE')[0], 200)
+        self.assertEqual(self.request(url, 'DELETE')[0], 400)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0], 10)
+
+    def test_repeated_verification_does_not_deduct_twice(self):
+        order = self.checkout()
+        body = {'reference': order['payment_reference'], 'order_id': order['order_id']}
+        for _ in range(2):
+            self.assertEqual(self.request('/api/verify_payment.php', 'POST', body)[0], 200)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0], 9)
+
+    def test_verification_failure_rolls_back_completion(self):
+        order = self.checkout()
+        self.sql('UPDATE products SET stock_quantity=0 WHERE id=1')
+        status, body, _ = self.request('/api/verify_payment.php', 'POST', {'reference': order['payment_reference'], 'order_id': order['order_id']})
+        self.assertEqual(status, 500, body)
+        self.assertEqual(self.sql('SELECT status FROM orders')[0][0], 'pending')
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM notifications')[0][0], 0)
+
+    def test_failure_on_second_product_rolls_back_first_stock_deduction(self):
+        order = self.checkout(items=[{'id': 1, 'quantity': 1}, {'id': 2, 'quantity': 1}])
+        self.sql('UPDATE test_gateway SET amount=19000')
+        self.sql('UPDATE products SET stock_quantity=0 WHERE id=2')
+        self.assertEqual(self.request('/api/verify_payment.php', 'POST', {'reference': order['payment_reference'], 'order_id': order['order_id']})[0], 500)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0], 10)
+        self.assertEqual(self.sql('SELECT status FROM orders')[0][0], 'pending')
+
+    def test_other_customers_order_cannot_be_paid(self):
+        order = self.checkout()
+        self.sql('UPDATE orders SET user_id=3')
+        status, body, _ = self.request('/api/verify_payment.php', 'POST', {'reference': order['payment_reference'], 'order_id': order['order_id']})
+        self.assertEqual(status, 403, body)
+        self.assertEqual(self.sql('SELECT status FROM orders')[0][0], 'pending')
+
+    def test_cancelled_order_cannot_be_completed(self):
+        order = self.checkout()
+        self.request('/api/orders.php?order_id=' + str(order['order_id']), 'DELETE')
+        self.assertEqual(self.request('/api/verify_payment.php', 'POST', {'reference': order['payment_reference'], 'order_id': order['order_id']})[0], 409)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0], 10)
+
+    def test_wrong_currency_cannot_complete_an_order(self):
+        order = self.checkout()
+        self.sql("UPDATE test_gateway SET currency='USD'")
+        self.assertEqual(self.request('/api/verify_payment.php', 'POST', {'reference': order['payment_reference'], 'order_id': order['order_id']})[0], 400)
+        self.assertEqual(self.sql('SELECT status FROM orders')[0][0], 'pending')
+
+    def test_door_delivery_fee_is_calculated_server_side(self):
+        order = self.checkout(delivery_method='door_to_door', shipping_region='Greater Accra', total_amount=1)
+        self.assertEqual(self.sql('SELECT total_amount FROM orders')[0][0], 115)
+
+    def test_cron_jobs_reject_http_before_doing_work(self):
+        for file in (ROOT / 'api').glob('cron_*.php'):
+            with self.subTest(script=file.name):
+                self.assertEqual(self.request('/api/' + file.name, user=None)[0], 403)
+
+    def test_notifications_are_queued_with_paid_order(self):
+        self.sql("UPDATE users SET email='offline@example.invalid', email_notif=1 WHERE id=1")
+        key = 'INTEGER AUTO_INCREMENT PRIMARY KEY' if ARGS.mysql_client else 'INTEGER PRIMARY KEY'
+        self.sql(f'CREATE TABLE notification_queue (id {key}, type TEXT, recipient TEXT, subject TEXT, message TEXT, payload TEXT)')
+        self.checkout(payment_reference='offline-paid')
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM notification_queue')[0][0], 1)
+
+    def test_guest_cannot_read_private_batch(self):
+        self.assertEqual(self.request('/api/batch.php', 'POST', {'resources': ['users']}, user=None)[0], 401)
+
+    def test_manager_cannot_list_backups(self):
+        self.assertEqual(self.request('/api/batch.php', 'POST', {'resources': ['backups']}, user=3, role='store_manager')[0], 403)
+
+    def test_repeated_checkout_with_same_key_returns_same_order(self):
+        first = self.checkout(idempotency_key='offline-key')
+        second = self.checkout(idempotency_key='offline-key')
+        self.assertEqual(first['order_id'], second['order_id'])
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM orders')[0][0], 1)
+
+    def test_failed_payment_does_not_poison_idempotency_key(self):
+        self.sql('UPDATE test_gateway SET amount=100')
+        status, _, _ = self.request('/api/orders.php', 'POST', {'items': [{'id': 1, 'quantity': 1}], 'pickup_location_id': 1, 'idempotency_key': 'retry-key', 'payment_reference': 'retry-paid'})
+        self.assertEqual(status, 400)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM order_idempotency')[0][0], 0)
+        self.sql('UPDATE test_gateway SET amount=10000')
+        self.checkout(idempotency_key='retry-key', payment_reference='retry-paid')
+
+    def test_payment_retry_after_picker_update_does_not_deduct_again(self):
+        order = self.checkout(payment_reference='offline-paid')
+        self.sql("UPDATE orders SET status='picked'")
+        status, body, _ = self.request('/api/verify_payment.php', 'POST', {'reference': order['payment_reference'], 'order_id': order['order_id']})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0], 9)
+
+    def test_unrelated_payment_reference_is_rejected(self):
+        order = self.checkout()
+        self.assertEqual(self.request('/api/verify_payment.php', 'POST', {'reference': 'unrelated', 'order_id': order['order_id']})[0], 409)
+        self.assertEqual(self.sql('SELECT status FROM orders')[0][0], 'pending')
+
+    def test_unsigned_super_token_does_not_bypass_security(self):
+        forged = token(2, 'super').rsplit('.', 1)[0] + '.forged'
+        status, body, _ = self.request('/api/test_security.php', headers={'Authorization': 'Bearer ' + forged})
+        self.assertEqual(status, 200, body)
+        self.assertFalse(json.loads(body)['super'])
+
+    def test_signed_super_token_passes_super_check(self):
+        status, body, _ = self.request('/api/test_security.php', user=2, role='super')
+        self.assertEqual(status, 200, body)
+        self.assertTrue(json.loads(body)['super'])
+
+    def test_shipping_estimate_and_checkout_agree_on_region_codes(self):
+        for region, expected in [('GA', 15), ('Greater Accra', 15), ('Greater Accra (GA)', 15), ('AK', 35)]:
+            with self.subTest(region=region):
+                status, body, _ = self.request('/api/fetch_shipping.php', 'POST', {'region': region, 'subtotal': 100})
+                self.assertEqual(status, 200, body)
+                self.assertEqual(json.loads(body)['fee'], expected)
+                order = self.checkout(delivery_method='door_to_door', shipping_region=region)
+                self.assertEqual(self.sql('SELECT total_amount FROM orders WHERE id=?', (order['order_id'],))[0][0], 100 + expected)
+
+    def test_mysql_concurrent_payment_completion_deducts_once(self):
+        if not ARGS.mysql_client: self.skipTest('Requires real MySQL row locks')
+        order = self.checkout()
+        command = self.php + [str(ROOT / 'tests/fixtures/complete_order.php'), str(self.site), str(order['order_id'])]
+        first = subprocess.Popen(command + ['hold'], env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(first.stdout.readline().strip(), 'LOCKED')
+            second = subprocess.run(command, env=self.env, capture_output=True, text=True, timeout=10, check=True)
+            output, errors = first.communicate(timeout=10)
+            self.assertEqual(first.returncode, 0, errors)
+            self.assertTrue(json.loads(output)['completed'])
+            self.assertFalse(json.loads(second.stdout)['completed'])
+            self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0], 9)
+        finally:
+            if first.poll() is None:
+                first.kill()
+                first.wait()
+
+    def test_mysql_real_bootstrap_logs_once_and_enforces_restrictions(self):
+        if not ARGS.mysql_client: self.skipTest('Requires the production MySQL bootstrap')
+        self.sql('DROP TABLE api_rate_limits')
+        self.sql("CREATE TABLE api_rate_limits (rate_key VARCHAR(100), action VARCHAR(50), request_count INT DEFAULT 1, last_request TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, PRIMARY KEY(rate_key,action))")
+        self.sql('DROP TABLE access_restrictions')
+        self.sql('CREATE TABLE access_restrictions (type VARCHAR(20), value VARCHAR(255), reason TEXT, UNIQUE(type,value))')
+        self.sql('CREATE TABLE traffic_logs (ip_address VARCHAR(45), country VARCHAR(100), request_url TEXT, user_agent TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)')
+        status, body, _ = self.request('/api/test_real_boot.php', user=None)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM traffic_logs')[0][0], 1)
+        self.assertEqual(self.sql("SELECT request_count FROM api_rate_limits WHERE action='global'")[0][0], 1)
+        self.sql("INSERT INTO access_restrictions VALUES ('ip','127.0.0.1','offline-test')")
+        self.assertEqual(self.request('/api/test_real_boot.php', user=None)[0], 403)
+
+    def test_process_environment_works_when_php_env_array_is_disabled(self):
+        env = os.environ.copy()
+        env.update(APP_ENV='production', DB_HOST='127.0.0.1', DB_PASS='offline-test',
+                   JWT_SECRET=SECRET.decode(), PAYSTACK_SECRET='offline-payment', APP_URL='http://127.0.0.1:9999')
+        script = "$config = require $argv[1]; echo json_encode(['jwt'=>strlen($config['JWT_SECRET']) >= 32,'payment'=>$config['PAYSTACK_SECRET']==='offline-payment','url'=>$config['APP_URL']]);"
+        result = subprocess.run(self.php + ['-d', 'variables_order=GPCS', '-r', script, str(ROOT / 'app/config.php')], env=env, capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(result.stdout), {'jwt': True, 'payment': True, 'url': 'http://127.0.0.1:9999'})
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--php', required=True)
+    parser.add_argument('--mysql-client', help='Path to mysql client for an isolated loopback test server')
+    parser.add_argument('--mysql-port', type=int, default=33317)
+    ARGS = parser.parse_args()
+    unittest.main(argv=['regression.py'], verbosity=2)

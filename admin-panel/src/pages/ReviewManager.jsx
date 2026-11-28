@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Trash2, Star, Search, Filter, AlertCircle, ShoppingBag, User } from 'lucide-react';
 import { fetchAllReviews, deleteReview } from '../services/api';
 import { useNotifications } from '../context/NotificationContext';
@@ -12,11 +12,7 @@ export default function ReviewManager() {
   const { addToast } = useNotifications();
   const { confirm } = useConfirm();
 
-  useEffect(() => {
-    loadReviews();
-  }, []);
-
-  const loadReviews = async () => {
+  const loadReviews = useCallback(async () => {
     setLoading(true);
     try {
       const result = await fetchAllReviews();
@@ -28,7 +24,11 @@ export default function ReviewManager() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [addToast]);
+
+  useEffect(() => {
+    loadReviews();
+  }, [loadReviews]);
 
   const handleDelete = async (id) => {
     if (!(await confirm("Are you sure you want to delete this review? This will also update the product's average rating."))) return;

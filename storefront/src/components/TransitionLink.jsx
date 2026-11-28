@@ -20,6 +20,10 @@ export default function TransitionLink({ to, onClick, children, className, style
       e.button === 0 && !e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey;
 
     if (!isNormalClick) return;
+    if (/^(?:https?:|mailto:|tel:|\/\/)/i.test(String(to || ''))) {
+      if (onClick) onClick(e);
+      return;
+    }
 
     // '#' links are auth-guard placeholders — just fire onClick and stop
     if (!to || to === '#') {

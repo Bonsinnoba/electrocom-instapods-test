@@ -1,4 +1,7 @@
 <?php
+require_once __DIR__ . '/../app/http.php';
+requireCli();
+
 // api/cron_backup.php
 // Automated backup script for cron job scheduling
 // Run via: php /path/to/api/cron_backup.php

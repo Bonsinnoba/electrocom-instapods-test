@@ -1,0 +1,11 @@
+{
+  "name": "electrocom-regression-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:browser": "node frontend.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.1"
+  }
+}

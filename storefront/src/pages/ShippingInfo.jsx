@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { Truck, Package, Clock, ShieldCheck, MapPin, Loader2, Info, Mail, RefreshCw } from 'lucide-react';
-import { useSettings } from '../context/SettingsContext';
 import DOMPurify from 'dompurify';
 import { parseCMSContent } from '../utils/cmsUtils';
 

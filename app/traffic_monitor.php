@@ -127,12 +127,5 @@ function monitorTraffic()
     }
 }
 
-// Only monitor if not a preflight request and not running in CLI
-if (php_sapi_name() !== 'cli' && isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] !== 'OPTIONS') {
-    try {
-        monitorTraffic();
-    } catch (\Throwable $e) {
-        // Silently fail traffic monitoring to avoid blocking real users
-        error_log("Traffic Monitor Error: " . $e->getMessage());
-    }
-}
+// app/db.php invokes this once per HTTP request. Including the module does not
+// independently log a second request or run monitoring from background workers.

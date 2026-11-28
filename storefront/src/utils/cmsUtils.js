@@ -32,8 +32,6 @@ export const parseCMSContent = (htmlString) => {
         // Robust cleanup: Removes leading numbers like "1.", "1.1", "Section 1:"
         const cleanTitle = title.replace(/^(?:Section\s+)?(?:\d+\.?)+\s*:?\s*/i, '');
         
-        let content = '';
-        let next = header.nextSibling;
         
         // Collect siblings until we hit the next header or end
         // IMPORTANT: We need to handle cases where the next header might not be a sibling 

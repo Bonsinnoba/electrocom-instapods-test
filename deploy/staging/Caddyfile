@@ -1,0 +1,7 @@
+{$STAGING_DOMAIN} {
+    header X-Robots-Tag "noindex, nofollow, noarchive"
+    reverse_proxy app:80 {
+        # Replace untrusted client values before PHP uses the forwarded IP.
+        header_up X-Forwarded-For {remote_host}
+    }
+}

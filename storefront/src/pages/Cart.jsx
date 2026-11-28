@@ -1,16 +1,17 @@
-import React, { useState, useMemo, startTransition } from 'react';
-import { useCart } from '../context/CartContext';
-import { useWishlist } from '../context/WishlistContext';
-import { useNotifications } from '../context/NotificationContext';
+import React, { useState, useMemo, useEffect, startTransition } from 'react';
+import { useCart } from '../hooks/useCart';
+import { useWishlist } from '../hooks/useWishlist';
+import { useNotifications } from '../hooks/useNotifications';
 import {
   Trash2, Plus, Minus, ShoppingBag, ArrowLeft, Heart, X,
   AlertCircle, Tag, ShieldCheck, CheckSquare, Square
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import TransitionLink from '../components/TransitionLink';
-import { useUser } from '../context/UserContext';
-import { useSettings } from '../context/SettingsContext';
+import { useUser } from '../hooks/useUser';
+import { useSettings } from '../hooks/useSettings';
 import { formatImageUrl } from '../services/api';
+import { StorePageHeader, StoreEmptyState } from '../components/StorePage';
 
 const itemKey = (item) => `${item.id}-${item.selectedColor}`;
 
@@ -18,7 +19,7 @@ export default function Cart() {
   const { user, openAuthModal } = useUser();
   const {
     cartItems, addToCart, removeFromCart, updateQuantity,
-    appliedCoupon, applyCoupon, removeCoupon, isApplyingCoupon, couponError
+    appliedCoupon, applyCoupon, revalidateCoupon, removeCoupon, isApplyingCoupon, couponError
   } = useCart();
   const { wishlistItems, toggleWishlist, isInWishlist } = useWishlist();
   const { addToast } = useNotifications();
@@ -27,7 +28,10 @@ export default function Cart() {
 
   // ── Selection state ──────────────────────────────────────────────────────
   const safeCartItems = useMemo(() => Array.isArray(cartItems) ? cartItems : [], [cartItems]);
-  const [selectedKeys, setSelectedKeys] = useState(() => new Set(safeCartItems.map(itemKey)));
+  // Cart items arrive asynchronously; track exclusions so loaded/new items
+  // start selected and removed items cannot inflate the selection count.
+  const [excludedKeys, setExcludedKeys] = useState(() => new Set());
+  const selectedKeys = useMemo(() => new Set(safeCartItems.map(itemKey).filter(key => !excludedKeys.has(key))), [safeCartItems, excludedKeys]);
 
   const selectedItems = useMemo(
     () => safeCartItems.filter(item => selectedKeys.has(itemKey(item))),
@@ -35,13 +39,14 @@ export default function Cart() {
   );
 
   const allSelected = safeCartItems.length > 0 && selectedItems.length === safeCartItems.length;
+  useEffect(() => { revalidateCoupon?.(selectedItems); }, [selectedItems, revalidateCoupon]);
   const noneSelected = selectedItems.length === 0;
 
   const toggleSelectAll = () =>
-    setSelectedKeys(allSelected ? new Set() : new Set(safeCartItems.map(itemKey)));
+    setExcludedKeys(allSelected ? new Set(safeCartItems.map(itemKey)) : new Set());
 
   const toggleItem = (item) => {
-    setSelectedKeys((prev) => {
+    setExcludedKeys((prev) => {
       const next = new Set(prev);
       const k = itemKey(item);
       next.has(k) ? next.delete(k) : next.add(k);
@@ -98,17 +103,10 @@ export default function Cart() {
     };
 
     return (
-      <div className="animate-fade-in" style={{ display:'flex', flexDirection:'column', gap:'28px', alignItems:'center', padding:'48px 0', width:'100%' }}>
+      <div className="store-cart-empty">
+        <StorePageHeader title="Your cart" description="A place for the parts that bring your ideas to life." />
         {/* Bare icon — no ring */}
-        <div style={{ textAlign:'center' }}>
-          <ShoppingBag size={56} style={{ opacity:0.25, marginBottom:'12px' }} />
-          <h2 className="cart-empty-title">Your cart is empty</h2>
-          <p className="cart-empty-desc" style={{ maxWidth:'340px', margin:'0 auto' }}>
-            {hasWishlistItems
-              ? 'Pick items from your favorites to get started.'
-              : "Looks like you haven't added anything yet. Explore our collection and find something you love."}
-          </p>
-        </div>
+        <StoreEmptyState icon={<ShoppingBag size={26} />} title="Ready for your next project?" description={hasWishlistItems ? 'Add a saved favorite below or explore the shop.' : 'Explore components and tools, then add what you need here.'} action="Explore the shop" to="/shop" />
 
         {hasWishlistItems ? (
           <div style={{ width:'100%', maxWidth:'760px' }}>
@@ -166,20 +164,15 @@ export default function Cart() {
               </TransitionLink>
             </div>
           </div>
-        ) : (
-          <TransitionLink to="/" className="btn-primary cart-link-btn"><ArrowLeft size={18} /> Start Shopping</TransitionLink>
-        )}
+        ) : null}
       </div>
     );
   }
 
 
   return (
-    <div className="animate-fade-in cart-container">
-      <div className="page-header cart-page-header">
-        <h1 className="cart-title">Shopping Cart</h1>
-        <p className="cart-subtitle">You have {cartItems.length} item{cartItems.length !== 1 ? 's' : ''} in your cart.</p>
-      </div>
+    <div className="animate-fade-in cart-container store-cart-page">
+      <StorePageHeader title="Your cart" description={`${cartItems.length} ${cartItems.length === 1 ? 'product' : 'products'}. Select the items you’re ready to order.`}><TransitionLink to="/shop" className="store-page-text-link">Continue shopping →</TransitionLink></StorePageHeader>
 
       <div className="cart-content">
         <div className="cart-grid">
@@ -242,6 +235,7 @@ export default function Cart() {
                             onClick={() => updateQuantity(item.id, item.selectedColor, -1)} 
                             className="btn-qty-mini" 
                             title="Decrease"
+                            aria-label={`Decrease quantity of ${item.name}`}
                           >
                             <Minus size={11} />
                           </button>
@@ -250,6 +244,7 @@ export default function Cart() {
                             onClick={() => updateQuantity(item.id, item.selectedColor, 1)} 
                             className="btn-qty-mini" 
                             title="Increase"
+                            aria-label={`Increase quantity of ${item.name}`}
                           >
                             <Plus size={11} />
                           </button>
@@ -262,7 +257,7 @@ export default function Cart() {
                           <div className="item-total-price">
                             {formatPrice(parseFloat(item.price) * item.quantity)}
                           </div>
-                          {item.discount_percent > 0 && (
+                          {Number(item.original_price) > Number(item.price) && (
                             <div className="cart-item-discount-row">
                               <span className="original-price-strike">
                                 {formatPrice(parseFloat(item.original_price || item.price) * item.quantity)}
@@ -282,7 +277,7 @@ export default function Cart() {
                           >
                             <Heart size={15} fill={inWish ? 'var(--danger)' : 'none'} color={inWish ? 'var(--danger)' : 'currentColor'} />
                           </button>
-                          <button onClick={() => setConfirmDelete(item)} className="btn-remove-cart" title="Remove Item">
+                          <button onClick={() => setConfirmDelete(item)} className="btn-remove-cart" title="Remove Item" aria-label={`Remove ${item.name} from cart`}>
                             <Trash2 size={15} />
                           </button>
                         </div>
@@ -335,7 +330,7 @@ export default function Cart() {
                 </div>
                 <div className="summary-row">
                   <span className="text-muted">Shipping</span>
-                  <span className="text-success">FREE</span>
+                  <span className="text-muted">At checkout</span>
                 </div>
 
                 {appliedCoupon && (
@@ -353,7 +348,7 @@ export default function Cart() {
 
                 <div className="summary-divider-line" />
                 <div className="summary-total-row">
-                  <span>Total</span>
+                  <span>Estimated total</span>
                   <span>{formatPrice(total)}</span>
                 </div>
               </div>
@@ -366,11 +361,12 @@ export default function Cart() {
                       <input
                         type="text" value={couponInput}
                         onChange={e => setCouponInput(e.target.value)}
-                        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyCoupon(couponInput).then(ok => ok && setCouponInput('')); } }}
+                        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyCoupon(couponInput, selectedItems).then(ok => ok && setCouponInput('')); } }}
                         placeholder="Promo Code" className="cart-coupon-input input-premium"
+                        aria-label="Promo code"
                       />
                       <button
-                        onClick={() => applyCoupon(couponInput).then(ok => ok && setCouponInput(''))}
+                        onClick={() => applyCoupon(couponInput, selectedItems).then(ok => ok && setCouponInput(''))}
                         disabled={isApplyingCoupon || !couponInput.trim()}
                         className="btn-primary btn-coupon-apply"
                       >
@@ -407,7 +403,7 @@ export default function Cart() {
                 </button>
               )}
 
-              <div className="secure-checkout-text">Secure SSL Encrypted Checkout</div>
+              <div className="secure-checkout-text">Shipping is confirmed at checkout.</div>
               <div style={{ marginTop:'10px', fontSize:'12px', color:'var(--text-muted)', textAlign:'center', lineHeight:1.5 }}>
                 Tip: your cart is saved to your account and syncs across all your devices.
               </div>

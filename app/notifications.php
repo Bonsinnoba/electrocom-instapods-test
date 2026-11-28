@@ -1,11 +1,14 @@
 <?php
 // backend/notifications.php
-require_once 'security.php';
+require_once __DIR__ . '/security.php';
 require_once __DIR__ . '/brand_settings.php';
 
 if (!function_exists('ensure_notification_queue_table')) {
     function ensure_notification_queue_table(PDO $pdo): void
     {
+        // MySQL DDL implicitly commits the caller's transaction even if the
+        // table exists. Migrations provision this table before order writes.
+        if ($pdo->inTransaction()) return;
         $pdo->exec(
             "CREATE TABLE IF NOT EXISTS notification_queue ("
             . "id INT AUTO_INCREMENT PRIMARY KEY,"
@@ -34,14 +37,14 @@ class NotificationService
 
     public function __construct()
     {
-        $this->config = require 'config.php';
+        $this->config = $GLOBALS['config'] ?? require __DIR__ . '/config.php';
     }
 
     public function queueNotification($type, $recipient, $message, $subject = null, $payload = [])
     {
         global $pdo;
         if (!isset($pdo)) {
-            require_once 'db.php';
+            require_once __DIR__ . '/db.php';
         }
 
         // If in development mode, we revert to synchronous sending for easier debugging.
@@ -230,7 +233,7 @@ class NotificationService
     {
         global $pdo;
         if (!isset($pdo)) {
-            require_once 'db.php';
+            require_once __DIR__ . '/db.php';
         }
 
         try {

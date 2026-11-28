@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, CheckCircle, Clock, Truck, Package, Calendar, MapPin, FileText, XCircle, ArrowRight } from 'lucide-react';
 import { fetchOrderDetails, formatImageUrl, getInvoiceUrl } from '../services/api';
 import { formatRelativeTime, formatDate } from '../utils/dateFormatter';
-import { useSettings } from '../context/SettingsContext';
+import { useSettings } from '../hooks/useSettings';
 
 const steps = [
   { id: 'pending',    label: 'Order Placed', icon: Clock,        desc: 'Your order has been received'  },
@@ -29,25 +29,26 @@ const getLogStyle = (statusKey = '') => {
   return                                                      { bg: 'var(--bg-surface-secondary)',   color: 'var(--text-muted)'   };
 };
 
-export default function OrderTrackingModal({ orderId, isOpen, onClose }) {
+export default function OrderTrackingModal(props) {
+  return props.isOpen ? <OrderTrackingContent key={props.orderId} {...props} /> : null;
+}
+
+function OrderTrackingContent({ orderId, onClose }) {
   const [order, setOrder]     = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState(null);
   const { formatPrice }       = useSettings();
 
   useEffect(() => {
-    if (!isOpen) { setOrder(null); setLoading(true); return; }
     if (!orderId) return;
     let cancelled = false;
-    setLoading(true); setError(null);
     fetchOrderDetails(orderId)
       .then(data  => { if (!cancelled) setOrder(data); })
       .catch(()   => { if (!cancelled) setError('Failed to load tracking information.'); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [isOpen, orderId]);
+  }, [orderId]);
 
-  if (!isOpen) return null;
 
   const isCancelled  = order?.status?.toLowerCase() === 'cancelled';
   const currentIndex = getStatusIndex(order?.status);

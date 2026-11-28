@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNotifications } from '../context/NotificationContext';
+import { useNotifications } from '../hooks/useNotifications';
 import { X, CheckCircle, Info, AlertTriangle, AlertCircle } from 'lucide-react';
 
 const Toast = ({ toast, onRemove }) => {

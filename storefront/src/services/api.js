@@ -1,6 +1,6 @@
 import { secureStorage } from '../utils/secureStorage';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api';
 
 /**
  * Helper to decode HTML entities like &gt; to >
@@ -234,7 +234,7 @@ const apiFetch = async (url, options = {}, _isRetry = false) => {
                     handleTokenExpiration();
                 }
             }
-        } catch (e) {
+        } catch {
             // If JSON parsing fails, ignore and continue
         }
     }
@@ -256,7 +256,7 @@ const handleTokenExpiration = () => {
         if (typeof secureStorage !== 'undefined') {
             secureStorage.removeItem('token', 'shared');
         }
-    } catch (e) {
+    } catch {
         // Ignore storage errors
     }
     // Dispatch global logout event
@@ -441,7 +441,7 @@ export const sendCheckoutHeartbeat = async (reference) => {
             headers: getAuthHeaders(),
             body: JSON.stringify({ action: 'heartbeat', reference }),
         });
-    } catch (error) {
+    } catch {
         // Silent fail - heartbeat is best-effort, next tick will retry
     }
 };
@@ -623,12 +623,13 @@ export const getInvoiceUrl = (orderId) => {
 };
 
 // --- Coupons ---
-export const validateCoupon = async (code, cartTotal) => {
+export const validateCoupon = async (code, cartTotal, cartItems = []) => {
     const response = await apiFetch(`${API_BASE_URL}/coupons.php?action=validate`, getFetchOptions({
         method: 'POST',
-        body: JSON.stringify({ code, cartTotal })
+        body: JSON.stringify({ code, cartTotal, cartItems: cartItems.map(item => ({ id: Number(item.id), quantity: Number(item.quantity) })) })
     }));
-    return await response.json();
+    const result = await response.json();
+    return { ...result, coupon: result.coupon || result.data, error: result.error || result.message };
 };
 
 

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Cookie, Info, Settings, MousePointerClick } from 'lucide-react';
-import { useSettings } from '../context/SettingsContext';
+import { useSettings } from '../hooks/useSettings';
 
 export default function CookiePolicy() {
   const { siteSettings } = useSettings();

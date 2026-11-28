@@ -1,4 +1,7 @@
 <?php
+require_once __DIR__ . '/../app/http.php';
+requireCli();
+
 // backend/cron_abandoned_carts.php
 // This script should be run via a cron job (e.g., every hour)
 // For local testing, it can be run manually via browser or CLI

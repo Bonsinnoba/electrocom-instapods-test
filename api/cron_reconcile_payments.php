@@ -1,4 +1,7 @@
 <?php
+require_once __DIR__ . '/../app/http.php';
+requireCli();
+
 /**
  * api/cron_reconcile_payments.php
  * Background cron to reconcile unpaid pending orders with Paystack.

@@ -12,12 +12,22 @@ require_once __DIR__ . '/vendor/autoload.php';
 
 use Dotenv\Dotenv;
 
+// Hosts commonly omit E from variables_order. Read process/SAPI variables even
+// when PHP has not populated $_ENV; new settings need no second key registry.
+if (!function_exists('eh_env_value')) {
+    function eh_env_value(string $key): mixed
+    {
+        $value = $_ENV[$key] ?? $_SERVER[$key] ?? getenv($key);
+        return $value === false ? null : $value;
+    }
+}
+
 // Initialize Dotenv
 // In production, environment variables are set on the pod and should take precedence.
 // Select the matching file when deployment variables are not available.
-$runtimeEnv = $_ENV['APP_ENV'] ?? $_SERVER['APP_ENV'] ?? getenv('APP_ENV') ?: '';
-$dbHost = $_ENV['DB_HOST'] ?? $_SERVER['DB_HOST'] ?? getenv('DB_HOST') ?: '';
-$dbPass = $_ENV['DB_PASS'] ?? $_SERVER['DB_PASS'] ?? getenv('DB_PASS') ?: '';
+$runtimeEnv = eh_env_value('APP_ENV') ?? $_SERVER['APP_ENV'] ?? getenv('APP_ENV') ?: '';
+$dbHost = eh_env_value('DB_HOST') ?? $_SERVER['DB_HOST'] ?? getenv('DB_HOST') ?: '';
+$dbPass = eh_env_value('DB_PASS') ?? $_SERVER['DB_PASS'] ?? getenv('DB_PASS') ?: '';
 
 // Keep process-level deployment variables available to the existing config map.
 foreach (['APP_ENV', 'DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASS', 'DB_NAME', 'DB_SSL', 'DB_AUTO_REPAIR'] as $key) {
@@ -58,98 +68,98 @@ if (empty($dbHost) || empty($dbPass) || $dbHost === 'localhost') {
 }
 
 // Never prepend PHP warnings/notices to JSON responses in production.
-if (strtolower((string)($_ENV['APP_ENV'] ?? $runtimeEnv)) === 'production') {
+if (strtolower((string)(eh_env_value('APP_ENV') ?? $runtimeEnv)) === 'production') {
     ini_set('display_errors', 0);
     ini_set('display_startup_errors', 0);
 }
 
 // Map environment variables to the $config array
 $config = [
-    'APP_ENV'             => $_ENV['APP_ENV'] ?? 'production',
-    'APP_URL'             => $_ENV['APP_URL'] ?? '',
-    'FRONTEND_URL'        => $_ENV['FRONTEND_URL'] ?? null,
+    'APP_ENV'             => eh_env_value('APP_ENV') ?? 'production',
+    'APP_URL'             => eh_env_value('APP_URL') ?? '',
+    'FRONTEND_URL'        => eh_env_value('FRONTEND_URL') ?? null,
     
     // Site Identity
-    'SITE_NAME'           => $_ENV['SITE_NAME'] ?? 'ElectroCom',
-    'SITE_EMAIL'          => $_ENV['SITE_EMAIL'] ?? 'support@electrocom.com',
-    'PHONE1'              => $_ENV['PHONE1'] ?? '',
-    'PHONE2'              => $_ENV['PHONE2'] ?? '',
-    'WHATSAPP'            => $_ENV['WHATSAPP'] ?? '',
+    'SITE_NAME'           => eh_env_value('SITE_NAME') ?? 'ElectroCom',
+    'SITE_EMAIL'          => eh_env_value('SITE_EMAIL') ?? 'support@electrocom.com',
+    'PHONE1'              => eh_env_value('PHONE1') ?? '',
+    'PHONE2'              => eh_env_value('PHONE2') ?? '',
+    'WHATSAPP'            => eh_env_value('WHATSAPP') ?? '',
     
     // Site Assets
-    'SITE_LOGO_URL'       => $_ENV['SITE_LOGO_URL'] ?? '',
-    'FAVICON_URL'         => $_ENV['FAVICON_URL'] ?? '',
+    'SITE_LOGO_URL'       => eh_env_value('SITE_LOGO_URL') ?? '',
+    'FAVICON_URL'         => eh_env_value('FAVICON_URL') ?? '',
     
     // Database - Aiven MySQL defaults for production
-    'DB_HOST'             => $_ENV['DB_HOST'] ?? 'electrocom-test-db-ivenbalika123-0bee.h.aivencloud.com',
-    'DB_PORT'             => $_ENV['DB_PORT'] ?? 16052,
-    'DB_USER'             => $_ENV['DB_USER'] ?? 'avnadmin',
-    'DB_PASS'             => $_ENV['DB_PASS'] ?? '',
-    'DB_NAME'             => $_ENV['DB_NAME'] ?? 'defaultdb',
-    'DB_SSL'              => filter_var($_ENV['DB_SSL'] ?? true, FILTER_VALIDATE_BOOLEAN),
-    'DB_AUTO_REPAIR'      => filter_var($_ENV['DB_AUTO_REPAIR'] ?? false, FILTER_VALIDATE_BOOLEAN),
+    'DB_HOST'             => eh_env_value('DB_HOST') ?? 'electrocom-test-db-ivenbalika123-0bee.h.aivencloud.com',
+    'DB_PORT'             => eh_env_value('DB_PORT') ?? 16052,
+    'DB_USER'             => eh_env_value('DB_USER') ?? 'avnadmin',
+    'DB_PASS'             => eh_env_value('DB_PASS') ?? '',
+    'DB_NAME'             => eh_env_value('DB_NAME') ?? 'defaultdb',
+    'DB_SSL'              => filter_var(eh_env_value('DB_SSL') ?? true, FILTER_VALIDATE_BOOLEAN),
+    'DB_AUTO_REPAIR'      => filter_var(eh_env_value('DB_AUTO_REPAIR') ?? false, FILTER_VALIDATE_BOOLEAN),
     
     // Security & Encryption
-    'JWT_SECRET'          => $_ENV['JWT_SECRET'] ?? '',
-    'PASSWORD_PEPPER'     => $_ENV['PASSWORD_PEPPER'] ?? '',
-    'DATA_ENCRYPTION_KEY' => $_ENV['DATA_ENCRYPTION_KEY'] ?? '',
+    'JWT_SECRET'          => eh_env_value('JWT_SECRET') ?? '',
+    'PASSWORD_PEPPER'     => eh_env_value('PASSWORD_PEPPER') ?? '',
+    'DATA_ENCRYPTION_KEY' => eh_env_value('DATA_ENCRYPTION_KEY') ?? '',
     
     // Payment: Paystack
-    'PAYSTACK_SECRET'     => $_ENV['PAYSTACK_SECRET'] ?? '',
+    'PAYSTACK_SECRET'     => eh_env_value('PAYSTACK_SECRET') ?? '',
     
     // Social Login: Google
-    'GOOGLE_CLIENT_ID'     => $_ENV['GOOGLE_CLIENT_ID'] ?? '',
-    'GOOGLE_CLIENT_SECRET' => $_ENV['GOOGLE_CLIENT_SECRET'] ?? '',
-    'GOOGLE_REDIRECT'      => $_ENV['GOOGLE_REDIRECT'] ?? '',
+    'GOOGLE_CLIENT_ID'     => eh_env_value('GOOGLE_CLIENT_ID') ?? '',
+    'GOOGLE_CLIENT_SECRET' => eh_env_value('GOOGLE_CLIENT_SECRET') ?? '',
+    'GOOGLE_REDIRECT'      => eh_env_value('GOOGLE_REDIRECT') ?? '',
     
     // Social Login: Github
-    'GITHUB_CLIENT_ID'     => $_ENV['GITHUB_CLIENT_ID'] ?? '',
-    'GITHUB_CLIENT_SECRET' => $_ENV['GITHUB_CLIENT_SECRET'] ?? '',
-    'GITHUB_REDIRECT'      => $_ENV['GITHUB_REDIRECT'] ?? '',
+    'GITHUB_CLIENT_ID'     => eh_env_value('GITHUB_CLIENT_ID') ?? '',
+    'GITHUB_CLIENT_SECRET' => eh_env_value('GITHUB_CLIENT_SECRET') ?? '',
+    'GITHUB_REDIRECT'      => eh_env_value('GITHUB_REDIRECT') ?? '',
     
     // Notification: Email
-    'EMAIL_PROVIDER'    => $_ENV['EMAIL_PROVIDER'] ?? 'smtp',
-    'EMAIL_QUEUE_ENABLED' => filter_var($_ENV['EMAIL_QUEUE_ENABLED'] ?? true, FILTER_VALIDATE_BOOLEAN),
-    'EMAIL_MAX_ATTEMPTS'  => (int)($_ENV['EMAIL_MAX_ATTEMPTS'] ?? 5),
-    'EMAIL_SMTP_ENABLED'    => filter_var($_ENV['EMAIL_SMTP_ENABLED'] ?? true, FILTER_VALIDATE_BOOLEAN),
-    'EMAIL_MAILGUN_ENABLED' => filter_var($_ENV['EMAIL_MAILGUN_ENABLED'] ?? false, FILTER_VALIDATE_BOOLEAN),
-    'EMAIL_SENDGRID_ENABLED'=> filter_var($_ENV['EMAIL_SENDGRID_ENABLED'] ?? false, FILTER_VALIDATE_BOOLEAN),
-    'MAIL_FROM_NAME'      => $_ENV['MAIL_FROM_NAME'] ?? 'ElectrCom',
-    'MAIL_FROM'       => $_ENV['MAIL_FROM'] ?? '',
-    'SMTP_HOST'       => $_ENV['SMTP_HOST'] ?? '',
-    'SMTP_PORT'       => (int)($_ENV['SMTP_PORT'] ?? 587),
-    'SMTP_USER'       => $_ENV['SMTP_USER'] ?? '',
-    'SMTP_PASS'       => $_ENV['SMTP_PASS'] ?? '',
-    'SMTP_ENCRYPTION' => $_ENV['SMTP_ENCRYPTION'] ?? 'tls',
-    'MAILGUN_API_KEY' => $_ENV['MAILGUN_API_KEY'] ?? '',
-    'MAILGUN_DOMAIN'  => $_ENV['MAILGUN_DOMAIN'] ?? '',
-    'MAILGUN_REGION'  => $_ENV['MAILGUN_REGION'] ?? 'us',
-    'SENDGRID_API_KEY' => $_ENV['SENDGRID_API_KEY'] ?? '',
+    'EMAIL_PROVIDER'    => eh_env_value('EMAIL_PROVIDER') ?? 'smtp',
+    'EMAIL_QUEUE_ENABLED' => filter_var(eh_env_value('EMAIL_QUEUE_ENABLED') ?? true, FILTER_VALIDATE_BOOLEAN),
+    'EMAIL_MAX_ATTEMPTS'  => (int)(eh_env_value('EMAIL_MAX_ATTEMPTS') ?? 5),
+    'EMAIL_SMTP_ENABLED'    => filter_var(eh_env_value('EMAIL_SMTP_ENABLED') ?? true, FILTER_VALIDATE_BOOLEAN),
+    'EMAIL_MAILGUN_ENABLED' => filter_var(eh_env_value('EMAIL_MAILGUN_ENABLED') ?? false, FILTER_VALIDATE_BOOLEAN),
+    'EMAIL_SENDGRID_ENABLED'=> filter_var(eh_env_value('EMAIL_SENDGRID_ENABLED') ?? false, FILTER_VALIDATE_BOOLEAN),
+    'MAIL_FROM_NAME'      => eh_env_value('MAIL_FROM_NAME') ?? 'ElectrCom',
+    'MAIL_FROM'       => eh_env_value('MAIL_FROM') ?? '',
+    'SMTP_HOST'       => eh_env_value('SMTP_HOST') ?? '',
+    'SMTP_PORT'       => (int)(eh_env_value('SMTP_PORT') ?? 587),
+    'SMTP_USER'       => eh_env_value('SMTP_USER') ?? '',
+    'SMTP_PASS'       => eh_env_value('SMTP_PASS') ?? '',
+    'SMTP_ENCRYPTION' => eh_env_value('SMTP_ENCRYPTION') ?? 'tls',
+    'MAILGUN_API_KEY' => eh_env_value('MAILGUN_API_KEY') ?? '',
+    'MAILGUN_DOMAIN'  => eh_env_value('MAILGUN_DOMAIN') ?? '',
+    'MAILGUN_REGION'  => eh_env_value('MAILGUN_REGION') ?? 'us',
+    'SENDGRID_API_KEY' => eh_env_value('SENDGRID_API_KEY') ?? '',
     
     // Notification: SMS (Hubtel)
-    'SMS_CLIENT_ID'     => $_ENV['SMS_CLIENT_ID'] ?? '',
-    'SMS_CLIENT_SECRET' => $_ENV['SMS_CLIENT_SECRET'] ?? '',
-    'SMS_FROM'          => $_ENV['SMS_FROM'] ?? '',
-    'SMS_API_URL'       => $_ENV['SMS_API_URL'] ?? '',
+    'SMS_CLIENT_ID'     => eh_env_value('SMS_CLIENT_ID') ?? '',
+    'SMS_CLIENT_SECRET' => eh_env_value('SMS_CLIENT_SECRET') ?? '',
+    'SMS_FROM'          => eh_env_value('SMS_FROM') ?? '',
+    'SMS_API_URL'       => eh_env_value('SMS_API_URL') ?? '',
     
     // Business Logic
-    'ELITE_THRESHOLD' => (int)($_ENV['ELITE_THRESHOLD'] ?? 500),
-    'VIP_THRESHOLD'   => (int)($_ENV['VIP_THRESHOLD'] ?? 2000),
+    'ELITE_THRESHOLD' => (int)(eh_env_value('ELITE_THRESHOLD') ?? 500),
+    'VIP_THRESHOLD'   => (int)(eh_env_value('VIP_THRESHOLD') ?? 2000),
 
     // File storage: 'local' (default, writes to api/uploads/) or 's3' /
     // 'b2' (any S3-compatible object storage - Backblaze B2, real AWS S3,
     // Cloudflare R2, DigitalOcean Spaces). See app/storage.php.
-    'STORAGE_DRIVER'      => $_ENV['STORAGE_DRIVER'] ?? 'local',
-    'STORAGE_ENDPOINT'    => $_ENV['STORAGE_ENDPOINT'] ?? '',    // e.g. https://s3.us-west-002.backblazeb2.com
-    'STORAGE_BUCKET'      => $_ENV['STORAGE_BUCKET'] ?? '',
-    'STORAGE_REGION'      => $_ENV['STORAGE_REGION'] ?? '',      // e.g. us-west-002
-    'STORAGE_ACCESS_KEY'  => $_ENV['STORAGE_ACCESS_KEY'] ?? '',
-    'STORAGE_SECRET_KEY'  => $_ENV['STORAGE_SECRET_KEY'] ?? '',
-    'STORAGE_PUBLIC_URL'  => $_ENV['STORAGE_PUBLIC_URL'] ?? '',  // e.g. https://f002.backblazeb2.com/file/my-bucket
+    'STORAGE_DRIVER'      => eh_env_value('STORAGE_DRIVER') ?? 'local',
+    'STORAGE_ENDPOINT'    => eh_env_value('STORAGE_ENDPOINT') ?? '',    // e.g. https://s3.us-west-002.backblazeb2.com
+    'STORAGE_BUCKET'      => eh_env_value('STORAGE_BUCKET') ?? '',
+    'STORAGE_REGION'      => eh_env_value('STORAGE_REGION') ?? '',      // e.g. us-west-002
+    'STORAGE_ACCESS_KEY'  => eh_env_value('STORAGE_ACCESS_KEY') ?? '',
+    'STORAGE_SECRET_KEY'  => eh_env_value('STORAGE_SECRET_KEY') ?? '',
+    'STORAGE_PUBLIC_URL'  => eh_env_value('STORAGE_PUBLIC_URL') ?? '',  // e.g. https://f002.backblazeb2.com/file/my-bucket
 
     // Complex Types (Parsed from comma-separated strings with quotes stripped)
-    'ALLOWED_ORIGINS'     => array_filter(array_map(function($val) { return trim($val, " \t\n\r\0\x0B\"'"); }, explode(',', $_ENV['ALLOWED_ORIGINS'] ?? ''))),
-    'ALLOWED_IMAGE_BASES' => array_filter(array_map(function($val) { return trim($val, " \t\n\r\0\x0B\"'"); }, explode(',', $_ENV['ALLOWED_IMAGE_BASES'] ?? ''))),
+    'ALLOWED_ORIGINS'     => array_filter(array_map(function($val) { return trim($val, " \t\n\r\0\x0B\"'"); }, explode(',', eh_env_value('ALLOWED_ORIGINS') ?? ''))),
+    'ALLOWED_IMAGE_BASES' => array_filter(array_map(function($val) { return trim($val, " \t\n\r\0\x0B\"'"); }, explode(',', eh_env_value('ALLOWED_IMAGE_BASES') ?? ''))),
 ];
 
 // --- Critical secret validation ---

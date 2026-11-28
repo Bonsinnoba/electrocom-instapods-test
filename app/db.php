@@ -46,8 +46,8 @@ try {
     $pdo = new PDO($dsn, $user, $pass, $options);
 
     // Global Security Middleware
-    if (file_exists('security.php')) {
-        require_once 'security.php';
+    if (file_exists(__DIR__ . '/security.php')) {
+        require_once __DIR__ . '/security.php';
 
         // --- NEW: Enhanced Error & Exception Handling ---
         // Capture warnings/notices and pipe to custom logger
@@ -90,16 +90,16 @@ try {
         checkMaintenanceMode($pdo);
 
         // Include traffic monitor now that $pdo is ready
-        if (file_exists('traffic_monitor.php')) {
-            require_once 'traffic_monitor.php';
-            if (function_exists('monitorTraffic')) {
+        if (file_exists(__DIR__ . '/traffic_monitor.php')) {
+            require_once __DIR__ . '/traffic_monitor.php';
+            if (PHP_SAPI !== 'cli' && ($_SERVER['REQUEST_METHOD'] ?? '') !== 'OPTIONS' && function_exists('monitorTraffic')) {
                 monitorTraffic();
             }
         }
 
         // --- Centralized Migrations ---
         if ($config['DB_AUTO_REPAIR'] ?? false) {
-            require_once 'migrations.php';
+            require_once __DIR__ . '/migrations.php';
             runMigrations($pdo);
         }
     }

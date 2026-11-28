@@ -11,6 +11,7 @@ require __DIR__ . '/../app/db.php';
 require __DIR__ . '/../app/cache.php';
 require __DIR__ . '/../app/cors_middleware.php';
 require __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/batch_access.php';
 header('Content-Type: application/json');
 
 $body = json_decode(file_get_contents('php://input'), true);
@@ -34,6 +35,9 @@ if (empty($requestedResources)) {
     echo json_encode(['success' => false, 'message' => 'No resources requested']);
     exit;
 }
+
+// Authorize every private resource before querying or returning any batch data.
+requireBatchResourceAccess($requestedResources, $pdo);
 
 $response = [
     'success' => true,

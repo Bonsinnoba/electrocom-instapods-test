@@ -1,17 +1,12 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
-import { useUser } from './UserContext';
+import { CartContext } from '../hooks/useCart';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useUser } from '../hooks/useUser';
 import { syncCart, fetchServerCart, validateCoupon } from '../services/api';
-import { useNotifications } from './NotificationContext';
+import { useNotifications } from '../hooks/useNotifications';
 
-const CartContext = createContext();
 
-export const useCart = () => {
-  const context = useContext(CartContext);
-  if (!context) {
-    throw new Error('useCart must be used within a CartProvider');
-  }
-  return context;
-};
+
+
 
 export const CartProvider = ({ children }) => {
   const { user } = useUser();
@@ -21,6 +16,8 @@ export const CartProvider = ({ children }) => {
   const [cartItems, setCartItems] = useState([]);
 
   const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const couponRequest = useRef(0);
+  const couponSelection = useRef('');
 
   const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
   const [couponError, setCouponError] = useState('');
@@ -150,21 +147,50 @@ export const CartProvider = ({ children }) => {
     ));
   };
 
-  const applyCoupon = async (code) => {
+  const validateSelection = useCallback(async (code, items) => {
+    const request = ++couponRequest.current;
+    const selection = JSON.stringify([code, items.map(item => [item.id, item.quantity])]);
+    const total = items.reduce((sum, item) => sum + Number(item.price) * Number(item.quantity), 0);
+    let result;
+    try { result = await validateCoupon(code, total, items); }
+    catch (error) {
+      if (request !== couponRequest.current) return null;
+      throw error;
+    }
+    if (request !== couponRequest.current) return null;
+    couponSelection.current = selection;
+    if (result.success) {
+      setAppliedCoupon(result.coupon);
+      setCouponError('');
+    } else {
+      setAppliedCoupon(null);
+      setCouponError(result.error || 'This coupon is unavailable for the selected items.');
+    }
+    return result;
+  }, []);
+
+  const revalidateCoupon = useCallback(async (items) => {
+    const code = appliedCoupon?.code;
+    if (!code || couponSelection.current === JSON.stringify([code, items.map(item => [item.id, item.quantity])])) return;
+    try { await validateSelection(code, items); }
+    catch { setAppliedCoupon(null); setCouponError('Unable to refresh this coupon. Please apply it again.'); }
+  }, [appliedCoupon?.code, validateSelection]);
+
+  const applyCoupon = async (code, items = cartItems) => {
     if (!code.trim()) return;
     setIsApplyingCoupon(true);
     setCouponError('');
     try {
-      const result = await validateCoupon(code, subtotal);
-      if (result.success) {
-        setAppliedCoupon(result.coupon);
+      const result = await validateSelection(code.trim(), items);
+      if (result?.success) {
         addToast('Coupon applied successfully', 'success');
         return true;
       } else {
-        setCouponError(result.error || 'Invalid coupon code');
+        if (result) setCouponError(result.error || 'Invalid coupon code');
         return false;
       }
     } catch {
+      setAppliedCoupon(null);
       setCouponError('Error validating coupon. Please try again.');
       return false;
     } finally {
@@ -173,6 +199,8 @@ export const CartProvider = ({ children }) => {
   };
 
   const removeCoupon = () => {
+    couponRequest.current++;
+    couponSelection.current = '';
     setAppliedCoupon(null);
     setCouponError('');
     addToast('Coupon removed', 'info');
@@ -193,6 +221,7 @@ export const CartProvider = ({ children }) => {
       cartCount,
       appliedCoupon,
       applyCoupon,
+      revalidateCoupon,
       removeCoupon,
       isApplyingCoupon,
       couponError

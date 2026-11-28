@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Shield, Lock, Eye, ScrollText, Loader2, Info, Mail, RefreshCw, Truck, FileText } from 'lucide-react';
-import { useSettings } from '../context/SettingsContext';
+import { useSettings } from '../hooks/useSettings';
 import DOMPurify from 'dompurify';
 import { parseCMSContent } from '../utils/cmsUtils';
 

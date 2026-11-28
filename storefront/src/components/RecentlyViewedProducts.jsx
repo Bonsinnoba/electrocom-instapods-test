@@ -1,356 +1,98 @@
-import React, { useState, useRef } from 'react';
-import { ChevronLeft, ChevronRight, Clock, GitCompareArrows } from 'lucide-react';
-import ProductModal from './ProductModal';
-import { useComparison } from '../context/ComparisonContext';
-import { useCart } from '../context/CartContext';
-import { useWishlist } from '../context/WishlistContext';
+import { useEffect, useId, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, GitCompareArrows, ImageOff } from 'lucide-react';
+import { useComparison } from '../hooks/useComparison';
+import { useSettings } from '../hooks/useSettings';
+import { readStoredJson } from '../utils/browserStorage';
 
-// Mirrors ProductCard logic — a sale is only active if not yet expired
-const isSaleActiveFor = (p) =>
-  (parseInt(p.discount_percent) || 0) > 0 &&
-  (!p.sale_ends_at || new Date(p.sale_ends_at) > new Date());
-
-export default function RecentlyViewedProducts({ products }) {
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [selectedProduct, setSelectedProduct] = useState(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const scrollRef = useRef(null);
-  const { addToCompare, isInCompare } = useComparison();
-  const { addToCart } = useCart();
-  const { addToWishlist } = useWishlist();
-
-  let recentViews = [];
-  try {
-    const recentStr = localStorage.getItem('ehub_recent_views');
-    if (recentStr) {
-      recentViews = JSON.parse(recentStr);
-    }
-  } catch (e) {
-    if (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED') {
-      console.warn('Storage quota exceeded when loading recent views');
-    } else {
-      console.warn("Failed to parse recent views:", e);
-    }
-  }
-
-  const recentProducts = products?.filter(p => recentViews.includes(p.id)) || [];
-  const itemsToShow = 4;
-  const maxIndex = Math.max(0, recentProducts.length - itemsToShow);
-
-  if (recentProducts.length === 0) return null;
-
-  const handlePrev = () => setCurrentIndex(prev => Math.max(0, prev - 1));
-  const handleNext = () => setCurrentIndex(prev => Math.min(maxIndex, prev + 1));
-
-  const handleProductClick = (product) => {
-    setSelectedProduct(product);
-    setIsModalOpen(true);
-  };
-
-  const handleAddToCompare = (e, product) => {
-    e.stopPropagation();
-    addToCompare(product);
-  };
-
-  // Desktop: slice by index. Mobile: show all (native scroll handles it).
-  const visibleProducts = recentProducts.slice(currentIndex, currentIndex + itemsToShow);
-
-  const Card = ({ product, index }) => (
-    <div
-      key={`${product.id}-${index}`}
-      className="recently-viewed-card glass"
-      onClick={() => handleProductClick(product)}
-    >
-      <div className="rv-card-image">
-        <img
-          src={product.image}
-          alt={product.name}
-          loading="lazy"
-          onError={(e) => { e.target.style.display = 'none'; }}
-        />
-      </div>
-      <h4 className="rv-card-name">{product.name}</h4>
-      <div className="rv-card-price">
-        {isSaleActiveFor(product)
-          ? `GH₵ ${(product.price * (1 - parseInt(product.discount_percent) / 100)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-          : `GH₵ ${Number(product.price).toLocaleString()}`
-        }
-      </div>
-      {isSaleActiveFor(product) && (
-        <div className="rv-card-discount">
-          {parseInt(product.discount_percent)}% OFF
-        </div>
-      )}
-      <button
-        className="rv-compare-btn"
-        onClick={(e) => handleAddToCompare(e, product)}
-        style={{
-          background: isInCompare(product.id) ? 'var(--primary-blue)' : 'var(--bg-surface)',
-          color: isInCompare(product.id) ? 'white' : 'var(--text-main)',
-        }}
-      >
-        <GitCompareArrows size={14} />
-        {isInCompare(product.id) ? 'Added' : 'Compare'}
-      </button>
-    </div>
-  );
+function RecentProductCard({ product, onProductClick }) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const { formatPrice } = useSettings();
+  const { addToCompare, removeFromCompare, isInCompare, compareList } = useComparison();
+  const inCompare = isInCompare(product.id);
+  const compareFull = compareList.length >= 3 && !inCompare;
+  const discount = parseInt(product.discount_percent, 10) || 0;
+  const saleActive = discount > 0 && (!product.sale_ends_at || new Date(product.sale_ends_at) > new Date());
+  const price = Number(product.price) || 0;
 
   return (
-    <>
-      <div className="recently-viewed-container animate-fade-in">
-
-        {/* Header row */}
-        <div className="rv-header">
-          <div className="rv-header-left">
-            <div className="rv-icon-wrap">
-              <Clock size={22} />
-            </div>
-            <div>
-              <h3 className="rv-title">Recently Viewed</h3>
-              <p className="rv-subtitle">Pick up where you left off</p>
-            </div>
-          </div>
-
-          {/* Prev/Next — hidden on mobile, visible on desktop */}
-          <div className="rv-nav-btns">
-            <button
-              onClick={handlePrev}
-              disabled={currentIndex === 0}
-              className="btn-secondary rv-btn"
-              style={{ opacity: currentIndex === 0 ? 0.5 : 1 }}
-            >
-              <ChevronLeft size={18} />
-              <span>Prev</span>
-            </button>
-            <button
-              onClick={handleNext}
-              disabled={currentIndex >= maxIndex}
-              className="btn-secondary rv-btn"
-              style={{ opacity: currentIndex >= maxIndex ? 0.5 : 1 }}
-            >
-              <span>Next</span>
-              <ChevronRight size={18} />
-            </button>
-          </div>
+    <article className="store-recent-card">
+      <button type="button" className="store-recent-image" onClick={() => onProductClick(product)} aria-label={`View ${product.name}`}>
+        {imageFailed || !product.image
+          ? <ImageOff size={22} aria-hidden="true" />
+          : <img src={product.image} alt={product.name} loading="lazy" onError={() => setImageFailed(true)} />}
+      </button>
+      <div className="store-recent-info">
+        <span className="store-recent-category">{product.category || 'Components & tools'}</span>
+        <h3><button type="button" onClick={() => onProductClick(product)} title={product.name}>{product.name}</button></h3>
+        <div className="store-recent-price">
+          <strong>{formatPrice(saleActive ? price * (1 - discount / 100) : price)}</strong>
+          {saleActive && <del>{formatPrice(price)}</del>}
         </div>
-
-        {/* Desktop grid — sliced by index */}
-        <div className="recently-viewed-grid rv-desktop">
-          {visibleProducts.map((product, index) => (
-            <Card key={`d-${product.id}`} product={product} index={index} />
-          ))}
-        </div>
-
-        {/* Mobile swipe strip — shows all, native scroll-snap */}
-        <div className="rv-mobile-strip" ref={scrollRef}>
-          {recentProducts.map((product, index) => (
-            <Card key={`m-${product.id}`} product={product} index={index} />
-          ))}
-        </div>
-
+        <button
+          type="button"
+          className={`store-recent-compare ${inCompare ? 'active' : ''}`}
+          aria-label={`${inCompare ? 'Remove' : 'Compare'} ${product.name}${inCompare ? ' from comparison' : ''}`}
+          aria-pressed={inCompare}
+          disabled={compareFull}
+          title={compareFull ? 'Compare up to three products. Remove one to add another.' : undefined}
+          onClick={() => inCompare ? removeFromCompare(product.id) : addToCompare(product)}
+        >
+          <GitCompareArrows size={13} />
+          {inCompare ? 'Comparing' : 'Compare'}
+        </button>
       </div>
+    </article>
+  );
+}
 
-      <style>{`
-        /* ── Container ── */
-        .recently-viewed-container {
-          padding: 32px 24px;
-          background: var(--bg-main);
-          border-top: 1px solid var(--border-light);
-        }
+export default function RecentlyViewedProducts({ products = [], onProductClick }) {
+  const scrollRef = useRef(null);
+  const rowId = useId();
+  const headingId = useId();
+  const [navigation, setNavigation] = useState({ previous: false, next: false });
+  const recentIds = [...new Set(readStoredJson('ehub_recent_views', []).map(String))];
+  const productsById = new Map(products.map(product => [String(product.id), product]));
+  const recentProducts = recentIds.map(id => productsById.get(id)).filter(Boolean).slice(0, 20);
 
-        /* ── Header ── */
-        .rv-header {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          margin-bottom: 24px;
-        }
-        .rv-header-left {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-        }
-        .rv-icon-wrap {
-          background: var(--primary-bg);
-          padding: 10px;
-          border-radius: 12px;
-          color: var(--primary-blue);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        }
-        .rv-title {
-          font-size: 20px;
-          font-weight: 800;
-          margin: 0;
-          color: var(--text-main);
-        }
-        .rv-subtitle {
-          font-size: 13px;
-          color: var(--text-muted);
-          margin: 4px 0 0;
-        }
-        .rv-nav-btns {
-          display: flex;
-          gap: 8px;
-        }
-        .rv-btn {
-          padding: 10px 14px !important;
-          border-radius: 10px !important;
-          border: 1px solid var(--border-light) !important;
-          background: var(--bg-surface) !important;
-          display: flex !important;
-          align-items: center !important;
-          gap: 6px !important;
-          cursor: pointer;
-        }
-        .rv-btn span { font-size: 13px; font-weight: 600; }
+  useEffect(() => {
+    const row = scrollRef.current;
+    if (!row) return undefined;
+    const updateNavigation = () => setNavigation({
+      previous: row.scrollLeft > 2,
+      next: row.scrollLeft + row.clientWidth < row.scrollWidth - 2,
+    });
+    const observer = new ResizeObserver(updateNavigation);
+    observer.observe(row);
+    row.addEventListener('scroll', updateNavigation, { passive: true });
+    return () => {
+      observer.disconnect();
+      row.removeEventListener('scroll', updateNavigation);
+    };
+  }, [recentProducts.length]);
 
-        /* ── Card shared ── */
-        .recently-viewed-card {
-          border-radius: 16px;
-          padding: 14px;
-          border: 1px solid var(--border-light);
-          transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.4s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.3s ease;
-          cursor: pointer;
-          box-sizing: border-box;
-        }
-        .recently-viewed-card:hover {
-          transform: translateY(-6px) scale(1.008);
-          box-shadow: 0 20px 40px -10px rgba(0,0,0,0.1), 0 0 0 1px rgba(var(--primary-blue-rgb), 0.25);
-          border-color: var(--primary-blue);
-        }
-        .rv-card-image {
-          width: 100%;
-          height: 140px;
-          border-radius: 10px;
-          overflow: hidden;
-          margin-bottom: 10px;
-          background: var(--bg-surface-secondary);
-        }
-        .rv-card-image img {
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-          transition: transform 0.3s ease;
-        }
-        .recently-viewed-card:hover .rv-card-image img {
-          transform: scale(1.05);
-        }
-        .rv-card-name {
-          font-size: 13px;
-          font-weight: 700;
-          margin: 0 0 6px;
-          color: var(--text-main);
-          line-height: 1.35;
-          display: -webkit-box;
-          -webkit-line-clamp: 2;
-          -webkit-box-orient: vertical;
-          overflow: hidden;
-          word-break: break-word;
-        }
-        .rv-card-price {
-          font-size: 15px;
-          font-weight: 800;
-          color: var(--primary-blue);
-          margin-bottom: 4px;
-        }
-        .rv-card-discount {
-          font-size: 11px;
-          color: var(--success);
-          font-weight: 600;
-          margin-bottom: 2px;
-        }
-        .rv-compare-btn {
-          width: 100%;
-          padding: 7px 10px;
-          margin-top: 10px;
-          border-radius: 8px;
-          border: 1px solid var(--border-light);
-          font-size: 12px;
-          font-weight: 700;
-          cursor: pointer;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          gap: 6px;
-          transition: all 0.2s ease;
-        }
+  if (!recentProducts.length) return null;
 
-        /* ── Desktop grid ── */
-        .rv-desktop {
-          display: grid;
-          grid-template-columns: repeat(4, 1fr);
-          gap: 20px;
-          overflow: hidden;
-        }
-        .rv-mobile-strip {
-          display: none;
-        }
+  const scroll = direction => {
+    const row = scrollRef.current;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    row?.scrollBy({ left: direction * row.clientWidth, behavior: reducedMotion ? 'instant' : 'smooth' });
+  };
 
-        /* ── Tablet ── */
-        @media (max-width: 1024px) {
-          .recently-viewed-container { padding: 24px 16px; }
-          .rv-desktop { grid-template-columns: repeat(3, 1fr); }
-        }
-
-        /* ── Mobile: swipe strip ── */
-        @media (max-width: 768px) {
-          .recently-viewed-container { padding: 20px 16px; }
-
-          /* Hide desktop grid and Prev/Next buttons */
-          .rv-desktop { display: none !important; }
-          .rv-nav-btns { display: none !important; }
-
-          /* Show swipe strip */
-          .rv-mobile-strip {
-            display: flex;
-            flex-direction: row;
-            gap: 12px;
-            overflow-x: auto;
-            scroll-snap-type: x mandatory;
-            -webkit-overflow-scrolling: touch;
-            scrollbar-width: none;
-            padding-bottom: 8px;
-          }
-          .rv-mobile-strip::-webkit-scrollbar { display: none; }
-
-          /* Each card same width as coupon strip cards */
-          .rv-mobile-strip .recently-viewed-card {
-            flex: 0 0 min(85vw, 300px);
-            scroll-snap-align: start;
-          }
-
-          /* Shorter image on mobile */
-          .rv-mobile-strip .rv-card-image {
-            height: 100px;
-          }
-        }
-
-        @media (max-width: 480px) {
-          .rv-mobile-strip .recently-viewed-card {
-            flex: 0 0 min(85vw, 280px);
-          }
-        }
-      `}</style>
-
-      {selectedProduct && (
-        <ProductModal
-          product={selectedProduct}
-          products={products}
-          isOpen={isModalOpen}
-          onClose={() => setIsModalOpen(false)}
-          onAddToCart={(product) => {
-            const price = parseFloat(product.price) || 0;
-            const effectivePrice = isSaleActiveFor(product)
-              ? price * (1 - (parseInt(product.discount_percent) || 0) / 100)
-              : price;
-            addToCart({ ...product, price: effectivePrice, original_price: price });
-          }}
-          onAddToWishlist={(product) => { addToWishlist(product); }}
-          onProductClick={(product) => { setSelectedProduct(product); }}
-        />
-      )}
-    </>
+  return (
+    <section className="recently-viewed-container store-recent" aria-labelledby={headingId}>
+      <div className="store-recent-heading">
+        <div>
+          <h2 id={headingId}>Recently viewed</h2>
+          <p>Pick up where you left off.</p>
+        </div>
+        <div className="store-recent-navigation">
+          <button type="button" aria-label="Previous recently viewed products" aria-controls={rowId} disabled={!navigation.previous} onClick={() => scroll(-1)}><ChevronLeft size={17} /></button>
+          <button type="button" aria-label="Next recently viewed products" aria-controls={rowId} disabled={!navigation.next} onClick={() => scroll(1)}><ChevronRight size={17} /></button>
+        </div>
+      </div>
+      <div className="store-recent-row" id={rowId} ref={scrollRef}>
+        {recentProducts.map(product => <RecentProductCard key={product.id} product={product} onProductClick={onProductClick} />)}
+      </div>
+    </section>
   );
 }

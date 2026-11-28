@@ -1,0 +1,33 @@
+.locations-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
+  gap: 24px;
+  align-items: start;
+}
+.locations-map {
+  min-width: 0;
+  height: 500px;
+  overflow: hidden;
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+}
+.locations-list {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  max-height: 500px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 1px 6px 1px 1px;
+}
+.locations-list-card { min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.locations-list-card > div:first-child > div:last-child { min-width: 0; }
+.locations-list-card > div:first-child > div:last-child > div:first-child { flex-wrap: wrap; }
+.locations-list-card > div:last-child { flex-wrap: wrap; padding-left: 0 !important; }
+.locations-list-card > div:last-child button { justify-content: center; }
+@media (max-width: 1000px) {
+  .locations-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .locations-map { height: 350px; }
+  .locations-list { max-height: 420px; padding-right: 4px; }
+}

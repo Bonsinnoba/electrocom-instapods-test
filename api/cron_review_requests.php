@@ -1,4 +1,7 @@
 <?php
+require_once __DIR__ . '/../app/http.php';
+requireCli();
+
 // backend/cron_review_requests.php
 // This script sends automated review requests for delivered orders.
 // Should be run via cron (e.g., once daily or every few hours).

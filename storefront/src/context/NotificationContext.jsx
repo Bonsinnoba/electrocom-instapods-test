@@ -1,24 +1,26 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { useUser } from './UserContext';
+import { NotificationContext } from '../hooks/useNotifications';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useUser } from '../hooks/useUser';
 import { secureStorage } from '../utils/secureStorage';
 
-const NotificationContext = createContext();
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
-export const useNotifications = () => {
-  const context = useContext(NotificationContext);
-  if (!context) {
-    throw new Error('useNotifications must be used within a NotificationProvider');
-  }
-  return context;
-};
+
 
 export const NotificationProvider = ({ children }) => {
   const { user } = useUser();
 
-  const [notifications, setNotifications] = useState([]);
+  const [notificationState, setNotificationState] = useState({ owner: null, items: [] });
+  const owner = user?.id ?? null;
+  const notifications = useMemo(() => notificationState.owner === owner ? notificationState.items : [], [notificationState, owner]);
+  const setNotifications = useCallback(update => {
+    setNotificationState(previous => ({
+      owner,
+      items: typeof update === 'function' ? update(previous.owner === owner ? previous.items : []) : update,
+    }));
+  }, [owner]);
   const [toasts, setToasts] = useState([]);
-  const [loading, setLoading] = useState(false);
   const pollingIntervalRef = useRef(null);
   const isPollingActiveRef = useRef(false);
 
@@ -85,16 +87,16 @@ export const NotificationProvider = ({ children }) => {
       // Stop polling on network errors to prevent spam
       stopPolling();
     }
-  }, [user, stopPolling]);
+  }, [user, stopPolling, setNotifications]);
 
   useEffect(() => {
     if (user) {
       isPollingActiveRef.current = true;
-      fetchServerNotifications();
+      // Fetch completion updates state asynchronously; polling is a subscription.
+      Promise.resolve().then(fetchServerNotifications);
       pollingIntervalRef.current = setInterval(fetchServerNotifications, 30000); // 30s poll
     } else {
       stopPolling();
-      setNotifications([]);
     }
     return () => {
       stopPolling();
@@ -111,7 +113,7 @@ export const NotificationProvider = ({ children }) => {
     return () => {
       window.removeEventListener('auth_unauthorized', handleUnauthorized);
     };
-  }, [stopPolling]);
+  }, [stopPolling, setNotifications]);
 
   const addNotification = useCallback((text, type = 'info') => {
     // This adds a temporary local notification, usually for UI actions
@@ -124,7 +126,7 @@ export const NotificationProvider = ({ children }) => {
       type
     };
     setNotifications(prev => [newNotif, ...prev]);
-  }, []);
+  }, [setNotifications]);
 
   const markAsRead = useCallback(async (id) => {
     // Optimistic update
@@ -148,14 +150,11 @@ export const NotificationProvider = ({ children }) => {
             console.error("Failed to mark notification as read on server", error);
         }
     }
-  }, []);
+  }, [setNotifications]);
 
   const markAllAsRead = useCallback(() => {
-    setNotifications(prev => prev.map(n => {
-        if (!n.read) markAsRead(n.id);
-        return { ...n, read: true };
-    }));
-  }, [markAsRead]);
+    notifications.filter(notification => !notification.read).forEach(notification => markAsRead(notification.id));
+  }, [notifications, markAsRead]);
 
   const deleteNotification = useCallback((id) => {
     setNotifications(prev => prev.filter(n => n.id !== id));
@@ -175,17 +174,18 @@ export const NotificationProvider = ({ children }) => {
         console.error("Failed to delete notification on server", error);
       });
     }
-  }, []);
+  }, [setNotifications]);
 
   const clearAllNotifications = useCallback(() => {
     setNotifications([]);
-  }, []);
+  }, [setNotifications]);
 
-  const unreadCount = notifications.filter(n => !n.read).length;
+  const visibleNotifications = user ? notifications : [];
+  const unreadCount = visibleNotifications.filter(n => !n.read).length;
 
   return (
     <NotificationContext.Provider value={{ 
-      notifications, 
+      notifications: visibleNotifications,
       unreadCount, 
       addNotification, 
       markAsRead, 

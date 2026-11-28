@@ -1,8 +1,9 @@
 import React, { useState, useEffect, memo, useRef } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useSettings } from '../context/SettingsContext';
+import { useSettings } from '../hooks/useSettings';
 import { fetchHeroSlides, formatImageUrl } from '../services/api';
+import CollectionGallery from './CollectionGallery';
 
 const isVideo = (url) => url && (url.match(/\.(mp4|webm)$/i) || url.startsWith('data:video'));
 
@@ -41,7 +42,7 @@ const sanitizeContentBlock = (block) => {
   };
 };
 
-function HeroSlider() {
+function HeroSlider({ fallback = null, maxHeight = Infinity, gallery = false, promotionalSlides = [] }) {
   const { siteSettings } = useSettings();
   const [slides, setSlides] = useState([]);
   const hasFetched = useRef(false);
@@ -77,22 +78,22 @@ function HeroSlider() {
   const [currentSlide, setCurrentSlide] = React.useState(0);
 
   useEffect(() => {
-    if (slides.length <= 1) return;
+    if (gallery || slides.length <= 1) return;
     const handleFocus = () => {
       // If the page regains focus, restart the slider loop.
       setCurrentSlide((prev) => Math.min(prev, slides.length - 1));
     };
     window.addEventListener('focus', handleFocus);
     return () => window.removeEventListener('focus', handleFocus);
-  }, [slides.length]);
+  }, [gallery, slides.length]);
 
   useEffect(() => {
-    if (slides.length <= 1) return;
+    if (gallery || slides.length <= 1) return;
     const timer = setInterval(() => {
       setCurrentSlide((prev) => (prev + 1) % slides.length);
     }, 8000); // Increased to 8 seconds
     return () => clearInterval(timer);
-  }, [slides.length]);
+  }, [gallery, slides.length]);
 
   const [sliderHeight, setSliderHeight] = useState(() => {
     const width = window.innerWidth;
@@ -116,7 +117,33 @@ function HeroSlider() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  if (slides.length === 0) return null;
+  if (!gallery && slides.length === 0) return fallback;
+
+  if (gallery) return <CollectionGallery slides={[...promotionalSlides, ...slides.map(slide => {
+    let blocks = [];
+    try { blocks = typeof slide.content_blocks === 'string' ? JSON.parse(slide.content_blocks) : slide.content_blocks; } catch { /* Optional CMS blocks may be empty. */ }
+    const extraContent = (Array.isArray(blocks) ? blocks : []).map(sanitizeContentBlock).filter(Boolean).map((block, index) => {
+      const style = {
+        position: 'absolute', zIndex: 3,
+        top: `${Math.max(0, Math.min(100, parseFloat(block.top) || 50))}%`,
+        left: `${Math.max(0, Math.min(100, parseFloat(block.left) || 50))}%`,
+        transform: 'translate(-50%, -50%)', maxWidth: '90%',
+        color: block.color, fontSize: block.fontSize || '16px',
+        textAlign: block.textAlign, margin: 0,
+      };
+      return block.type === 'cta'
+        ? <Link key={index} to={block.link || '/shop'} style={style}>{block.text || 'Learn more'}</Link>
+        : <p key={index} style={style}>{block.text}</p>;
+    });
+    return {
+      id: `cms:${slide.id}`, title: slide.title || siteSettings.heroBannerTagline || 'Explore the collection',
+      subtitle: slide.subtitle || siteSettings.heroBannerSubtext,
+      image: slide.image_url, video: isVideo(slide.image_url),
+      position: slide.text_position || 'left',
+      href: slide.button_link || siteSettings.heroCTAUrl || '/shop',
+      buttonText: slide.button_text || siteSettings.heroCTAText || 'Shop now', extraContent,
+    };
+  })]} />;
 
   const nextSlide = () => setCurrentSlide((prev) => (prev + 1) % slides.length);
   const prevSlide = () => setCurrentSlide((prev) => (prev - 1 + slides.length) % slides.length);
@@ -147,7 +174,7 @@ function HeroSlider() {
 
 
   return (
-    <div className="hero-slider" style={{ position: 'relative', height: `${sliderHeight}px`, overflow: 'hidden', borderRadius: '16px' }}>
+    <div className="hero-slider" style={{ position: 'relative', height: `${Math.min(sliderHeight, maxHeight)}px`, overflow: 'hidden', borderRadius: '16px' }}>
       
       {/* GLOBAL VIDEO BACKGROUND */}
       {globalVideoSlide && (

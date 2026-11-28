@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ArrowLeft, AlertTriangle, FileText } from 'lucide-react';
-import { useSettings } from '../context/SettingsContext';
+import { useSettings } from '../hooks/useSettings';
 import DOMPurify from 'dompurify'; // Important: Sanitize HTML content before rendering
 
 export default function CMSPage() {
@@ -31,7 +31,7 @@ export default function CMSPage() {
           setError(data.error || 'Page not found');
           document.title = `Not Found | ${siteSettings.siteName}`;
         }
-      } catch (err) {
+      } catch {
         setError('Failed to load connection');
         document.title = `Error | ${siteSettings.siteName}`;
       } finally {

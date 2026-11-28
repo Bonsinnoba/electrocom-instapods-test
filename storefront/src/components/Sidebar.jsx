@@ -1,13 +1,13 @@
 import React, { startTransition } from 'react';
 import { Home, Store, Heart, Receipt, Package, Bell, Settings, HelpCircle, User, MapPin, ShoppingCart, X, LogOut, LayoutGrid } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useWishlist } from '../context/WishlistContext';
+import { useWishlist } from '../hooks/useWishlist';
 import TransitionLink from './TransitionLink';
-import { useNotifications } from '../context/NotificationContext';
-import { useUser } from '../context/UserContext';
+import { useNotifications } from '../hooks/useNotifications';
+import { useUser } from '../hooks/useUser';
 
 
-export default function Sidebar({ isOpen, onClose, onOrdersClick, onNotificationsClick }) {
+export default function Sidebar({ isOpen, onClose }) {
   const { user, logout } = useUser();
   const { wishlistItems } = useWishlist();
   const { unreadCount } = useNotifications();
@@ -40,20 +40,20 @@ export default function Sidebar({ isOpen, onClose, onOrdersClick, onNotification
     <aside
       className={`sidebar ${isOpen ? 'active' : ''}`}
       id="sidebar"
-      onMouseLeave={isOpen ? onClose : undefined}
+      aria-label="Store navigation"
+      aria-hidden={!isOpen}
     >
-      <div className="sidebar-close" onClick={onClose}>
-        <X size={24} />
+      <div className="store-sidebar-heading">
+        <span>Explore the store</span>
+        <button type="button" onClick={onClose} aria-label="Close store navigation"><X size={18} /></button>
       </div>
       <div className="sidebar-nav">
         <div className="sidebar-top">
           {navItems.map((item, idx) => (
             <div 
               key={idx} 
-              className={isOpen ? "animate-slide-in" : ""} 
+              className="store-sidebar-item"
               style={{ 
-                animationDelay: `${idx * 0.05}s`,
-                animationFillMode: 'both',
                 width: '100%',
                 display: 'flex',
                 justifyContent: 'center'
@@ -62,6 +62,7 @@ export default function Sidebar({ isOpen, onClose, onOrdersClick, onNotification
               <TransitionLink 
                 to={item.to} 
                 className={`sidebar-icon ${isActive(item.to) ? 'active' : ''} ${item.badge ? 'heart-active' : ''}`} 
+                aria-current={isActive(item.to) ? "page" : undefined}
                 data-tooltip={item.tooltip} 
                 data-tooltip-pos="right" 
                 style={{ position: 'relative' }}
@@ -89,7 +90,7 @@ export default function Sidebar({ isOpen, onClose, onOrdersClick, onNotification
       </div>
 
       <div className="sidebar-bottom">
-        <div className={isOpen ? "animate-slide-in" : ""} style={{ animationDelay: '0.5s', animationFillMode: 'both', width: '100%', display: 'flex', justifyContent: 'center' }}>
+        <div className="store-sidebar-item" style={{ width: '100%', display: 'flex', justifyContent: 'center' }}>
           <TransitionLink to="/settings" className={`sidebar-icon ${isActive('/settings') ? 'active' : ''}`} data-tooltip="Settings" data-tooltip-pos="right" onClick={onClose}>
             <Settings size={24} />
             <span className="sidebar-label">Settings</span>
@@ -98,7 +99,7 @@ export default function Sidebar({ isOpen, onClose, onOrdersClick, onNotification
         
         {user ? (
           <>
-            <div className={isOpen ? "animate-slide-in" : ""} style={{ animationDelay: '0.55s', animationFillMode: 'both', width: '100%', display: 'flex', justifyContent: 'center' }}>
+            <div className="store-sidebar-item" style={{ width: '100%', display: 'flex', justifyContent: 'center' }}>
               {isOpen ? (
                 /* Pill style — matches the navbar, shown when sidebar drawer is open */
                 <TransitionLink
@@ -185,7 +186,7 @@ export default function Sidebar({ isOpen, onClose, onOrdersClick, onNotification
                 </TransitionLink>
               )}
             </div>
-            <div className={isOpen ? "animate-slide-in" : ""} style={{ animationDelay: '0.6s', animationFillMode: 'both', width: '100%', display: 'flex', justifyContent: 'center' }}>
+            <div className="store-sidebar-item" style={{ width: '100%', display: 'flex', justifyContent: 'center' }}>
               <div className="sidebar-icon" data-tooltip="Logout" data-tooltip-pos="right" onClick={handleLogout}>
                 <LogOut size={24} color="var(--danger)" />
                 <span className="sidebar-label" style={{ color: 'var(--danger)' }}>Logout</span>
@@ -193,7 +194,7 @@ export default function Sidebar({ isOpen, onClose, onOrdersClick, onNotification
             </div>
           </>
         ) : (
-          <div className={isOpen ? "animate-slide-in" : ""} style={{ animationDelay: '0.55s', animationFillMode: 'both', width: '100%', display: 'flex', justifyContent: 'center' }}>
+          <div className="store-sidebar-item" style={{ width: '100%', display: 'flex', justifyContent: 'center' }}>
             <div className="sidebar-icon" data-tooltip="Login" data-tooltip-pos="right" onClick={() => { startTransition(() => { navigate('/'); }); onClose(); }}>
               <User size={24} />
               <span className="sidebar-label">Login</span>

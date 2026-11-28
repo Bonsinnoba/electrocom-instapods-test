@@ -59,6 +59,19 @@ try {
     $products = $stmt->fetchAll();
 
     $productIds = array_column($products, 'id');
+    $salesByProduct = [];
+    if ($productIds) {
+        $placeholders = implode(',', array_fill(0, count($productIds), '?'));
+        $salesStatement = $pdo->prepare("SELECT oi.product_id,
+            SUM(oi.quantity) AS total_sold,
+            SUM(CASE WHEN o.created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 DAY) THEN oi.quantity ELSE 0 END) AS sold_last_30_days
+            FROM order_items oi JOIN orders o ON o.id = oi.order_id
+            WHERE oi.product_id IN ($placeholders)
+              AND o.status IN ('processing','shipped','delivered','completed')
+            GROUP BY oi.product_id");
+        $salesStatement->execute($productIds);
+        foreach ($salesStatement->fetchAll(PDO::FETCH_ASSOC) as $sales) $salesByProduct[$sales['product_id']] = $sales;
+    }
     $variantsByProduct = [];
     if (!empty($productIds)) {
         $inQuery = implode(',', array_fill(0, count($productIds), '?'));
@@ -74,6 +87,8 @@ try {
 
     // Decode JSON fields for frontend compatibility
     foreach ($products as &$product) {
+        $product['total_sold'] = (int)($salesByProduct[$product['id']]['total_sold'] ?? 0);
+        $product['sold_last_30_days'] = (int)($salesByProduct[$product['id']]['sold_last_30_days'] ?? 0);
         $product['colors'] = json_decode($product['colors'] ?? '[]', true);
         $product['specs'] = json_decode($product['specs'] ?? '{}', true);
         $product['included'] = json_decode($product['included'] ?? '[]', true);

@@ -1,4 +1,7 @@
 <?php
+require_once __DIR__ . '/../app/http.php';
+requireCli();
+
 /**
  * api/cron_expire_missing_item_confirmations.php
  *

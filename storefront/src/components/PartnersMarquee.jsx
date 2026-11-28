@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useSettings } from '../context/SettingsContext';
+import React from 'react';
+import { useSettings } from '../hooks/useSettings';
 
 const formatImageUrl = (url) => {
   if (!url) return '';

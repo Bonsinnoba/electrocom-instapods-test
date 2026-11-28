@@ -4,7 +4,8 @@ import {
   Headphones, Heart, Search, Clock, Zap, Shield,
   ArrowRight, CheckCircle, Send, User, FileText
 } from 'lucide-react';
-import { useSettings } from '../context/SettingsContext';
+import { useSettings } from '../hooks/useSettings';
+import { StorePageHeader } from '../components/StorePage';
 
 export default function Support({ searchQuery = '' }) {
   const [openIndex, setOpenIndex] = useState(null);
@@ -27,10 +28,10 @@ export default function Support({ searchQuery = '' }) {
     { cat: 'products', q: "Are the electronic components genuine?", a: "Yes. All components are sourced from verified suppliers. Datasheets are available on request for ICs, transistors, and modules. Dead-on-arrival (DOA) items are replaced free of charge." },
     { cat: 'products', q: "Do you offer bulk pricing for schools or businesses?", a: `Yes! Email us at ${siteSettings.siteEmail} with your parts list and quantities. We offer competitive bulk discounts for institutions, universities, and engineering firms.` },
     { cat: 'returns', q: "What is your return policy for components?", a: "We accept returns for DOA or damaged-on-arrival components and unopened STEM kits within 14 days. You can easily select and request returns for multiple items from the same order at once directly through your dashboard's Return Manager. Opened component packs and ESD-damaged items are not eligible for return." },
-    { cat: 'returns', q: "How do refunds work if I return multiple items?", a: "To optimize your audit trail and keep your statement clean, the platform consolidates refunds for multi-item returns. We process all returned items together and issue a single consolidated refund back to your original payment method (Paystack) or via cash." },
+    { cat: 'returns', q: "How do refunds work if I return multiple items?", a: "Request a return from your Orders page and select the items you want to return. Our team reviews the request and confirms the approved refund amount and method." },
     { cat: 'products', q: "Do you provide datasheets or documentation?", a: "Yes. For most ICs, sensors, and modules we can provide the manufacturer datasheet on request. Contact us with the part number and we'll send it within 24 hours." },
-    { cat: 'orders', q: "How do I cancel my order?", a: "Orders can be cancelled within 1 hour of placement by contacting our support team immediately. Orders already in processing cannot be cancelled." },
-    { cat: 'products', q: "How do I compare products before buying?", a: "Click the 'Compare' button on any product card to add it to your comparison bar. You can compare up to 4 products side-by-side, viewing their specifications, prices, and features in a unified table." },
+    { cat: 'orders', q: "How do I cancel my order?", a: "Open your Orders page and choose Cancel Order when the option is available. If the order has progressed further, contact our team for help." },
+    { cat: 'products', q: "How do I compare products before buying?", a: "Click Compare on a product card to add it to your comparison bar. Select two or three products, then open Compare to view their prices, availability, and specifications side by side." },
     { cat: 'products', q: "What do 'Only 3 left!' and 'Selling fast' mean?", a: "'Only X left!' indicates limited remaining stock, while 'Selling fast' shows items with high recent demand. Both labels help you make timely purchasing decisions." },
     { cat: 'orders', q: "How do I use a promo code?", a: "During checkout, you'll find a promo code field in the order summary section. Enter your flash sale code and click 'Apply'. The discount will be instantly reflected in your total." },
     { cat: 'orders', q: "Can I track my order in real time?", a: "Yes! Visit the Orders page in your dashboard to see a live timeline of your order status, with real-time updates as your order progresses through fulfillment." },
@@ -49,33 +50,18 @@ export default function Support({ searchQuery = '' }) {
 
   const handleFormSubmit = (e) => {
     e.preventDefault();
+    const body = `${formState.message}\n\nFrom: ${formState.name}\nReply to: ${formState.email}`;
+    window.location.href = `mailto:${siteSettings.siteEmail || ''}?subject=${encodeURIComponent(formState.subject)}&body=${encodeURIComponent(body)}`;
     setFormSent(true);
-    setTimeout(() => setFormSent(false), 4000);
-    setFormState({ name: '', email: '', subject: '', message: '' });
   };
 
-  const stats = [
-    { icon: <Clock size={20} />, label: 'Avg. Response', value: '< 2 hrs' },
-    { icon: <Zap size={20} />, label: 'Satisfaction Rate', value: '98%' },
-    { icon: <Shield size={20} />, label: 'Days DOA Coverage', value: '14' },
-    { icon: <CheckCircle size={20} />, label: 'Issues Resolved', value: '2,400+' },
-  ];
-
   return (
-    <div className="support-page">
+    <div className="support-page store-account-page store-support-page">
 
       {/* ── Hero Banner ── */}
-      <div className="support-hero">
-        <div className="support-hero-glow" />
+      <StorePageHeader title="How can we help?" eyebrow="Support" description="Find an answer, check your order, or get in touch with our team." />
+      <div className="store-support-search">
         <div className="support-hero-content">
-          <div className="support-hero-badge">
-            <Headphones size={14} />
-            <span>Support Center</span>
-          </div>
-          <h1 className="support-hero-title">How can we help?</h1>
-          <p className="support-hero-sub">
-            Dedicated support for {siteSettings.siteName} — get answers, reach our team, or send us a message.
-          </p>
 
           {/* Inline search */}
           <div className="support-search-wrap">
@@ -85,6 +71,7 @@ export default function Support({ searchQuery = '' }) {
               type="text"
               className="support-search-input input-ui"
               placeholder="Search FAQs…"
+              aria-label="Search support questions"
               value={localSearch}
               onChange={e => { setLocalSearch(e.target.value); setOpenIndex(null); }}
             />
@@ -97,19 +84,6 @@ export default function Support({ searchQuery = '' }) {
             )}
           </div>
         </div>
-      </div>
-
-      {/* ── Stats Strip ── */}
-      <div className="support-stats-strip">
-        {stats.map((s, i) => (
-          <div key={i} className="support-stat">
-            <div className="support-stat-icon">{s.icon}</div>
-            <div>
-              <div className="support-stat-value">{s.value}</div>
-              <div className="support-stat-label">{s.label}</div>
-            </div>
-          </div>
-        ))}
       </div>
 
       {/* ── FAQ Section ── */}
@@ -239,8 +213,8 @@ export default function Support({ searchQuery = '' }) {
                 <Send size={18} />
               </div>
               <div>
-                <h3 className="support-form-title">Send a Message</h3>
-                <p className="support-form-sub">We'll reply within 2 business hours</p>
+                <h3 className="support-form-title">Write to our team</h3>
+                <p className="support-form-sub">Prepare a message to send from your email app.</p>
               </div>
             </div>
 
@@ -249,8 +223,9 @@ export default function Support({ searchQuery = '' }) {
                 <div className="support-form-success-icon">
                   <CheckCircle size={36} />
                 </div>
-                <strong>Message sent!</strong>
-                <p>Our team will get back to you shortly.</p>
+                <strong>Your email draft is ready</strong>
+                <p>Your email app should open. Send the message there to contact our team.</p>
+                <button type="button" className="btn-secondary" onClick={() => setFormSent(false)}>Back to your message</button>
               </div>
             ) : (
               <form className="support-form" onSubmit={handleFormSubmit} id="support-contact-form">
@@ -301,7 +276,7 @@ export default function Support({ searchQuery = '' }) {
                   />
                 </div>
                 <button type="submit" className="support-form-submit" id="support-form-submit-btn">
-                  <Send size={16} /> Send Message
+                  <Send size={16} /> Open email draft
                 </button>
               </form>
             )}
@@ -323,11 +298,10 @@ export default function Support({ searchQuery = '' }) {
 /* ── FAQ Item Component ── */
 function FAQItem({ item, index, isOpen, onToggle }) {
   const bodyRef = useRef(null);
-  const [height, setHeight] = useState(0);
 
   useEffect(() => {
     if (bodyRef.current) {
-      setHeight(isOpen ? bodyRef.current.scrollHeight : 0);
+      bodyRef.current.style.maxHeight = isOpen ? `${bodyRef.current.scrollHeight}px` : '0px';
     }
   }, [isOpen]);
 
@@ -349,7 +323,6 @@ function FAQItem({ item, index, isOpen, onToggle }) {
       </div>
       <div
         className="support-faq-body"
-        style={{ maxHeight: height }}
         ref={bodyRef}
         aria-hidden={!isOpen}
       >

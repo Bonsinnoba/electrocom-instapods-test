@@ -1,0 +1,15 @@
+**/node_modules
+**/vendor
+**/dist
+**/.env
+**/.env.*
+**/*.log
+.git
+.audit-runtime
+api/uploads
+api/data
+api/cache
+api/logs
+api/backups
+public
+tests

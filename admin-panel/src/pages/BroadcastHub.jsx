@@ -40,7 +40,7 @@ export default function BroadcastHub() {
                 if (data.success && Array.isArray(data.data) && data.data.length > 0) {
                     setRoleOptions(data.data);
                 }
-            } catch {}
+            } catch { /* Preserve the current view when optional background data is unavailable. */ }
         };
         loadRoles();
     }, []);

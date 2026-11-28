@@ -1,0 +1,136 @@
+/* Account and support screens share the storefront's surface and type scale. */
+.storefront-refresh .store-account-page {
+  --bg-main: var(--store-soft);
+  --bg-surface: var(--store-paper);
+  --bg-surface-secondary: var(--store-soft);
+  --border-light: var(--store-line);
+  --text-main: var(--store-ink);
+  --text-muted: var(--store-muted);
+  display: block !important;
+  width: 100%;
+  max-width: 1120px;
+  padding: 0;
+  margin: 0 auto;
+  color: var(--store-ink);
+  text-shadow: none;
+}
+.storefront-refresh .store-account-page .store-page-header { padding-bottom: 24px; margin: 0 0 28px; }
+.storefront-refresh .store-account-page :is(.card,.glass,.notif-card,.order-item-card,.transaction-card) { border: 1px solid var(--store-line); border-radius: 8px !important; background: var(--store-paper); box-shadow: none !important; backdrop-filter: none; transform: none !important; }
+.storefront-refresh .store-account-page :is(.btn-primary,.btn-secondary,.btn-outline,.btn-danger) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 9px 14px !important; border-radius: 5px !important; box-shadow: none !important; font-size: 12px !important; font-weight: 500 !important; transform: none !important; text-transform: none !important; letter-spacing: 0; }
+.storefront-refresh .store-account-page .btn-primary { background: #234660; border: 1px solid #234660; color: #fff; }
+.storefront-refresh .store-account-page :is(.btn-secondary,.btn-outline) { background: var(--store-soft); border: 1px solid var(--store-line); color: var(--store-ink); }
+.storefront-refresh .store-account-page :is(input:not([type="file"]):not([type="checkbox"]):not([type="radio"]),select,textarea) { box-sizing: border-box; max-width: 100%; min-height: 40px; padding: 10px 12px; border: 1px solid var(--store-line); border-radius: 5px !important; background: var(--store-paper); color: var(--store-ink); box-shadow: none; font-size: 13px; }
+.storefront-refresh .store-account-page :is(.input-with-icon,.input-wrapper input) { padding-left: 38px !important; }
+.storefront-refresh .store-account-page :is(h2,h3,.card-title) { color: var(--store-ink); font-weight: 500 !important; }
+.storefront-refresh .store-account-page :is(.orders-section,.notif-section) h2 { font-size: 17px !important; }
+.storefront-refresh .store-account-page :is(.card,.glass) h3 { font-size: 15px !important; }
+.storefront-refresh .store-account-page :is(button,a,input,select,textarea):focus-visible { outline: 2px solid #6187a4; outline-offset: 2px; }
+.storefront-refresh .store-account-page button:disabled { cursor: default; opacity: .5; }
+.storefront-refresh .store-account-page :is(.card-hover-bg,.active-pulse)::before { display: none; }
+.storefront-refresh .store-account-page .card-hover-bg { display: none; }
+
+/* Order cards retain their timeline and actions, with a quieter hierarchy. */
+.storefront-refresh .store-orders-page .order-item-card { padding: 22px !important; gap: 20px !important; }
+.storefront-refresh .store-orders-page .orders-list-grid { gap: 18px !important; }
+.storefront-refresh .store-orders-page .card-timeline { padding: 16px 0 !important; background: transparent !important; border-radius: 0 !important; }
+.storefront-refresh .store-orders-page .timeline-icon-container { box-shadow: none !important; animation: none !important; }
+.storefront-refresh .store-orders-page .timeline-label { font-size: 10px !important; }
+.storefront-refresh .store-orders-page .status-badge-container { box-shadow: none; border-radius: 5px !important; font-size: 11px !important; }
+.store-orders-page .order-item-card > div:last-of-type { gap: 8px !important; }
+.storefront-refresh .store-orders-page .order-item-card .btn-secondary { width: auto !important; }
+
+/* Profile: a small identity rail beside a readable form. */
+.storefront-refresh .store-profile-page .profile-content-grid { grid-template-columns: 280px minmax(0,1fr) !important; gap: 24px !important; align-items: start; }
+.storefront-refresh .store-profile-page .profile-content-grid > div { min-width: 0; }
+.storefront-refresh .store-profile-page .profile-content-grid .card { padding: 24px !important; }
+.storefront-refresh .store-profile-page .store-profile-overview > div:first-child { width: 88px !important; height: 88px !important; }
+.storefront-refresh .store-profile-page .store-profile-overview > div:first-child > div { background: #234660 !important; border: 0 !important; box-shadow: none !important; font-size: 30px !important; }
+.storefront-refresh .store-profile-page .card-title { margin-bottom: 24px !important; font-size: 17px; text-transform: none; letter-spacing: 0; }
+.storefront-refresh .store-profile-page .form-group label { font-size: 12px; font-weight: 500; color: var(--store-muted) !important; }
+.storefront-refresh .store-profile-page .input-wrapper input { width: 100%; }
+
+/* Payment records and notification controls. */
+.storefront-refresh .store-payments-page .filters-bar { padding: 14px !important; border-radius: 7px !important; gap: 12px !important; }
+.storefront-refresh .store-payments-page .filters-bar > div:first-child { min-width: min(220px,100%) !important; }
+.storefront-refresh .store-payments-page .select-wrapper select { padding-left: 34px; }
+.storefront-refresh .store-payments-page .transaction-card { padding: 18px !important; gap: 14px !important; cursor: default !important; }
+.storefront-refresh .store-payments-page .transaction-card > div:first-child { padding: 10px !important; border-radius: 5px !important; }
+.storefront-refresh .store-payments-page .transaction-card > div { min-width: 0; }
+.storefront-refresh .store-payments-page .transaction-card > div:last-child { display: none !important; }
+.storefront-refresh .store-payments-page .transaction-card h3 { font-size: 14px !important; }
+.storefront-refresh .store-account-tabs { display: flex; gap: 8px !important; margin-bottom: 24px; }
+.storefront-refresh .store-account-tabs button { padding: 8px 12px !important; border: 1px solid var(--store-line) !important; border-radius: 5px !important; background: var(--store-paper) !important; color: var(--store-muted) !important; font-size: 12px !important; font-weight: 400 !important; }
+.storefront-refresh .store-account-tabs button[aria-pressed="true"] { background: var(--store-soft) !important; color: var(--store-ink) !important; border-color: #7b9db5 !important; }
+.storefront-refresh .store-notifications-page .store-page-header-actions > div { margin: 0 !important; gap: 8px !important; max-width: none !important; }
+.storefront-refresh .store-notifications-page .notif-card { padding: 18px !important; gap: 14px !important; }
+.storefront-refresh .store-notifications-page .notif-card > div:nth-child(2) { min-width: 0; }
+.storefront-refresh .store-notifications-page .notif-card > div:nth-child(2) > div:first-child { font-size: 13px !important; font-weight: 500 !important; }
+.storefront-refresh .store-notifications-page .btn-icon { border-radius: 5px !important; box-shadow: none; transform: none !important; }
+
+/* Settings rows keep a steady layout while edited, including keyboard switches. */
+.storefront-refresh .store-settings-page .setting-card { width: 100% !important; margin-bottom: 20px !important; padding: 22px !important; gap: 16px !important; }
+.storefront-refresh .store-settings-page .setting-card > div:first-child { padding: 0 0 16px !important; border-bottom: 1px solid var(--store-line); }
+.storefront-refresh .store-settings-page .setting-card > div:first-child > div { padding: 8px !important; background: var(--store-soft) !important; border-radius: 5px !important; }
+.storefront-refresh .store-settings-page .setting-row { padding: 12px 0 !important; border-radius: 0 !important; border-bottom: 1px solid var(--store-line); gap: 16px !important; background: transparent !important; }
+.storefront-refresh .store-settings-page .setting-row > div:first-child { flex: 1; min-width: 0; gap: 12px !important; }
+.storefront-refresh .store-settings-page .setting-row > div:first-child > div:first-child { padding: 8px !important; background: var(--store-soft) !important; border-radius: 5px !important; }
+.storefront-refresh .store-settings-page .setting-row > div:first-child > div:nth-child(2) > div:first-child { font-size: 13px !important; font-weight: 500; }
+.storefront-refresh .store-settings-page .settings-action-header { margin-bottom: 8px !important; }
+.storefront-refresh .store-settings-page .settings-action-header button { width: auto !important; }
+.storefront-refresh .store-settings-page .settings-hero-profile { border: 0; background: transparent; box-shadow: none; padding: 0; }
+.storefront-refresh .store-settings-page .settings-avatar { width: 36px; height: 36px; border-radius: 6px; background: var(--store-soft); color: var(--store-ink); }
+.storefront-refresh .store-settings-page .store-setting-switch { flex-shrink: 0; padding: 0; background: var(--store-line) !important; }
+.storefront-refresh .store-settings-page .store-setting-switch[aria-checked="true"] { background: #356b8f !important; }
+.storefront-refresh .store-settings-page .store-setting-switch > div { box-shadow: none !important; }
+
+/* Support uses a compact search, FAQ list and real contact channels. */
+.storefront-refresh .store-support-page .store-support-search { margin-bottom: 28px; }
+.storefront-refresh .store-support-page .support-hero-content { max-width: none; padding: 0; text-align: left; }
+.storefront-refresh .store-support-page .support-search-wrap { width: 100%; max-width: 600px; margin: 0; }
+.storefront-refresh .store-support-page .support-search-input { padding-left: 40px; }
+.storefront-refresh .store-support-page .support-section { margin: 0 0 32px; }
+.storefront-refresh .store-support-page .support-section-header { margin-bottom: 18px; }
+.storefront-refresh .store-support-page .support-section-title { font-size: 18px; font-weight: 500; }
+.storefront-refresh .store-support-page .support-section-icon-wrap { width: 34px; height: 34px; border-radius: 6px; background: var(--store-soft) !important; color: var(--store-muted) !important; }
+.storefront-refresh .store-support-page .support-section-sub { font-size: 12px; }
+.storefront-refresh .store-support-page .support-category-pills { gap: 8px; margin-bottom: 18px; }
+.storefront-refresh .store-support-page .support-pill { padding: 8px 12px; border-radius: 5px; background: var(--store-paper); border: 1px solid var(--store-line); color: var(--store-muted); box-shadow: none; font-size: 12px; font-weight: 400; }
+.storefront-refresh .store-support-page .support-pill.active { background: var(--store-soft); border-color: #7b9db5; color: var(--store-ink); }
+.storefront-refresh .store-support-page .support-faq-item { border: 1px solid var(--store-line); border-radius: 6px; background: var(--store-paper); box-shadow: none; transform: none; }
+.storefront-refresh .store-support-page .support-faq-question { padding: 16px 18px; font-size: 13px; font-weight: 500; color: var(--store-ink); }
+.storefront-refresh .store-support-page .support-faq-answer { padding: 0 18px 18px; color: var(--store-muted); font-size: 13px; line-height: 1.7; }
+.storefront-refresh .store-support-page .support-contact-grid { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 24px; }
+.storefront-refresh .store-support-page :is(.support-contact-card,.support-form-wrap) { padding: 22px; border-radius: 8px; }
+.storefront-refresh .store-support-page .support-contact-icon { border-radius: 5px; width: 36px; height: 36px; }
+.storefront-refresh .store-support-page .support-contact-title { font-size: 14px; font-weight: 500; }
+.storefront-refresh .store-support-page .support-contact-desc { font-size: 12px; }
+.storefront-refresh .store-support-page .support-cta-link { color: var(--primary-blue); font-size: 12px; }
+.storefront-refresh .store-support-page .support-form-header { margin-bottom: 20px; }
+.storefront-refresh .store-support-page .support-form-title { font-size: 16px; font-weight: 500; }
+.storefront-refresh .store-support-page .support-form-field label { font-size: 12px; color: var(--store-muted) !important; }
+.storefront-refresh .store-support-page .support-form-submit { padding: 12px 16px; border: 0; border-radius: 5px; background: #234660; color: #fff; box-shadow: none; font-size: 12px; transform: none; }
+.storefront-refresh .store-support-page .support-footer-note { padding: 18px; border: 1px solid var(--store-line); border-radius: 6px; background: var(--store-soft); font-size: 12px; }
+@media(max-width: 800px) {
+  .storefront-refresh .store-profile-page .profile-content-grid { grid-template-columns: 1fr !important; }
+  .storefront-refresh .store-profile-page .store-profile-overview { text-align: left !important; }
+  .storefront-refresh .store-support-page .support-contact-grid { grid-template-columns: 1fr; }
+}
+@media(max-width: 700px) {
+  .storefront-refresh .store-account-page .store-page-header { gap: 16px; }
+  .storefront-refresh .store-account-page .store-page-header-actions { width: 100%; }
+  .storefront-refresh .store-account-page :is(.card,.glass,.notif-card,.order-item-card,.transaction-card) { padding: 18px !important; }
+  .storefront-refresh .store-profile-page .profile-content-grid .card { padding: 18px !important; }
+  .storefront-refresh .store-profile-page .store-profile-fields-pair { grid-template-columns: minmax(0,1fr) !important; }
+  .storefront-refresh .store-orders-page .timeline-label { font-size: 8px !important; }
+  .storefront-refresh .store-payments-page .filters-bar > div { width: 100%; min-width: 0 !important; }
+  .storefront-refresh .store-payments-page .filters-bar .select-wrapper { flex: 1; }
+  .storefront-refresh .store-payments-page .filters-bar select { width: 100%; }
+  .storefront-refresh .store-payments-page .transaction-card { flex-wrap: wrap; gap: 12px !important; }
+  .storefront-refresh .store-payments-page .transaction-card > div:nth-child(2) { flex-basis: calc(100% - 65px) !important; }
+  .storefront-refresh .store-payments-page .transaction-card > div:nth-child(3) { margin-left: 50px; text-align: left !important; }
+  .storefront-refresh .store-notifications-page .store-page-header-actions > div { flex-wrap: wrap; }
+  .storefront-refresh .store-settings-page .setting-row { flex-wrap: wrap; }
+  .storefront-refresh .store-settings-page .setting-row > div:first-child { flex-basis: 65%; }
+  .storefront-refresh .store-settings-page .setting-row input { width: 100% !important; }
+  .storefront-refresh .store-support-page .support-form-row { grid-template-columns: 1fr; }
+}

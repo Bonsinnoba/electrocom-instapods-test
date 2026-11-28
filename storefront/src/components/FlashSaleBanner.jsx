@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo, memo, startTransition } from 'react';
 import { Flame, Clock, ArrowRight, Percent, Sparkles, AlertTriangle, TrendingUp, Truck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { useSettings } from '../context/SettingsContext';
+import { useSettings } from '../hooks/useSettings';
+const enabled = value => value === true || Number(value) === 1;
 
 function FlashSaleBanner({ products, onProductClick }) {
   const navigate = useNavigate();
@@ -43,7 +44,7 @@ function FlashSaleBanner({ products, onProductClick }) {
     const settings = bannerSettings || {};
 
     // Priority 1: New arrivals (products added in last X days)
-    if (settings.new_arrivals_enabled) {
+    if (enabled(settings.new_arrivals_enabled)) {
       const daysThreshold = settings.new_arrivals_days || 7;
       const thresholdDate = new Date();
       thresholdDate.setDate(thresholdDate.getDate() - daysThreshold);
@@ -67,7 +68,7 @@ function FlashSaleBanner({ products, onProductClick }) {
     }
 
     // Priority 2: Low stock alerts (products with < X items)
-    if (settings.low_stock_enabled) {
+    if (enabled(settings.low_stock_enabled)) {
       const stockThreshold = settings.low_stock_threshold || 5;
       const lowStock = products.filter(p => {
         return Number(p.stock_quantity) > 0 && Number(p.stock_quantity) < stockThreshold && p.status !== 'out_of_stock';
@@ -88,7 +89,7 @@ function FlashSaleBanner({ products, onProductClick }) {
     }
 
     // Priority 3: Popular products (highest sold count)
-    if (settings.popular_enabled) {
+    if (enabled(settings.popular_enabled)) {
       const popular = [...products]
         .filter(p => p.status !== 'out_of_stock' && Number(p.stock_quantity) > 0)
         .sort((a, b) => Number(b.total_sold || b.sold || 0) - Number(a.total_sold || a.sold || 0));
@@ -108,7 +109,7 @@ function FlashSaleBanner({ products, onProductClick }) {
     }
 
     // Priority 4: General store promotion
-    if (settings.promotion_enabled) {
+    if (enabled(settings.promotion_enabled)) {
       return {
         type: 'promotion',
         title: settings.promotion_title || 'Free Shipping',
@@ -182,7 +183,7 @@ function FlashSaleBanner({ products, onProductClick }) {
   }, [discountedProducts.length]);
 
   // Don't show if disabled in settings or no content
-  if (bannerSettings && !bannerSettings.is_enabled) return null;
+  if (!bannerSettings || Number(bannerSettings.is_enabled) === 0) return null;
   if (!bannerContent) return null;
 
   const handleBannerAction = () => {
@@ -416,20 +417,12 @@ function FlashSaleBanner({ products, onProductClick }) {
       <div className="banner-bottom-actions" style={{ zIndex: 2 }}>
         <button
           type="button"
-          className="banner-secondary-button"
-          onClick={(e) => { e.stopPropagation(); startTransition(() => navigate('/shop')); }}
-        >
-          Explore Now <ArrowRight size={14} />
-        </button>
-        <button
-          type="button"
           className="btn-primary banner-cta-button"
           onClick={(e) => { e.stopPropagation(); handleBannerAction(); }}
           style={{ background: bannerContent.color }}
         >
-          {bannerContent.type === 'flash_sale' ? 'Shop Now' : bannerContent.cta} <ArrowRight size={14} />
+          {bannerContent.cta} <ArrowRight size={14} />
         </button>
-      </div>
       </div>
     </div>
   );

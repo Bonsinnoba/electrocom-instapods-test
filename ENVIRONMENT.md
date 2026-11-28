@@ -1,7 +1,7 @@
 # Environment Variables
 
 Every variable `app/config.php` reads, grouped by purpose, with what it does and - for the ones
-where getting it wrong has real consequences - why. Copy `api/.env.example` to `api/.env` as a
+where getting it wrong has real consequences - why. Copy `api/.env.example` to `app/.env` as a
 starting point; this document explains what to actually put in it.
 
 ## Security-critical - get these right before anything else
@@ -19,7 +19,7 @@ starting point; this document explains what to actually put in it.
 |---|---|---|
 | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS`, `DB_NAME` | Standard connection details. | Read from real environment variables at runtime (not committed anywhere) - see `DEPLOYMENT.md` for the specific gotcha with how these get picked up on InstaPods. |
 | `DB_SSL` | Enables SSL for the DB connection. | Leave enabled for any managed/cloud database (e.g. Aiven) unless you know otherwise. |
-| `DB_AUTO_REPAIR` | **Defaults to `false`.** Gates a large amount of "self-healing schema" logic scattered through the codebase - many files check whether a column/table exists and add it if not, but *only* if this flag is on. | This is easy to miss and matters a lot: if it's off, none of that self-healing runs, meaning the database only works because someone already applied the right schema manually or via migrations - the code's own safety net is switched off. **Recommended: set this to `true`** so schema gaps get patched automatically as endpoints run, rather than silently doing nothing. See `DEPLOYMENT.md`'s "Setting up a fresh database" section for a known gap this flag does *not* cover (`products.status`). |
+| `DB_AUTO_REPAIR` | Defaults to `false`. Enables legacy endpoint-driven schema changes. | Keep `false` for deployment. Apply reviewed schema changes explicitly and test the fresh database; see `DEPLOYMENT.md`. |
 
 ## File storage
 

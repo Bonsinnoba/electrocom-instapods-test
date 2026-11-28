@@ -1,16 +1,103 @@
 import React, { useState } from 'react';
-import { 
-  Moon, Sun, Bell, Globe, Shield, Settings as SettingsIcon, 
-  ChevronRight, User, MapPin, ShoppingBag, 
+import {
+  Moon, Sun, Bell, Globe, Shield, Settings as SettingsIcon,
+  ChevronRight, User, MapPin, ShoppingBag,
   Trash2, HelpCircle, Eye, EyeOff, Mail, Phone, CreditCard as PaymentIcon,
   History, Smartphone, Receipt, X, AlertTriangle, KeyRound
 } from 'lucide-react';
 import AlertModal from '../components/AlertModal';
-import { useNotifications } from '../context/NotificationContext';
-import { useSettings } from '../context/SettingsContext';
-import { useUser } from '../context/UserContext';
+import { StorePageHeader } from '../components/StorePage';
+import { useNotifications } from '../hooks/useNotifications';
+import { useSettings } from '../hooks/useSettings';
+import { useUser } from '../hooks/useUser';
 import { deleteMyAccount, changePassword, updateProfile } from '../services/api'; // Added updateProfile
 import { useNavigate, Link } from 'react-router-dom'; // Added Link
+
+const Toggle = ({ checked, onChange, label }) => (
+  <button type="button" className="store-setting-switch" role="switch" aria-checked={checked} aria-label={label}
+    onClick={onChange}
+    style={{
+      width: '42px', height: '24px',
+      background: checked ? 'var(--primary-blue)' : 'rgba(255, 255, 255, 0.1)',
+      borderRadius: '20px', position: 'relative', cursor: 'pointer',
+      transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+      border: '1px solid var(--border-light)'
+    }}
+  >
+    <div style={{
+      width: '18px', height: '18px', background: 'white', borderRadius: '50%',
+      position: 'absolute', top: '2px', left: checked ? '21px' : '2px',
+      transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+      boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
+    }}></div>
+  </button>
+);
+
+const SettingRow = ({ icon: Icon, title, description, action, onClick }) => (
+  <div className="setting-row"
+    onClick={onClick}
+    style={{
+      display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+      padding: '12px', borderRadius: '16px', transition: 'all 0.2s ease',
+      cursor: onClick ? 'pointer' : 'default'
+    }}
+  >
+    <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
+      <div style={{
+        background: 'var(--bg-main)', padding: '10px', borderRadius: '12px',
+        color: 'var(--text-muted)', display: 'flex'
+      }}>
+        <Icon size={18} />
+      </div>
+      <div>
+        <div style={{ fontWeight: 600, fontSize: '15px' }}>{title}</div>
+        {description && <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>{description}</div>}
+      </div>
+    </div>
+    {action}
+  </div>
+);
+
+const ActionButton = ({ label, type = 'secondary', onClick }) => (
+  <button
+    type="button"
+    className={`btn-${type}`}
+    onClick={(e) => { e.stopPropagation(); onClick && onClick(); }}
+    style={{
+      padding: '6px 12px',
+      borderRadius: '8px',
+      fontWeight: 700,
+      fontSize: '11px',
+      textTransform: 'uppercase',
+      letterSpacing: '0.5px',
+      width: '15%',
+      minWidth: '85px'
+    }}
+  >
+    {label}
+  </button>
+);
+
+const SettingCard = ({ title, icon: Icon, children }) => (
+  <section className="card glass setting-card settings-section" style={{
+    padding: '24px 12px', display: 'flex', flexDirection: 'column', gap: '20px',
+    transition: 'all 0.3s ease', width: '100%', boxSizing: 'border-box'
+  }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+      <div style={{
+        background: 'rgba(59, 130, 246, 0.1)', padding: '10px', borderRadius: '12px',
+        color: 'var(--primary-blue)', display: 'flex'
+      }}>
+        <Icon size={20} />
+      </div>
+      <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>{title}</h3>
+    </div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+      {children}
+    </div>
+  </section>
+);
+
 
 export default function Settings({ searchQuery, isDarkMode, toggleDarkMode }) {
   const { addToast } = useNotifications();
@@ -156,116 +243,26 @@ export default function Settings({ searchQuery, isDarkMode, toggleDarkMode }) {
     addToast(`${key.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase())} ${newValue ? 'Enabled' : 'Disabled'}`, 'info');
   };
 
-  const handleAction = (title, message) => {
-    addToast(`${title}: ${message}`, 'info');
-  };
-
   const shouldShow = (title) => {
     if (!searchQuery) return true;
     return title.toLowerCase().includes(searchQuery.toLowerCase());
   };
 
   // ── Sub-components ───────────────────────────────────────────────
-  const Toggle = ({ checked, onChange }) => (
-    <div 
-      onClick={onChange} 
-      style={{ 
-        width: '42px', height: '24px', 
-        background: checked ? 'var(--primary-blue)' : 'rgba(255, 255, 255, 0.1)', 
-        borderRadius: '20px', position: 'relative', cursor: 'pointer',
-        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-        border: '1px solid var(--border-light)'
-      }}
-    >
-      <div style={{ 
-        width: '18px', height: '18px', background: 'white', borderRadius: '50%', 
-        position: 'absolute', top: '2px', left: checked ? '21px' : '2px', 
-        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-        boxShadow: '0 2px 4px rgba(0,0,0,0.2)' 
-      }}></div>
-    </div>
-  );
-
-  const SettingRow = ({ icon: Icon, title, description, action, onClick }) => (
-    <div className="setting-row" 
-      onClick={onClick}
-      style={{ 
-        display: 'flex', justifyContent: 'space-between', alignItems: 'center', 
-        padding: '12px', borderRadius: '16px', transition: 'all 0.2s ease',
-        cursor: onClick ? 'pointer' : 'default'
-      }}
-    >
-      <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
-        <div style={{ 
-          background: 'var(--bg-main)', padding: '10px', borderRadius: '12px', 
-          color: 'var(--text-muted)', display: 'flex'
-        }}>
-          <Icon size={18} />
-        </div>
-        <div>
-          <div style={{ fontWeight: 600, fontSize: '15px' }}>{title}</div>
-          {description && <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>{description}</div>}
-        </div>
-      </div>
-      {action}
-    </div>
-  );
-
-  const ActionButton = ({ label, type = 'secondary', onClick }) => (
-    <button 
-      type="button"
-      className={`btn-${type}`} 
-      onClick={(e) => { e.stopPropagation(); onClick && onClick(); }}
-      style={{ 
-        padding: '6px 12px', 
-        borderRadius: '8px', 
-        fontWeight: 700, 
-        fontSize: '11px',
-        textTransform: 'uppercase',
-        letterSpacing: '0.5px',
-        width: '15%',
-        minWidth: '85px'
-      }}
-    >
-      {label}
-    </button>
-  );
-
-  const SettingCard = ({ title, icon: Icon, children }) => (
-    <div className="card glass setting-card" style={{ 
-      padding: '24px 12px', display: 'flex', flexDirection: 'column', gap: '20px',
-      transition: 'all 0.3s ease', width: '100%', boxSizing: 'border-box'
-    }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-        <div style={{ 
-          background: 'rgba(59, 130, 246, 0.1)', padding: '10px', borderRadius: '12px', 
-          color: 'var(--primary-blue)', display: 'flex'
-        }}>
-          <Icon size={20} />
-        </div>
-        <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>{title}</h3>
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        {children}
-      </div>
-    </div>
-  );
 
   return (
-    <div className="settings-page" style={{ 
-      display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '24px'
-    }}>
-      <div className="page-header-centered" style={{ 
-        gridColumn: '1 / -1', 
-        padding: '24px 0 8px',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        textAlign: 'center'
-      }}>
-        <h1 style={{ fontSize: '32px', fontWeight: 800, letterSpacing: '-1px', marginBottom: '8px' }}>Global Settings</h1>
-        <p style={{ color: 'var(--text-muted)', fontSize: '16px' }}>Manage your account preferences, orders, and security.</p>
-      </div>
+    <div className="settings-page settings-redesign store-account-page store-settings-page">
+      <StorePageHeader title="Settings" eyebrow="Your account" description="Make the store work for you. Manage preferences, notifications, and security.">
+        <div className="settings-hero-profile">
+          <div className="settings-avatar">
+            {(user?.name || 'G').trim().charAt(0).toUpperCase()}
+          </div>
+          <div className="settings-profile-copy">
+            <strong>{user?.name || 'Guest User'}</strong>
+            <span>{user?.email || siteSettings.siteEmail || 'Account'}</span>
+          </div>
+        </div>
+      </StorePageHeader>
 
       {/* Account Section */}
       {shouldShow('Account Information') && (
@@ -306,7 +303,7 @@ export default function Settings({ searchQuery, isDarkMode, toggleDarkMode }) {
             />
             <SettingRow 
               icon={Phone} title="Phone Number" 
-              description={isEditingProfile ? null : (user?.phone || '+233 53 668 3393')}
+              description={isEditingProfile ? null : (user?.phone || 'Add a phone number')}
               action={isEditingProfile ? (
                 <input 
                   type="tel" 
@@ -349,7 +346,7 @@ export default function Settings({ searchQuery, isDarkMode, toggleDarkMode }) {
         <SettingCard title="Shopping & Orders" icon={ShoppingBag}>
           <SettingRow 
             icon={Eye} title="Order Tracking" description="Real-time SMS updates"
-            action={<Toggle checked={settings.sms_tracking} onChange={() => handleToggle('sms_tracking')} />} 
+            action={<Toggle label="Order tracking notifications" checked={settings.sms_tracking} onChange={() => handleToggle('sms_tracking')} />}
           />
           <SettingRow 
             icon={History} title="Purchase History" description="Manage your previous orders"
@@ -357,7 +354,7 @@ export default function Settings({ searchQuery, isDarkMode, toggleDarkMode }) {
             action={<ChevronRight size={18} color="var(--text-muted)" />} 
           />
           <SettingRow 
-            icon={HelpCircle} title="Return Policy" description="30-day money-back guarantee"
+            icon={HelpCircle} title="Return Policy" description="Read eligibility, time limits, and return steps"
             onClick={() => navigate('/returns')}
             action={<ActionButton label="View" onClick={() => navigate('/returns')} />} 
           />
@@ -385,11 +382,11 @@ export default function Settings({ searchQuery, isDarkMode, toggleDarkMode }) {
         <SettingCard title="Notifications" icon={Bell}>
           <SettingRow 
             icon={Mail} title="Email Alerts" description="Order confirmations & receipts"
-            action={<Toggle checked={settings.email_notif} onChange={() => handleToggle('email_notif')} />} 
+            action={<Toggle label="Email notifications" checked={settings.email_notif} onChange={() => handleToggle('email_notif')} />}
           />
           <SettingRow 
             icon={Smartphone} title="Push Notifications" description="Flash sales and promo alerts"
-            action={<Toggle checked={settings.push_notif} onChange={() => handleToggle('push_notif')} />} 
+            action={<Toggle label="Push notifications" checked={settings.push_notif} onChange={() => handleToggle('push_notif')} />}
           />
         </SettingCard>
       )}
@@ -693,15 +690,9 @@ export default function Settings({ searchQuery, isDarkMode, toggleDarkMode }) {
 
       
       <style dangerouslySetInnerHTML={{ __html: `
-        @media (min-width: 1024px) {
-          .settings-page {
-            grid-template-columns: repeat(2, 1fr) !important;
-          }
-        }
         .setting-card:hover {
-          transform: translateY(-4px);
-          box-shadow: 0 12px 30px rgba(0,0,0,0.15);
-          border-color: rgba(59, 130, 246, 0.3) !important;
+          transform: none;
+          box-shadow: none;
         }
         .setting-row:hover {
           background: rgba(59, 130, 246, 0.05);

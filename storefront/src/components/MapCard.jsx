@@ -3,6 +3,14 @@ import { MapPin, Navigation, ExternalLink, ChevronRight, Building2, Store, Arrow
 import { fetchPickupLocations } from '../services/api';
 import { useNavigate } from 'react-router-dom';
 
+const mainStore = {
+    id: 'main-store',
+    city: 'Accra',
+    address: 'Madina, Accra, Ghana',
+    label: 'Main Store',
+    isMainStore: true
+  };
+
 export default function MapCard() {
   const navigate = useNavigate();
   const [branches, setBranches] = useState([]);
@@ -10,13 +18,7 @@ export default function MapCard() {
   const [activeBranch, setActiveBranch] = useState(null);
 
   // Main store location
-  const mainStore = {
-    id: 'main-store',
-    city: 'Accra',
-    address: 'Madina, Accra, Ghana',
-    label: 'Main Store',
-    isMainStore: true
-  };
+
 
   useEffect(() => {
     const loadLocations = async () => {
@@ -45,9 +47,6 @@ export default function MapCard() {
     loadLocations();
   }, []);
 
-  const googleMapsUrl = activeBranch 
-    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(activeBranch.address)}`
-    : '';
 
   const handleBranchClick = (branch) => {
     setActiveBranch(branch);

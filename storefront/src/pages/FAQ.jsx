@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { HelpCircle, Loader2, Info, Mail, RefreshCw, Truck, MessageCircle, Clock, Map } from 'lucide-react';
-import { useSettings } from '../context/SettingsContext';
 import DOMPurify from 'dompurify';
 import { parseCMSContent } from '../utils/cmsUtils';
 
@@ -20,7 +19,6 @@ const ICON_MAP = {
 };
 
 export default function FAQ() {
-  const { siteSettings } = useSettings();
   const [sections, setSections] = useState([]);
   const [loading, setLoading] = useState(true);
 

@@ -1,4 +1,7 @@
 <?php
+require_once __DIR__ . '/../app/http.php';
+requireCli();
+
 /**
  * Background worker to process email queue.
  * Run via cron: php cron_process_emails.php

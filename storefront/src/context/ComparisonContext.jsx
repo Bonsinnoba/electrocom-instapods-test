@@ -1,12 +1,9 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import { ComparisonContext } from '../hooks/useComparison';
+import React, { useState, useCallback } from 'react';
 
-const ComparisonContext = createContext();
 
-export const useComparison = () => {
-  const ctx = useContext(ComparisonContext);
-  if (!ctx) throw new Error('useComparison must be used within a ComparisonProvider');
-  return ctx;
-};
+
+
 
 export const ComparisonProvider = ({ children }) => {
   const [compareList, setCompareList] = useState([]);

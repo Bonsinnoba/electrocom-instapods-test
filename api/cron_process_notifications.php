@@ -1,4 +1,7 @@
 <?php
+require_once __DIR__ . '/../app/http.php';
+requireCli();
+
 /**
  * Background worker to process the notification queue.
  * Run via cron or manual trigger: php cron_process_notifications.php

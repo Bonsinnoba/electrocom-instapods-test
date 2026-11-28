@@ -15,7 +15,7 @@ function runMigrations($pdo) {
             executed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )");
 
-        $migrationDir = __DIR__ . '/migrations';
+        $migrationDir = dirname(__DIR__) . '/api/migrations';
         if (!is_dir($migrationDir)) return;
 
         $files = scandir($migrationDir);

@@ -1,76 +1,50 @@
 <?php
-// Serve static files based on the requested path
-$uri = urldecode(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH));
+require_once __DIR__ . '/app/http.php';
 
-// Serve admin panel
-if (strpos($uri, '/admin') === 0) {
-    $file = __DIR__ . '/public' . $uri;
-    if (file_exists($file) && is_file($file)) {
-        $mimeType = getMimeType($file);
-        header('Content-Type: ' . $mimeType);
-        readfile($file);
-        exit;
-    }
-    // Serve admin index.html for admin routes
-    if ($uri === '/admin' || strpos($uri, '/admin/') === 0) {
-        header('Content-Type: text/html');
-        readfile(__DIR__ . '/public/admin/index.html');
-        exit;
-    }
-}
-
-// Serve API routes
-if (strpos($uri, '/api') === 0) {
-    $apiFile = __DIR__ . '/api' . substr($uri, 4);
-
-    // Resolve to a real, canonical path and verify it's actually still
-    // inside api/ before requiring it. Without this, a URL containing
-    // '..' (e.g. /api/../app/db.php) would resolve outside api/ entirely -
-    // this router requires files directly by filesystem path with no
-    // awareness of .htaccess rules, so this check is the only thing that
-    // was standing between a crafted URL and any file on disk.
-    $apiRoot = realpath(__DIR__ . '/api');
-    $resolved = realpath($apiFile);
-    if ($resolved !== false && $apiRoot !== false && strpos($resolved, $apiRoot . DIRECTORY_SEPARATOR) === 0 && is_file($resolved)) {
-        require $resolved;
-        exit;
-    }
-    // If no specific file, serve api/index.php
-    require __DIR__ . '/api/index.php';
+$uri = rawurldecode(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) ?: '/');
+// Reject hidden files, dot segments, null bytes and Windows separators.
+if (str_contains($uri, "\0") || str_contains($uri, '\\') || preg_match('~(?:^|/)\.~', $uri)) {
+    http_response_code(404);
     exit;
 }
 
-// Serve storefront static files
-$file = __DIR__ . '/public' . $uri;
-if (file_exists($file) && is_file($file)) {
-    $mimeType = getMimeType($file);
-    header('Content-Type: ' . $mimeType);
+// Uploaded content is served through the MIME-validating media endpoint.
+if (preg_match('~^/(?:api/)?uploads/(.+)$~', $uri, $match)) {
+    $_GET['path'] = 'uploads/' . $match[1];
+    require __DIR__ . '/api/media.php';
+    exit;
+}
+
+if ($uri === '/api' || str_starts_with($uri, '/api/')) {
+    // Only top-level PHP endpoints are callable. Never include SQL, backups,
+    // configuration, or library subdirectories as executable PHP.
+    $name = substr($uri, 5);
+    if ($uri === '/api' || $uri === '/api/') $name = 'index.php';
+    $file = preg_match('/^[a-z][a-z0-9_]*\.php$/i', $name)
+        ? resolvePublicFile(__DIR__ . '/api', $name) : null;
+    if ($file === null) {
+        http_response_code(404);
+        exit;
+    }
+    $_SERVER['SCRIPT_NAME'] = '/api/' . $name;
+    $_SERVER['SCRIPT_FILENAME'] = $file;
+    require $file;
+    exit;
+}
+
+$file = resolvePublicFile(__DIR__ . '/public', $uri);
+if ($file !== null) {
+    $mime = staticMimeType($file);
+    if ($mime === null) {
+        http_response_code(404);
+        exit;
+    }
+    header('Content-Type: ' . $mime);
+    header('X-Content-Type-Options: nosniff');
     readfile($file);
     exit;
 }
 
-// Serve storefront index.html for all other routes
 header('Content-Type: text/html');
-readfile(__DIR__ . '/public/index.html');
-exit;
-
-function getMimeType($file) {
-    $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
-    $mimeTypes = [
-        'js' => 'application/javascript',
-        'css' => 'text/css',
-        'html' => 'text/html',
-        'png' => 'image/png',
-        'jpg' => 'image/jpeg',
-        'jpeg' => 'image/jpeg',
-        'gif' => 'image/gif',
-        'webp' => 'image/webp',
-        'svg' => 'image/svg+xml',
-        'ico' => 'image/x-icon',
-        'woff' => 'font/woff',
-        'woff2' => 'font/woff2',
-        'ttf' => 'font/ttf',
-        'eot' => 'application/vnd.ms-fontobject',
-    ];
-    return $mimeTypes[$ext] ?? 'application/octet-stream';
-}
+$isAdmin = $uri === '/admin' || str_starts_with($uri, '/admin/');
+readfile(__DIR__ . ($isAdmin ? '/public/admin/index.html' : '/public/index.html'));

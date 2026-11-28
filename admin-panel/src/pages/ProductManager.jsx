@@ -61,6 +61,7 @@ export default function ProductManager() {
   const [categories, setCategories] = useState([]);
 
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [formData, setFormData] = useState({
@@ -305,8 +306,6 @@ export default function ProductManager() {
     setShowModal(false);
     setEditingProduct(null);
   };
-
-  const [saving, setSaving] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

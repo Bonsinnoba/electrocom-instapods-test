@@ -1,8 +1,7 @@
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api';
 
 // Global token store for API calls (set by AuthContext)
 let globalAccessToken = null;
-let refreshPromise = null;
 
 export const setGlobalAccessToken = (token) => {
     globalAccessToken = token;

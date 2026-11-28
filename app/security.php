@@ -1,6 +1,7 @@
 <?php
 // backend/security.php
 // Security Utilities and Middleware
+require_once __DIR__ . '/shipping.php';
 
 // Standardized RBAC Role Groups
 if (!defined('RBAC_ADMIN_GROUP')) {
@@ -754,28 +755,8 @@ if (!function_exists('logAdminAudit')) {
 if (!function_exists('isSuperAdmin')) {
     function isSuperAdmin(PDO $pdo)
     {
-        $token = $_COOKIE['ehub_session'] ?? null;
-
-        if (!$token) {
-            $headers = getallheaders();
-            $authHeader = $headers['Authorization'] ?? $headers['authorization'] ?? null;
-            if ($authHeader && preg_match('/Bearer\s(\S+)/', $authHeader, $matches)) {
-                $token = $matches[1];
-            }
-            // Also check X-Session-Token (matches cors_middleware.php)
-            if (!$token) {
-                $token = $headers['X-Session-Token'] ?? $headers['x-session-token'] ?? null;
-            }
-        }
-
-        if (!$token) return false;
-
-        $parts = explode('.', $token);
-        if (count($parts) !== 3) return false;
-        $payload = json_decode(base64_decode(str_replace(['-', '_'], ['+', '/'], $parts[1])), true);
-        if (!$payload || !isset($payload['user_id'])) return false;
-        if (isset($payload['exp']) && $payload['exp'] < time()) return false;
-        return getUserRole($payload['user_id'], $pdo) === 'super';
+        $userId = authenticate($pdo, false);
+        return $userId !== null && getUserRole($userId, $pdo) === 'super';
     }
 }
 
@@ -798,7 +779,7 @@ if (!function_exists('getUserDetails')) {
 if (!function_exists('requireRole')) {
     function requireRole(string|array $roles, PDO $pdo)
     {
-        $userId = authenticate();
+        $userId = authenticate($pdo);
         $role = getUserRole($userId, $pdo);
         if (!is_array($roles)) $roles = [$roles];
         if ($role === 'super' || in_array($role, $roles)) return $userId;
@@ -880,7 +861,7 @@ if (!function_exists('logger')) {
                         SELECT COUNT(*) FROM information_schema.TABLES
                         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'system_logs'
                     ")->fetchColumn();
-                    if (!$tableExists) {
+                    if (!$tableExists && !$pdo->inTransaction()) {
                         $pdo->exec("CREATE TABLE IF NOT EXISTS system_logs (
                             id BIGINT AUTO_INCREMENT PRIMARY KEY,
                             level VARCHAR(20) NOT NULL,
@@ -1079,7 +1060,7 @@ if (!function_exists('checkRateLimit')) {
 if (!function_exists('checkMaintenanceMode')) {
     function checkMaintenanceMode(PDO $pdo)
     {
-        $settingsFile = __DIR__ . '/data/super_settings.json';
+        $settingsFile = dirname(__DIR__) . '/api/data/super_settings.json';
         if (file_exists($settingsFile)) {
             $settings = json_decode(file_get_contents($settingsFile), true);
             if (isset($settings['maintenanceMode']) && $settings['maintenanceMode'] === true) {
@@ -1211,7 +1192,7 @@ if (!function_exists('isDebugEnabled')) {
         }
 
         // 3. JSON file fallback (last resort)
-        $settingsFile = __DIR__ . '/data/super_settings.json';
+        $settingsFile = dirname(__DIR__) . '/api/data/super_settings.json';
         if (file_exists($settingsFile)) {
             $settings = json_decode(file_get_contents($settingsFile), true);
             if (isset($settings['debugMode'])) {
@@ -1228,31 +1209,6 @@ if (!function_exists('isDebugEnabled')) {
 
 
 
-/**
- * Calculate Regional Shipping Fee
- * Returns array with 'fee', 'city'
- */
-if (!function_exists('calculateRegionalShipping')) {
-    function calculateRegionalShipping(string $userRegion, float $subtotal, PDO $pdo)
-    {
-        $baseFee = 35.00; // Default: Regional/Upcountry
-        
-        // Define 'Local' as Greater Accra (Main Hub Location)
-        $localRegions = ['Greater Accra', 'Accra'];
-        if ($userRegion && in_array($userRegion, $localRegions)) {
-            $baseFee = 15.00;
-        }
-        
-        // Dynamic discount for large orders
-        if ($subtotal >= 1500) {
-            $baseFee = $baseFee * 0.5;
-        }
-        return [
-            'fee' => (float)$baseFee,
-            'city' => 'Accra'
-        ];
-    }
-}
 /**
  * Get Effective Price
  * Calculates the current price based on percentage discounts and expiry
@@ -1386,7 +1342,7 @@ if (!function_exists('hashRefreshToken')) {
  * Stores the hashed refresh token with user and device info
  */
 if (!function_exists('storeRefreshToken')) {
-    function storeRefreshToken(PDO $pdo, int $userId, string $token, string $deviceFingerprint = null, string $ipAddress = null, string $userAgent = null)
+    function storeRefreshToken(PDO $pdo, int $userId, string $token, ?string $deviceFingerprint = null, ?string $ipAddress = null, ?string $userAgent = null)
     {
         $tokenHash = hashRefreshToken($token);
         $expiresAt = date('Y-m-d H:i:s', time() + (60 * 60 * 24 * 7)); // 7 days

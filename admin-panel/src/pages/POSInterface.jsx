@@ -55,7 +55,7 @@ export default function POSInterface() {
   const [opsLoading, setOpsLoading] = useState(false);
   const saveShift = (next) => { setShift(next); localStorage.setItem('ehub_pos_shift', JSON.stringify(next || null)); };
   const refreshShift = async () => {
-    try { const r = await posShift({ action: 'status' }); if (r?.success) { saveShift(r.shift); setShiftSummary(r.summary); } } catch {}
+    try { const r = await posShift({ action: 'status' }); if (r?.success) { saveShift(r.shift); setShiftSummary(r.summary); } } catch { /* Preserve the current view when optional background data is unavailable. */ }
   };
   useEffect(() => { refreshShift(); }, []);
   useEffect(() => {
@@ -63,7 +63,7 @@ export default function POSInterface() {
       try {
         const r = await fetch(`${API_BASE_URL}/admin_customers.php?_t=${Date.now()}`, { headers: { 'Content-Type': 'application/json' } });
         if (r.ok) { const j = await r.json(); if (j?.success && Array.isArray(j.data)) setCustomers(j.data.filter(c => c.role === 'customer')); }
-      } catch {}
+      } catch { /* Preserve the current view when optional background data is unavailable. */ }
     })();
   }, []);
   const openShift = async () => {

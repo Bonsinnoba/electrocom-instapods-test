@@ -36,12 +36,12 @@ cannot be regardless of server config. Everything actually callable by the front
 ## Quick start (local development)
 
 **Backend:**
-1. PHP 8.1+, MySQL/MariaDB, Composer.
+1. PHP 8.1+, MySQL 8.4 (the verified database target), Composer.
 2. `composer install` (installs into `app/vendor/`, not the repo root - see `composer.json`).
-3. Copy `api/.env.example` to `api/.env` and fill in real values - see `ENVIRONMENT.md` for what each one does and which ones are actually required to boot.
-4. Import `api/schema.sql`, then every file under `api/migrations/` in numeric order. **Read the
-   "Setting up a fresh database" section of `DEPLOYMENT.md` first** - a few of these conflict with
-   each other and one column central to the storefront isn't created by any of them.
+3. Copy `api/.env.example` to `app/.env` and fill in real values - see `ENVIRONMENT.md` for what each one does and which ones are actually required to boot. Run Composer from the repository root; its single manifest installs dependencies into `app/vendor/`.
+4. Create an empty MySQL 8.4 database and use `php tools/install_database.php --database=NAME`
+   with explicit process `DB_*` variables. See `DEPLOYMENT.md` for the exact setup.
+   Do not replay historical migrations after the current baseline installer.
 5. `php -S localhost:8000 index.php` (the built-in server needs `index.php` as its router - it's the
    same file the real deployment uses to route `/api/*` requests, so this matches production routing).
 

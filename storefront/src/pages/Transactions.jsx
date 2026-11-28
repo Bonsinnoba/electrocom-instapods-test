@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
   History, 
   ArrowUpRight, 
@@ -16,8 +16,9 @@ import {
   MoreVertical
 } from 'lucide-react';
 import { fetchTransactions } from '../services/api';
-import { useUser } from '../context/UserContext';
-import { useNotifications } from '../context/NotificationContext';
+import { StorePageHeader } from '../components/StorePage';
+import { useUser } from '../hooks/useUser';
+import { useNotifications } from '../hooks/useNotifications';
 
 export default function Transactions() {
   const { user } = useUser();
@@ -27,7 +28,7 @@ export default function Transactions() {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState('all'); // all, successful, pending, cancelled
 
-  const loadTransactions = async () => {
+  const loadTransactions = useCallback(async () => {
     if (!user) {
       setLoading(false);
       return;
@@ -40,16 +41,16 @@ export default function Transactions() {
       } else {
         addToast(response.message || 'Failed to load transaction history', 'error');
       }
-    } catch (error) {
+    } catch {
       addToast('A connection error occurred while fetching transactions', 'error');
     } finally {
       setLoading(false);
     }
-  };
+  }, [user, addToast]);
 
   useEffect(() => {
     loadTransactions();
-  }, [user]);
+  }, [loadTransactions]);
 
   const getStatusColor = (status) => {
     switch (status?.toLowerCase()) {
@@ -80,24 +81,8 @@ export default function Transactions() {
   });
 
   return (
-    <div className="transactions-page" style={{ padding: '24px 0', maxWidth: '1000px', margin: '0 auto' }}>
-      <div className="page-header" style={{ marginBottom: '32px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '8px' }}>
-          <div style={{ 
-            background: 'var(--primary-blue)', 
-            color: 'white', 
-            padding: '12px', 
-            borderRadius: '16px',
-            boxShadow: '0 8px 16px rgba(59, 130, 246, 0.2)'
-          }}>
-            <History size={24} />
-          </div>
-          <div>
-            <h1 style={{ fontSize: '32px', fontWeight: 800, letterSpacing: '-1px', margin: 0 }}>Payment History</h1>
-            <p style={{ color: 'var(--text-muted)', fontSize: '15px' }}>Track your previous order payments and gateway references.</p>
-          </div>
-        </div>
-      </div>
+    <div className="transactions-page store-account-page store-payments-page">
+      <StorePageHeader title="Payment history" eyebrow="Your account" description="Find your payment status, amounts, and transaction references." />
 
       {/* Filters & Search */}
       <div className="filters-bar glass" style={{ 
@@ -115,6 +100,7 @@ export default function Transactions() {
           <input 
             type="text"
             placeholder="Search by ID, reference or title..."
+            aria-label="Search payments"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="input-ui input-with-icon"
@@ -135,6 +121,7 @@ export default function Transactions() {
           <div className="select-wrapper" style={{ position: 'relative' }}>
             <Filter size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
             <select 
+              aria-label="Payment status"
               value={filterType}
               onChange={(e) => setFilterType(e.target.value)}
               style={{ 
@@ -156,6 +143,7 @@ export default function Transactions() {
           
           <button 
             onClick={loadTransactions}
+            aria-label="Refresh payments"
             style={{ 
               padding: '12px',
               borderRadius: '14px',

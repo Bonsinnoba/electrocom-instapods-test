@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { BarChart3, RefreshCw, RotateCcw } from 'lucide-react';
 import { fetchDeliveryAnalytics, retryFailedNotificationQueue } from '../services/api';
 import { useNotifications } from '../context/NotificationContext';
@@ -12,17 +12,17 @@ export default function BroadcastDeliveryAnalytics() {
   const [loading, setLoading] = useState(true);
   const [retrying, setRetrying] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     const res = await fetchDeliveryAnalytics(days);
     if (res.success) setData(res.data);
     else addToast(res.message || 'Failed to load analytics', 'error');
     setLoading(false);
-  };
+  }, [days, addToast]);
 
   useEffect(() => {
     load();
-  }, [days]);
+  }, [load]);
 
   const handleRetryAll = async () => {
     if (!(await confirm('Re-queue all failed email/SMS jobs? The worker will pick them up on the next run.'))) return;

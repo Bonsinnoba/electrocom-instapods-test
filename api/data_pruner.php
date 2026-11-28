@@ -1,4 +1,7 @@
 <?php
+require_once __DIR__ . '/../app/http.php';
+requireCli();
+
 // api/data_pruner.php
 // Data pruning and archiving system
 // Run via: php /path/to/api/data_pruner.php --type=daily|weekly|monthly

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { fetchSuperSettings, formatImageUrl } from '../services/api';
+import { API_BASE_URL, fetchSuperSettings, formatImageUrl } from '../services/api';
 import { useAuth } from './AuthContext';
 
 const AdminSettingsContext = createContext();
@@ -79,7 +79,9 @@ export const AdminSettingsProvider = ({ children }) => {
       siteEmail: settings?.siteEmail || 'support@electrocom.gh',
       primaryColor: settings?.primaryColor || '#3B82F6',
       fontFamily: settings?.fontFamily || 'Inter',
-      logoUrl: '/logo.png'
+      logoUrl: settings?.siteLogoUrl
+        ? formatImageUrl(settings.siteLogoUrl)
+        : `${API_BASE_URL.replace(/\/api\/?$/, '')}/logo.png`
     }}>
       {children}
     </AdminSettingsContext.Provider>

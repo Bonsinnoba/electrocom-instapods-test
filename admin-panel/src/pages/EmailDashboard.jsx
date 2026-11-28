@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useCallback, useMemo, useState } from 'react';
 import { Mail, RefreshCw, RotateCcw, Ban, Download, Settings } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useNotifications } from '../context/NotificationContext';
@@ -48,7 +48,7 @@ export default function EmailDashboard() {
   });
   const [selectedIds, setSelectedIds] = useState([]);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     const res = await fetchEmailDashboard({ status, days, limit });
     if (res.success) {
@@ -57,11 +57,11 @@ export default function EmailDashboard() {
       addToast(res.message || 'Failed to load email dashboard', 'error');
     }
     setLoading(false);
-  };
+  }, [status, days, limit, addToast]);
 
   useEffect(() => {
     load();
-  }, [status, days, limit]);
+  }, [load]);
 
   const queueRows = data?.queue || [];
   const allSelected = queueRows.length > 0 && selectedIds.length === queueRows.length;

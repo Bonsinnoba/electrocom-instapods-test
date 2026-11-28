@@ -1,12 +1,12 @@
+import { formatImageUrl } from '../services/api';
 import React, { useState, useEffect, useRef, startTransition } from 'react';
 import { Menu, Search, Map, ShoppingCart, Moon, Sun, X, ExternalLink, ArrowRight, Bell } from 'lucide-react';
-import { useCart } from '../context/CartContext';
-import { useNotifications } from '../context/NotificationContext';
-import { useUser } from '../context/UserContext';
-import { useSettings } from '../context/SettingsContext';
+import { useCart } from '../hooks/useCart';
+import { useNotifications } from '../hooks/useNotifications';
+import { useUser } from '../hooks/useUser';
+import { useSettings } from '../hooks/useSettings';
 import { useLocation, useNavigate } from 'react-router-dom';
 import TransitionLink from './TransitionLink';
-import { formatImageUrl } from '../services/api';
 import {
   applySynonymsToQuery,
   normalizeSearchText,
@@ -15,6 +15,16 @@ import {
   getRecentSearches,
 } from '../utils/searchUtils';
 
+
+const SEARCH_PAGES = [
+    { name: 'Shop All Products', path: '/shop', icon: '🛍️' },
+    { name: 'My Orders & History', path: '/orders', icon: '📦' },
+    { name: 'Transactions & Billing', path: '/transactions', icon: '🧾' },
+    { name: 'My Favorites', path: '/favorites', icon: '❤️' },
+    { name: 'Settings & Privacy', path: '/settings', icon: '⚙️' },
+    { name: 'Customer Support', path: '/support', icon: '🎧' },
+    { name: 'User Profile', path: '/profile', icon: '👤' },
+  ];
 
 export default function Navbar({
   onLoginClick,
@@ -37,15 +47,7 @@ export default function Navbar({
   const { unreadCount } = useNotifications();
   const { user } = useUser();
 
-  const pages = [
-    { name: 'Shop All Products', path: '/shop', icon: '🛍️' },
-    { name: 'My Orders & History', path: '/orders', icon: '📦' },
-    { name: 'Transactions & Billing', path: '/transactions', icon: '🧾' },
-    { name: 'My Favorites', path: '/favorites', icon: '❤️' },
-    { name: 'Settings & Privacy', path: '/settings', icon: '⚙️' },
-    { name: 'Customer Support', path: '/support', icon: '🎧' },
-    { name: 'User Profile', path: '/profile', icon: '👤' },
-  ];
+
 
   const productPages = ['/', '/shop', '/favorites', '/cart', '/checkout', '/transactions', '/orders'];
   const isProductPage = productPages.includes(location.pathname);
@@ -57,7 +59,7 @@ export default function Navbar({
     const normalizedQuery = normalizeSearchText(q);
 
     return {
-      pages: pages.filter((p) => p.name.toLowerCase().includes(q)),
+      pages: SEARCH_PAGES.filter((p) => p.name.toLowerCase().includes(q)),
       products: products
         .filter((p) => {
           const name = (p.name || '').toLowerCase();
@@ -73,7 +75,7 @@ export default function Navbar({
     };
   }, [searchQuery, products]);
 
-  const recentSearches = React.useMemo(() => (isProductPage ? getRecentSearches() : []), [isProductPage, searchQuery]);
+  const recentSearches = isProductPage ? getRecentSearches() : [];
 
   const hasResults = results.pages.length > 0 || results.products.length > 0;
   const showRecentRow = isProductPage && isFocused && !String(searchQuery || '').trim() && recentSearches.length > 0;
@@ -100,36 +102,24 @@ export default function Navbar({
   }, [isSearchOpen, isFocused]);
 
   return (
-    <nav className="top-nav" aria-label="Main Navigation">
-      <TransitionLink to="/" style={{ display: 'flex', alignItems: 'center', gap: '8px', textDecoration: 'none' }}>
-        {import.meta.env.VITE_SITE_LOGO_URL ? (
-          <img
-            src={import.meta.env.VITE_SITE_LOGO_URL}
-            className={`nav-logo ${isSearchOpen ? 'hidden-mobile' : ''}`}
-            alt={siteSettings.siteName}
-            width="40"
-            height="40"
-            style={{ maxHeight: '40px', maxWidth: '40px', objectFit: 'cover', aspectRatio: '1/1', borderRadius: '8px' }}
-          />
-        ) : (
-          <div className={`nav-logo-text ${isSearchOpen ? 'hidden-mobile' : ''}`} style={{ fontWeight: 900, fontSize: '20px', color: 'var(--primary-blue)' }}>
-            {siteSettings.siteName}
-          </div>
-        )}
+    <nav className="commerce-header" aria-label="Main Navigation">
+      <TransitionLink to="/" className="store-brand" aria-label={`${siteSettings.siteName} home`}>
+        {(import.meta.env.VITE_SITE_LOGO_URL || siteSettings.siteLogoUrl) && <img src={formatImageUrl(import.meta.env.VITE_SITE_LOGO_URL || siteSettings.siteLogoUrl)} alt="" width="42" height="42" />}
+        <span className="store-brand-name"><strong>{siteSettings.siteName}</strong><small>Components & tools</small></span>
       </TransitionLink>
       
 
-            <div className="sidebar-icon btn" id="toggle-menu" style={{ margin: 0 }} onClick={onMenuClick} role="button" aria-label="Toggle Side Menu" tabIndex={0}>
+            <button type="button" className="commerce-menu-button" id="toggle-menu" style={{ margin: 0 }} onClick={onMenuClick} aria-label="Toggle Side Menu">
               <Menu size={20} />
-            </div>
+            </button>
 
             
-      <div ref={searchRef} className={`search-container ${isSearchOpen ? 'active' : ''}`}>
-        <Search className="search-icon" size={18} />
+      <div ref={searchRef} className={`commerce-search ${isSearchOpen ? 'active' : ''}`}>
+        <Search className="commerce-search-icon" size={18} />
         <input 
           type="text" 
           id="search-input" 
-          className="input-ui input-with-icon"
+          className="commerce-search-input"
           placeholder={searchPlaceholder} 
           aria-label="Search products and sections"
           value={searchQuery}
@@ -144,7 +134,7 @@ export default function Navbar({
         />
         {searchQuery && (
           <div 
-            className="search-clear-btn" 
+            className="commerce-search-clear"
             onClick={() => setSearchQuery('')}
           >
             <X size={16} />
@@ -241,7 +231,7 @@ export default function Navbar({
         </div>
       </div>
 
-      <div className="nav-actions">
+      <div className="commerce-actions">
         {/* Mobile Search Toggle */}
         <div 
           className="sidebar-icon mobile-nav-icon btn" 

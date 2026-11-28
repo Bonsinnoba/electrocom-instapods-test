@@ -26,10 +26,6 @@ export default function CategoryDropdown({ onSelect }) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handlePrimaryClick = (cat) => {
-    setActivePrimary(activePrimary === cat ? null : cat);
-  };
-
   const handleCategorySelect = (primary, secondary) => {
     const label = secondary ? `${primary} > ${secondary}` : primary;
     setSelectedCategory(label);

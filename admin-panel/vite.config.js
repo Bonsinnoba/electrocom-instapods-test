@@ -12,7 +12,7 @@ export default defineConfig({
             'react-router-dom',
             'leaflet',
             'react-leaflet',
-            'react-quill',
+            'react-quill-new',
             'papaparse',
             'lightweight-charts'
         ]
@@ -39,7 +39,7 @@ export default defineConfig({
                     if (id.includes('react-router') || id.includes('@remix-run')) return 'router';
                     if (id.includes('lucide-react')) return 'icons';
                     if (id.includes('leaflet')) return 'maps';
-                    if (id.includes('react-quill')) return 'editor';
+                    if (id.includes('react-quill-new')) return 'editor';
                     if (id.includes('papaparse')) return 'csv';
                     if (id.includes('lightweight-charts')) return 'trading';
                     return 'vendor';

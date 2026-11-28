@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Sparkles, Mail, Clock, Wrench } from 'lucide-react';
-import { useSettings } from '../context/SettingsContext';
+import { useSettings } from '../hooks/useSettings';
 import { formatImageUrl } from '../services/api';
 
 function GearsIllustration({ primary, accent }) {

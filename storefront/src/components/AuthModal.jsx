@@ -2,8 +2,8 @@ import React, { useState, useEffect, startTransition } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { X, User, Lock, Mail, LogIn, UserPlus, Phone, Loader, Globe, Eye, EyeOff, Chrome, Github, ArrowLeft, MapPin } from 'lucide-react';
 import { loginUser, registerUser, verifyUser, forgotPassword, resetPassword, recoverAccount } from '../services/api';
-import { useUser } from '../context/UserContext';
-import { useSettings } from '../context/SettingsContext';
+import { useUser } from '../hooks/useUser';
+import { useSettings } from '../hooks/useSettings';
 
 
 

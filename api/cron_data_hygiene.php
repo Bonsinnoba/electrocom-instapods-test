@@ -1,4 +1,7 @@
 <?php
+require_once __DIR__ . '/../app/http.php';
+requireCli();
+
 /**
  * Stale cart/session hygiene and queue archival.
  * Run daily: php cron_data_hygiene.php

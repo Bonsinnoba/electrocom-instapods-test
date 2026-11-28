@@ -1,17 +1,12 @@
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback, startTransition } from 'react';
+import { UserContext } from '../hooks/useUser';
+import React, { useState, useEffect, useRef, useCallback, startTransition } from 'react';
 import { logoutUser, checkUserStatus, refreshSession } from '../services/api';
 import { secureStorage } from '../utils/secureStorage';
 import IdleWarningModal from '../components/IdleWarningModal';
 
-const UserContext = createContext();
 
-export const useUser = () => {
-  const context = useContext(UserContext);
-  if (!context) {
-    throw new Error('useUser must be used within a UserProvider');
-  }
-  return context;
-};
+
+
 
 // --- Session policy ---
 // The access token's 15-minute lifetime is a technical detail only — it should
@@ -64,37 +59,6 @@ export const UserProvider = ({ children }) => {
   const proactiveRefreshTimerRef = useRef(null);
   const idleCheckIntervalRef = useRef(null);
 
-  // Hydrate full user profile on initial load.
-  // If a session cookie or shared token exists, we should validate it even when the local user object
-  // is absent due to browser refresh or missing secure storage state.
-  useEffect(() => {
-      if (hasCheckedStatus.current) return;
-
-      const hasStoredToken = Boolean(secureStorage.getItem('token', 'shared'));
-      let lastUserId = null;
-      try {
-        lastUserId = localStorage.getItem('ehub_last_user_id');
-      } catch (e) {
-        if (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED') {
-          console.warn('Storage quota exceeded when reading last user ID');
-        }
-      }
-
-      if (!user && !hasStoredToken && !lastUserId) return;
-
-      hasCheckedStatus.current = true;
-      checkUserStatus().then(res => {
-          if (res && res.success && res.data && res.data.user) {
-              // Use the login helper to ensure storage is synced to the confirmed ID
-              login(res.data.user);
-          } else if (res && res.unauthorized) {
-              logout();
-          }
-      }).catch(err => {
-          console.error('Session validation failed:', err);
-      });
-  }, []);
-
   useEffect(() => {
     if (user && user.id) {
         secureStorage.setItem('user', user, user.id);
@@ -144,7 +108,7 @@ export const UserProvider = ({ children }) => {
       lastActivityWriteRef.current = now;
       try {
         localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(now));
-      } catch (e) {
+      } catch {
         // Ignore storage errors — idle tracking still works within this tab.
       }
     }
@@ -232,7 +196,7 @@ export const UserProvider = ({ children }) => {
    * Dedicated login function that fully replaces the user session.
    * This prevents accidental "merging" of data between different accounts.
    */
-  const login = (userData, token = null) => {
+  const login = useCallback((userData, token = null) => {
     // 1. Wipe any stale shared data first
     secureStorage.removeItem('user', 'shared');
     
@@ -246,7 +210,7 @@ export const UserProvider = ({ children }) => {
     lastActivityRef.current = Date.now();
     try {
       localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(Date.now()));
-    } catch (e) { /* ignore storage errors */ }
+    } catch { /* ignore storage errors */ }
     
     // 4. Store the ID so we can recover this specific session on refresh
     if (userData && userData.id) {
@@ -260,9 +224,9 @@ export const UserProvider = ({ children }) => {
         // Explicitly set the isolated storage immediately to avoid race conditions
         secureStorage.setItem('user', userData, userData.id);
     }
-  };
+  }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     if (proactiveRefreshTimerRef.current) {
       clearTimeout(proactiveRefreshTimerRef.current);
       proactiveRefreshTimerRef.current = null;
@@ -307,7 +271,38 @@ export const UserProvider = ({ children }) => {
     } catch (e) {
         console.warn('Failed to logout user:', e);
     }
-  };
+  }, [user?.id]);
+
+  // Hydrate full user profile on initial load.
+  // If a session cookie or shared token exists, we should validate it even when the local user object
+  // is absent due to browser refresh or missing secure storage state.
+  useEffect(() => {
+      if (hasCheckedStatus.current) return;
+
+      const hasStoredToken = Boolean(secureStorage.getItem('token', 'shared'));
+      let lastUserId = null;
+      try {
+        lastUserId = localStorage.getItem('ehub_last_user_id');
+      } catch (e) {
+        if (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED') {
+          console.warn('Storage quota exceeded when reading last user ID');
+        }
+      }
+
+      if (!user && !hasStoredToken && !lastUserId) return;
+
+      hasCheckedStatus.current = true;
+      checkUserStatus().then(res => {
+          if (res && res.success && res.data && res.data.user) {
+              // Use the login helper to ensure storage is synced to the confirmed ID
+              login(res.data.user);
+          } else if (res && res.unauthorized) {
+              logout();
+          }
+      }).catch(err => {
+          console.error('Session validation failed:', err);
+      });
+  }, [user, login, logout]);
 
   const resetUser = () => {
     setUser(prev => {

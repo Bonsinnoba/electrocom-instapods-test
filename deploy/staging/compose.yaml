@@ -1,0 +1,76 @@
+name: electrocom-staging
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: electrocom_staging
+      MYSQL_USER: electrocom
+      MYSQL_PASSWORD: ${DB_PASS:?Set DB_PASS}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASS:?Set DB_ROOT_PASS}
+    volumes:
+      - database:/var/lib/mysql
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -h 127.0.0.1 -uroot -e "SELECT 1" >/dev/null 2>&1']
+      interval: 10s
+      timeout: 5s
+      retries: 20
+  app:
+    image: electrocom-staging-app:local
+    build:
+      context: ../..
+      dockerfile: deploy/staging/Dockerfile
+      args:
+        APP_URL: ${APP_URL:?Set APP_URL}
+        VITE_PAYSTACK_PUBLIC_KEY: ${VITE_PAYSTACK_PUBLIC_KEY:-}
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      APP_URL: ${APP_URL:?Set APP_URL}
+      FRONTEND_URL: ${APP_URL:?Set APP_URL}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      PASSWORD_PEPPER: ${PASSWORD_PEPPER:?Set PASSWORD_PEPPER}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY}
+      PAYSTACK_SECRET: ${PAYSTACK_SECRET:-}
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: electrocom_staging
+      DB_USER: electrocom
+      DB_PASS: ${DB_PASS:?Set DB_PASS}
+      DB_SSL: "false"
+      DB_AUTO_REPAIR: "false"
+      STORAGE_DRIVER: local
+      EMAIL_SMTP_ENABLED: "false"
+      EMAIL_MAILGUN_ENABLED: "false"
+      EMAIL_SENDGRID_ENABLED: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - uploads:/srv/electrocom/api/uploads
+      - data:/srv/electrocom/api/data
+      - logs:/srv/electrocom/api/logs
+      - cache:/srv/electrocom/api/cache
+      - backups:/srv/electrocom/api/backups
+  https:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      STAGING_DOMAIN: ${STAGING_DOMAIN:?Set STAGING_DOMAIN}
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - caddy_config:/config
+volumes:
+  database:
+  uploads:
+  data:
+  logs:
+  cache:
+  backups:
+  certificates:
+  caddy_config:

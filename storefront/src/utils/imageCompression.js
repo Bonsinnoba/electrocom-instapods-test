@@ -35,7 +35,7 @@ export const compressImage = async (file, options = {}) => {
     const reader = new FileReader();
     reader.onload = (e) => {
       const img = new Image();
-      img.onload = () => {
+      img.onload = async () => {
         // Calculate dimensions while maintaining aspect ratio
         let width = img.width;
         let height = img.height;
@@ -55,30 +55,21 @@ export const compressImage = async (file, options = {}) => {
         // Draw image on canvas
         ctx.drawImage(img, 0, 0, width, height);
 
-        // Simplified compression: try canvas.toBlob first, fallback to toDataURL
-        canvas.toBlob(
-          (blob) => {
-            if (blob) {
-              // Convert blob to base64 using FileReader
-              const reader = new FileReader();
-              reader.onloadend = () => {
-                resolve(reader.result);
-              };
-              reader.onerror = () => {
-                // Fallback to toDataURL if FileReader fails
-                const dataUrl = canvas.toDataURL('image/webp', 0.8);
-                resolve(dataUrl);
-              };
-              reader.readAsDataURL(blob);
-            } else {
-              // Fallback to toDataURL if toBlob fails
-              const dataUrl = canvas.toDataURL('image/webp', 0.8);
-              resolve(dataUrl);
-            }
-          },
-          'image/webp',
-          0.8
-        );
+        const encode = quality => new Promise(resolveBlob => canvas.toBlob(resolveBlob, 'image/webp', quality));
+        let quality = Math.max(minQuality, Math.min(1, maxQuality));
+        let blob = await encode(quality);
+        while (blob && blob.size > targetSize && quality > minQuality) {
+          quality = Math.max(minQuality, quality - 0.1);
+          blob = await encode(quality);
+        }
+        if (!blob) {
+          resolve(canvas.toDataURL('image/webp', quality));
+          return;
+        }
+        const output = new FileReader();
+        output.onloadend = () => resolve(output.result);
+        output.onerror = () => resolve(canvas.toDataURL('image/webp', quality));
+        output.readAsDataURL(blob);
       };
       img.onerror = () => reject(new Error('Failed to load image'));
       img.src = e.target.result;

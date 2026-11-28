@@ -1,4 +1,7 @@
 <?php
+require_once __DIR__ . '/../app/http.php';
+requireCli();
+
 // Clear rate limits to fix auto-ban
 error_reporting(E_ALL);
 ini_set('display_errors', 1);

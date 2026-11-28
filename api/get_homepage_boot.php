@@ -10,6 +10,7 @@ require_once __DIR__ . '/../app/db.php';
 require_once __DIR__ . '/../app/cache.php';
 require_once __DIR__ . '/../app/brand_settings.php';
 require_once __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/promotion_settings.php';
 
 header('Content-Type: application/json');
 header('Cache-Control: no-store, no-cache, must-revalidate');
@@ -117,9 +118,7 @@ try {
         $pdo->exec("INSERT INTO flash_sale_banner_settings (id) VALUES (1)");
     }
 
-    $flashSaleStmt = $pdo->prepare("SELECT * FROM flash_sale_banner_settings WHERE id = 1");
-    $flashSaleStmt->execute();
-    $flashSaleSettings = $flashSaleStmt->fetch(PDO::FETCH_ASSOC);
+    $flashSaleSettings = homepagePromotionSettings($pdo);
 
     $responseData = [
         'site_settings' => $siteSettings,

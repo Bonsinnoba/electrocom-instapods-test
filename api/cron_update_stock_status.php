@@ -1,4 +1,7 @@
 <?php
+require_once __DIR__ . '/../app/http.php';
+requireCli();
+
 /**
  * api/cron_update_stock_status.php
  * Automated hourly task to sync product visibility with stock levels.

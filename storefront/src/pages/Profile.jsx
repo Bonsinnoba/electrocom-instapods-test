@@ -1,27 +1,37 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { User, Mail, Phone, MapPin, Camera, Star, ShieldCheck, RefreshCcw, Lock, Globe } from 'lucide-react';
-import { useUser } from '../context/UserContext';
-import { useNotifications } from '../context/NotificationContext';
+import { useUser } from '../hooks/useUser';
+import { useNotifications } from '../hooks/useNotifications';
 import { updateProfile } from '../services/api';
-import { useConfirm } from '../context/ConfirmContext';
+import { useConfirm } from '../hooks/useConfirm';
 import AlertModal from '../components/AlertModal';
+import { StorePageHeader } from '../components/StorePage';
 import { compressImageAuto } from '../utils/imageCompression';
 
 
 export default function Profile() {
+  const { user } = useUser();
+  return <ProfileEditor key={user?.id ?? 'guest'} />;
+}
+
+function ProfileEditor() {
   const { user, updateUser, resetUser } = useUser();
   const { confirm } = useConfirm();
   const { addToast } = useNotifications();
   const navigate = useNavigate();
   
-  const [formData, setFormData] = useState({
+  const defaults = {
     name: user?.name || '',
     email: user?.email || '',
     phone: user?.phone || '',
     address: user?.address || '',
     region: user?.region || 'Greater Accra'
-  });
+  };
+  const [draft, setDraft] = useState({});
+  const formData = { ...defaults, ...draft };
+  const setFormData = update => setDraft(previous => typeof update === 'function' ? update({ ...defaults, ...previous }) : update);
+
 
   const [alert, setAlert] = useState({
     isOpen: false,
@@ -29,20 +39,6 @@ export default function Profile() {
     message: '',
     type: 'success'
   });
-
-  // Keep form in sync if user state changes externally (like on reset)
-  // This is intentional - we need to sync the form when user context changes
-  useEffect(() => {
-    if (user) {
-      setFormData({
-        name: user.name || '',
-        email: user.email || '',
-        phone: user.phone || '',
-        address: user.address || '',
-        region: user.region || 'Greater Accra'
-      });
-    }
-  }, [user]);
 
   if (!user) {
     return (
@@ -65,6 +61,7 @@ export default function Profile() {
         const response = await updateProfile(formData);
         if (response.success) {
             updateUser(formData);
+            setDraft({});
             setAlert({
                 isOpen: true,
                 title: 'Profile Updated',
@@ -102,6 +99,7 @@ export default function Profile() {
             const response = await updateProfile(defaults);
             if (response.success) {
                 resetUser();
+                setDraft({});
                 setAlert({
                     isOpen: true,
                     title: 'Profile Reset',
@@ -128,27 +126,17 @@ export default function Profile() {
   };
 
   return (
-    <div className="profile-page" style={{ 
+    <div className="profile-page store-account-page store-profile-page" style={{
       display: 'flex', 
       flexDirection: 'column', 
       gap: '24px'
     }}>
-      <div className="page-header" style={{ 
-        display: 'flex', 
-        justifyContent: 'space-between', 
-        alignItems: 'center',
-        padding: '24px 0 8px' 
-      }}>
-        <div>
-          <h1 style={{ fontSize: '28px', fontWeight: 800, letterSpacing: '-0.5px' }}>My Profile</h1>
-          <p style={{ color: 'var(--text-muted)', marginTop: '4px' }}>View and update your personal information.</p>
-        </div>
-      </div>
+      <StorePageHeader title="Your profile" eyebrow="Your account" description="Keep your contact details and delivery information up to date." />
 
       <div className="profile-content-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(300px, 1fr) 2fr', gap: '32px' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
           {/* Profile Overview Card */}
-          <div className="card glass" style={{ padding: '32px', textAlign: 'center' }}>
+          <div className="card glass store-profile-overview" style={{ padding: '32px', textAlign: 'center' }}>
             <div style={{ position: 'relative', width: '120px', height: '120px', margin: '0 auto 20px' }}>
               <div style={{ 
                 width: '100%', 
@@ -339,7 +327,7 @@ export default function Profile() {
               </div>
             </div>
             
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
+            <div className="store-profile-fields-pair" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
               <div className="form-group">
                 <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-muted)', display: 'block', marginBottom: '8px' }}>
                   <Mail size={14} style={{ marginRight: '4px' }} /> Email Address {user.email && <span style={{ fontSize: '10px', color: 'var(--primary-blue)', marginLeft: '4px' }}>(Permanent)</span>}

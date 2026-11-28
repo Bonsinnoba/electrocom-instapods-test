@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Target, Award, Rocket, Heart, Loader2, Info, Mail, RefreshCw, Truck } from 'lucide-react';
-import { useSettings } from '../context/SettingsContext';
+import { useSettings } from '../hooks/useSettings';
 import DOMPurify from 'dompurify';
 import { parseCMSContent } from '../utils/cmsUtils';
 

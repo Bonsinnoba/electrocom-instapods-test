@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { ShoppingCart, Clock, User, Mail, DollarSign, AlertCircle, Eye, ChevronDown, ChevronUp } from 'lucide-react';
 import { fetchAbandonedCarts, formatImageUrl } from '../services/api';
 import { useNotifications } from '../context/NotificationContext';
@@ -9,11 +9,7 @@ export default function AbandonedCartManager() {
   const [expandedCart, setExpandedCart] = useState(null);
   const { addToast } = useNotifications();
 
-  useEffect(() => {
-    loadCarts();
-  }, []);
-
-  const loadCarts = async () => {
+  const loadCarts = useCallback(async () => {
     setLoading(true);
     try {
       const result = await fetchAbandonedCarts();
@@ -25,7 +21,11 @@ export default function AbandonedCartManager() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [addToast]);
+
+  useEffect(() => {
+    loadCarts();
+  }, [loadCarts]);
 
   const getTimeAgo = (date) => {
     const seconds = Math.floor((new Date() - new Date(date)) / 1000);

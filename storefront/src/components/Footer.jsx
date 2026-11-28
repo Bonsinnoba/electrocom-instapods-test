@@ -1,6 +1,6 @@
 import React from 'react';
 import { Twitter, Instagram, Facebook, Youtube, Mail, Phone, MapPin } from 'lucide-react';
-import { useSettings } from '../context/SettingsContext';
+import { useSettings } from '../hooks/useSettings';
 import TransitionLink from './TransitionLink';
 
 export default function Footer() {
@@ -17,7 +17,7 @@ export default function Footer() {
               <span className="word-logo-sub">{siteSettings.siteName.split(' ').slice(1).join(' ')}</span>
               <div className="logo-indicator"></div>
             </div>
-            <p className="footer-description">Your trusted destination for premium electronics and cutting-edge technology.</p>
+            <p className="footer-description">Components and tools for your next idea. Explore the catalog, find your parts and keep building.</p>
             <div className="footer-social">
               {siteSettings.socialTwitter && (
                 <a href={siteSettings.socialTwitter} className="social-link" target="_blank" rel="noopener noreferrer" data-tooltip="Twitter" data-tooltip-pos="top" aria-label="Twitter Header Link">

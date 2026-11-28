@@ -1,3 +1,4 @@
+import StoreNavigation from './components/StoreNavigation';
 import React, { useState, useEffect, useRef, useCallback, Component, lazy, Suspense, startTransition } from 'react'
 import Sidebar from './components/Sidebar'
 import Navbar from './components/Navbar'
@@ -8,11 +9,15 @@ import CookieConsent from './components/CookieConsent'
 import { X } from 'lucide-react'
 import BackToTop from './components/BackToTop'
 
-import { CartProvider, useCart } from './context/CartContext';
-import { WishlistProvider, useWishlist } from './context/WishlistContext';
-import { NotificationProvider, useNotifications } from './context/NotificationContext';
+import { useCart } from './hooks/useCart';
+import { CartProvider } from './context/CartContext';
+import { useWishlist } from './hooks/useWishlist';
+import { WishlistProvider } from './context/WishlistContext';
+import { useNotifications } from './hooks/useNotifications';
+import { NotificationProvider } from './context/NotificationContext';
 import { UserProvider } from './context/UserContext';
-import { SettingsProvider, useSettings } from './context/SettingsContext';
+import { useSettings } from './hooks/useSettings';
+import { SettingsProvider } from './context/SettingsContext';
 import { ConfirmProvider } from './context/ConfirmContext';
 import { ComparisonProvider } from './context/ComparisonContext';
 import CompareBar from './components/CompareBar';
@@ -31,7 +36,7 @@ const Profile = lazy(() => import('./pages/Profile'));
 const Checkout = lazy(() => import('./pages/Checkout'));
 import PageLoader from './components/PageLoader';
 import { fetchOrders, fetchProducts, socialAuthExchange } from './services/api';
-import { useUser } from './context/UserContext';
+import { useUser } from './hooks/useUser';
 import { formatRelativeTime, formatDate } from './utils/dateFormatter';
 import MaintenancePage from './pages/MaintenancePage';
 const Home = lazy(() => import('./pages/Home'));
@@ -534,7 +539,7 @@ function AppContent() {
   if (isMaintenanceMode || siteSettings.maintenanceMode) return <MaintenancePage />;
 
   return (
-    <div className={`app-root ${isDarkMode ? 'dark-mode' : ''}`}>
+    <div className={`app-root storefront-refresh ${isDarkMode ? 'dark-mode' : ''}`}>
       <Sidebar 
         isOpen={isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
@@ -542,7 +547,7 @@ function AppContent() {
         onNotificationsClick={() => setActiveDrawer('notifications')} 
       />
       
-      <div className="main-wrapper">
+      <div className={`main-wrapper ${location.pathname === '/shop' ? 'store-shop-wrapper' : ''}`}>
         <Navbar 
           onLoginClick={() => openAuthModal('signin')} 
           onMenuClick={toggleSidebar}
@@ -555,15 +560,16 @@ function AppContent() {
           products={products}
         />
 
+        <StoreNavigation products={products} />
         <ScrollToTop />
 
-        <main className="dashboard-grid full-width">
+        <main className={`dashboard-grid full-width ${location.pathname === '/shop' ? 'store-shop-layout' : location.pathname !== '/' ? 'store-content-page' : ''}`}>
           <Suspense fallback={<PageLoader />}>
             <Routes>
               <Route path="/" element={<RouteLoader><Home products={products} onProductClick={handleProductClick} searchQuery={searchQuery} loading={loading} /></RouteLoader>} />
-              <Route path="/shop" element={<RouteLoader><Shop products={products} onProductClick={handleProductClick} searchQuery={searchQuery} loading={loading} /></RouteLoader>} />
+              <Route path="/shop" element={<RouteLoader><Shop key={location.search} products={products} onProductClick={handleProductClick} searchQuery={searchQuery} loading={loading} /></RouteLoader>} />
               <Route path="/cart" element={<Cart />} />
-              <Route path="/favorites" element={<Favorites onProductClick={handleProductClick} searchQuery={searchQuery} />} />
+              <Route path="/favorites" element={<Favorites products={products} onProductClick={handleProductClick} searchQuery={searchQuery} />} />
               <Route path="/orders" element={<RouteLoader><Orders searchQuery={searchQuery} /></RouteLoader>} />
               <Route path="/notifications" element={<RouteLoader><Notifications searchQuery={searchQuery} /></RouteLoader>} />
               <Route path="/support" element={<RouteLoader><Support searchQuery={searchQuery} /></RouteLoader>} />
@@ -590,7 +596,7 @@ function AppContent() {
         </main>
 
         {(location.pathname === '/' || location.pathname === '/shop') && (
-          <RecentlyViewedProducts products={products} />
+          <RecentlyViewedProducts products={products} onProductClick={handleProductClick} />
         )}
         <PartnersMarquee />
         <Footer />

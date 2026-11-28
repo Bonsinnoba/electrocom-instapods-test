@@ -57,9 +57,12 @@ which does not trigger MySQL's implicit-commit behavior) before ever running the
 new self-healing check anywhere, follow the same pattern rather than an unconditional `CREATE TABLE`/
 `ALTER TABLE`.
 
-**Not everything self-heals via this flag at all.** `products.status` is required by core code but
-created nowhere - not by a migration, not by any self-heal check, `DB_AUTO_REPAIR` or not. See
-`DEPLOYMENT.md`'s "Setting up a fresh database" section.
+Fresh installations use the consolidated `api/schema.sql` baseline through
+`tools/install_database.php`. It includes fields such as `products.status` that
+were missing from the historical SQL. The installer refuses existing databases
+and records historical migrations as represented; keep `DB_AUTO_REPAIR=false`
+and add future changes as new migrations. Existing installations require a
+reviewed upgrade plan. See `DEPLOYMENT.md`.
 
 ## Order fulfillment: the picker workflow
 
@@ -95,3 +98,73 @@ go through a small abstraction (`app/storage.php` + `app/storage/`) rather than 
 Which driver is active is controlled entirely by `STORAGE_DRIVER` (see `ENVIRONMENT.md`) - switching
 later is a configuration change, not a code change to any endpoint. Nothing about local uploads
 already on disk migrates automatically when the driver changes.
+
+
+## Audit repair boundaries (28 November 2026)
+
+The code has reusable utilities, but endpoints still combine HTTP handling,
+validation, SQL, pricing and side effects. Large files are a symptom: staff
+product management exceeds 1,500 lines, checkout exceeds 900, and security.php
+contains several unrelated services. New features should extend shared rules
+rather than copy a handler and change its permission or pricing logic.
+
+The repair pass introduced these boundaries:
+
+| Module | Responsibility |
+| --- | --- |
+| `app/http.php` | Canonical file containment, static MIME allowlist, CLI-only guard |
+| `app/batch_access.php` | Role policy for private batch resources |
+| `app/checkout.php` | Positive integer line validation, duplicate-line merging, totals, cancellation stock restoration |
+| `app/shipping.php` | One regional shipping quote for estimates and checkout, accepting region codes and names |
+| `app/payments.php` | Successful GHS transaction verification with bounded gateway timeouts |
+| `app/order_utils.php` | Pending-to-processing transition and one-time stock consumption |
+
+Order creation, stock changes, and idempotency completion commit together.
+Only pending orders can enter payment completion. Pending cancellations release
+reservations without adding physical stock. A paid cancellation restores stock
+once; the existing refund flow still requires staff handling. Notification queue
+setup and logging must not issue DDL inside another operation's transaction.
+
+Tests run with `python tests/regression.py --php /path/to/php`. They copy actual
+endpoints into a temporary app, seed synthetic SQLite data, and stub gateway
+responses. Production configuration and credentials are never loaded. PHP needs
+PDO SQLite and mbstring extensions. No pip dependencies are needed.
+
+These tests cover HTTP authorization, traversal, logout, fees, quantities,
+reservation/cancellation stock, repeated payment verification, rollback and
+checkout retries. SQLite strips `FOR UPDATE` and translates MySQL date syntax;
+it does not validate MySQL row locks, DDL, production migrations, or concurrency.
+A separate MySQL staging run remains necessary before release.
+
+The next structural work should split product management into validation,
+repository queries and mutations, and split checkout UI into address, payment
+and review components. Replace request-time schema repair with explicit reviewed
+migrations. Move one behavior at a time and keep the regression suite green.
+
+
+## Second audit pass: reusable frontend and native MySQL checks
+
+Storefront context hooks now live in `storefront/src/hooks/use*.js`, while their
+provider components retain their existing files in `context/`. Shared pagination
+in `useResettablePagination` resets correctly when search/filters change and then
+change back. `browserStorage.js` centralizes safe optional JSON preference reads.
+Profile drafts are isolated per account and no longer overwritten by background
+profile refreshes. Notification lists are also tagged to their owning account.
+
+`app/config.php` reads settings through `eh_env_value`, so deployment variables
+remain available when PHP's `variables_order` excludes `E`. Composer dependencies
+now have one root manifest/lockfile; the obsolete copies under `api/` were removed.
+The root install still writes `app/vendor/`.
+
+The regression runner now supports an isolated native MySQL server, including
+prepared statements, concurrent completion of one order from two PHP processes,
+and the actual database bootstrap's traffic/restriction middleware. Traffic
+monitoring has one caller in `db.php`; including the module no longer logs twice.
+See `tests/README.md` for repeatable PHP, MySQL and browser commands and limits.
+
+The admin CMS uses a reusable `RichTextEditor` and `sanitizeEditorHtml` boundary
+for stored/input/exported HTML. This replaces the older Quill 1 adapter. The new
+Quill 2 dependency still has an unpatched upstream HTML-export advisory; the
+advisory remains visible in npm audit rather than being hidden or forced away
+through a dependency downgrade. The shared sanitizer removes executable markup
+and restricts iframe embeds to trusted video hosts.

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
-import { API_BASE_URL } from './services/api';
+import { API_BASE_URL, fetchSuperSettings } from './services/api';
 
 
 
@@ -139,13 +139,13 @@ const ProtectedLayout = ({ children, requireSuper = false }) => {
     if (!isAuthenticated) return;
     const check = async () => {
       try {
-        const data = await authFetch('/super_settings.php');
+        const data = await fetchSuperSettings();
         if (data && data.success) {
           if (data.data?.maintenance && user?.role !== 'super') {
             setIsMaintenance(true);
           }
         }
-      } catch (e) {}
+      } catch { /* Keep the current view during transient settings failures. */ }
     };
     check();
   }, [isAuthenticated, user, logout]);

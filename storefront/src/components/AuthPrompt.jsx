@@ -1,6 +1,6 @@
 import React from 'react';
 import { UserPlus, LogIn, Sparkles } from 'lucide-react';
-import { useUser } from '../context/UserContext';
+import { useUser } from '../hooks/useUser';
 
 export default function AuthPrompt() {
   const { openAuthModal } = useUser();

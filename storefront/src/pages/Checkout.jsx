@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef, startTransition, useMemo } from 'react';
-import { useCart } from '../context/CartContext';
-import { useNotifications } from '../context/NotificationContext';
-import { useUser } from '../context/UserContext';
+import { useCart } from '../hooks/useCart';
+import { useNotifications } from '../hooks/useNotifications';
+import { useUser } from '../hooks/useUser';
 import { useNavigate, Link, useLocation, Navigate } from 'react-router-dom';
 import TransitionLink from '../components/TransitionLink';
+import { StorePageHeader } from '../components/StorePage';
 import { CreditCard, Truck, ShieldCheck, ArrowLeft, ChevronRight, CheckCircle, Smartphone, MapPin, Tag } from 'lucide-react';
-import { useSettings } from '../context/SettingsContext';
+import { useSettings } from '../hooks/useSettings';
 import { createOrder, fetchPickupLocations, getShippingFee, sendCheckoutHeartbeat, sendCheckoutCancelBeacon } from '../services/api';
 
 import { usePaystackPayment } from 'react-paystack';
@@ -32,7 +33,7 @@ const GHANA_REGIONS = [
 ];
 
 export default function Checkout() {
-  const { cartItems, removeCheckedOutItems, appliedCoupon, applyCoupon, removeCoupon, isApplyingCoupon, couponError } = useCart();
+  const { cartItems, removeCheckedOutItems, appliedCoupon, applyCoupon, revalidateCoupon, removeCoupon, isApplyingCoupon, couponError } = useCart();
   const location = useLocation();
   const isMountedRef = useRef(true);
 
@@ -49,6 +50,7 @@ export default function Checkout() {
     }
     return safeCartItems;
   }, [location.state, safeCartItems]);
+  useEffect(() => { revalidateCoupon?.(selectedItems); }, [selectedItems, revalidateCoupon]);
 
   const subtotal = useMemo(() => {
     return selectedItems.reduce((a, item) => {
@@ -69,7 +71,8 @@ export default function Checkout() {
     zip: user?.zip || '',
     deliveryMethod: 'pickup'
   });
-  const [paymentMethod, setPaymentMethod] = useState(siteSettings?.allowCardPayment !== false ? 'card' : 'momo');
+  const [requestedPaymentMethod, setPaymentMethod] = useState('card');
+  const paymentMethod = siteSettings?.allowCardPayment === false ? 'momo' : requestedPaymentMethod;
   const [couponCode, setCouponCode] = useState('');
   const [pickupLocations, setPickupLocations] = useState([]);
   const [selectedPickupId, setSelectedPickupId] = useState('');
@@ -192,7 +195,7 @@ export default function Checkout() {
   const handleApplyCoupon = async () => {
     const cleanedCode = sanitizeCouponCode(couponCode);
     if (!cleanedCode) return;
-    const success = await applyCoupon(cleanedCode);
+    const success = await applyCoupon(cleanedCode, selectedItems);
     if (success) setCouponCode('');
   };
 
@@ -271,10 +274,10 @@ export default function Checkout() {
       case 'zip':
         return rawValue.replace(/[^0-9A-Za-z\s-]/g, '').trim();
       case 'address':
-        return rawValue.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+        return [...rawValue].filter(char => char.charCodeAt(0) >= 32 && char.charCodeAt(0) !== 127).join('').trim();
       case 'city':
       case 'name':
-        return rawValue.replace(/[^a-zA-Z\s'\-\.]/g, '').trim();
+        return rawValue.replace(/[^a-zA-Z\s'.-]/g, '').trim();
       case 'email':
         return rawValue.trim();
       default:
@@ -336,6 +339,7 @@ export default function Checkout() {
                     : 'Store Pickup'),
                 payment_method: `${paymentMethod === 'momo' ? 'Mobile Money' : 'Card'}`,
                 delivery_method: formData.deliveryMethod,
+                shipping_region: GHANA_REGIONS.find(r => r.code === sanitizedFormData.region)?.label || sanitizedFormData.region,
                 pickup_location_id: formData.deliveryMethod === 'pickup' && selectedPickupId ? Number(selectedPickupId) : null,
                 coupon_code: appliedCoupon ? appliedCoupon.code : null,
                 discount_amount: Number(totalDiscount) || 0,
@@ -507,16 +511,8 @@ export default function Checkout() {
 
 
   return (
-    <div className="animate-fade-in page-shell">
-      <div className="page-header" style={{ alignItems: 'center', marginBottom: '24px' }}>
-        <TransitionLink to="/cart" className="sidebar-icon" style={{ margin: 0 }} aria-label="Back to cart">
-          <ArrowLeft size={20} />
-        </TransitionLink>
-        <div className="page-heading-group" style={{ flex: 1 }}>
-          <h1 className="page-title">Checkout</h1>
-          <p className="page-subtitle">Complete shipping, payment, and order review in 3 steps.</p>
-        </div>
-      </div>
+    <div className="animate-fade-in page-shell store-checkout-page">
+      <StorePageHeader title="Checkout" eyebrow="Almost there" description="Your details, payment, and a final look before you order."><TransitionLink to="/cart" className="store-page-text-link"><ArrowLeft size={14} /> Back to cart</TransitionLink></StorePageHeader>
 
       <div className="checkout-steps">
         {[
@@ -524,7 +520,7 @@ export default function Checkout() {
           { icon: <CreditCard size={18} />, label: 'Payment' },
           { icon: <CheckCircle size={18} />, label: 'Review' }
         ].map((s, i) => (
-          <div key={i} className="checkout-step-item" style={{ 
+          <div key={i} className={`checkout-step-item ${step === i + 1 ? 'is-current' : ''} ${step > i + 1 ? 'is-complete' : ''}`} aria-current={step === i + 1 ? 'step' : undefined} style={{
             color: step === i + 1 ? 'var(--primary-blue)' : 'var(--text-muted)',
             fontWeight: step === i + 1 ? 700 : 500,
             transition: 'all 0.3s'
@@ -840,7 +836,7 @@ export default function Checkout() {
         </div>
 
         <div className="summary-section">
-          <div style={{ padding: '24px', borderRadius: '24px', background: 'var(--bg-main)', border: '1px solid var(--border-light)', position: 'sticky', top: '20px' }}>
+          <div className="store-checkout-summary" style={{ padding: '24px', borderRadius: '24px', background: 'var(--bg-main)', border: '1px solid var(--border-light)', position: 'sticky', top: '20px' }}>
             <h3 style={{ marginTop: 0, marginBottom: '20px' }}>Order Summary</h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {selectedItems.map(item => (
@@ -850,10 +846,10 @@ export default function Checkout() {
                     {item.selectedColor !== 'Default' && <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Color: {item.selectedColor}</span>}
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-                    <span style={{ fontWeight: 700, color: item.discount_percent > 0 ? 'var(--success)' : 'inherit' }}>
+                    <span style={{ fontWeight: 700, color: Number(item.original_price) > Number(item.price) ? 'var(--success)' : 'inherit' }}>
                       {formatPrice(parseFloat(item.price) * item.quantity)}
                     </span>
-                    {item.discount_percent > 0 && (
+                    {Number(item.original_price) > Number(item.price) && (
                       <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
                         <span style={{ fontSize: '11px', color: 'var(--text-muted)', textDecoration: 'line-through' }}>
                           {formatPrice(parseFloat(item.original_price || item.price) * item.quantity)}
@@ -878,7 +874,7 @@ export default function Checkout() {
               {appliedCoupon && (
                 <div className="summary-row" style={{ color: 'var(--danger)' }}>
                   <span>Promo Code ({appliedCoupon.code})</span>
-                  <span>-{formatPrice(discount)}</span>
+                  <span>-{formatPrice(couponDiscount)}</span>
                 </div>
               )}
               {hasIntegrityDiscount && (
@@ -912,13 +908,14 @@ export default function Checkout() {
             {/* Promo Code Input */}
             {!appliedCoupon ? (
               <div style={{ marginTop: '20px', paddingTop: '20px', borderTop: '1px dashed var(--border-light)' }}>
-                <div style={{ display: 'flex', gap: '8px', marginTop: '20px' }}>
+                <div className="store-checkout-coupon" style={{ display: 'flex', gap: '8px', marginTop: '20px' }}>
                   <input 
                     type="text" 
                     value={couponCode} 
                     onChange={(e) => setCouponCode(e.target.value)} 
                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleApplyCoupon(); } }}
                     placeholder="Enter Promo Code" 
+                    aria-label="Promo code"
                     className="input-premium" 
                     style={{ flex: 1, padding: '10px 14px' }} 
                   />

@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../app/db.php';
 require_once __DIR__ . '/../app/security.php';
+require_once __DIR__ . '/../app/payments.php';
 
 header('Content-Type: application/json');
 
@@ -18,52 +19,21 @@ try {
     $reference = sanitizeInput($data['reference']);
     $type = isset($data['type']) ? sanitizeInput($data['type']) : 'order_payment'; // 'order_payment'
 
-    // 3. Verify with Paystack
-    $secretKey = $config['PAYSTACK_SECRET'] ?? "";
-
-    if (!$secretKey) {
-        throw new Exception("Paystack Secret Key is missing in environment.");
-    }
-
-    $url = "https://api.paystack.co/transaction/verify/" . rawurlencode($reference);
-
-    $ch = curl_init();
-    curl_setopt($ch, CURLOPT_URL, $url);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, [
-        "Authorization: Bearer " . $secretKey,
-        "Cache-Control: no-cache",
-    ]);
-
-    $result = curl_exec($ch);
-    $error = curl_error($ch);
-    curl_close($ch);
-
-    if ($error) {
-        throw new Exception("cURL Error: " . $error);
-    }
-
-    $response = json_decode($result, true);
-
-    if (!$response || !isset($response['status']) || !$response['status']) {
-        sendResponse(false, 'Verification failed at gateway', null, 400);
-    }
-
-    if ($response['data']['status'] !== 'success') {
-        sendResponse(false, 'Transaction was not successful: ' . $response['data']['gateway_response'], null, 400);
-    }
+    $payment = verifyPaystackTransaction($reference, $config);
 
 
 
-    // Check orders
-    $stmt = $pdo->prepare("SELECT id FROM orders WHERE payment_reference = ?");
-    $stmt->execute([$reference]);
+    // A reservation already carries its own reference. Only a different order
+    // consuming that reference is a conflict.
+    $targetOrderId = (int)($data['order_id'] ?? 0);
+    $stmt = $pdo->prepare("SELECT id FROM orders WHERE payment_reference = ? AND id <> ?");
+    $stmt->execute([$reference, $targetOrderId]);
     if ($stmt->fetch()) {
         sendResponse(false, 'Transaction reference already used', null, 409);
     }
 
     // 5. Process Value
-    $amountPaid = $response['data']['amount'] / 100; // Paystack returns kobo
+    $amountPaid = $payment['amount'] / 100;
 
     $pdo->beginTransaction();
 
@@ -95,6 +65,11 @@ try {
             exit;
         }
 
+        if ($order['status'] === 'cancelled') {
+            $pdo->rollBack();
+            sendResponse(false, 'This order has been cancelled. Contact support about the payment.', null, 409);
+        }
+
         // Amount check: the amount actually paid at the gateway must match
         // this order's total (within a small rounding tolerance), or a cheap
         // payment reference could be used to complete an unrelated, more
@@ -110,10 +85,11 @@ try {
             exit;
         }
 
-        // Reconcile the order's payment_reference with the actual verified
-        // reference (needed so refunds can later locate the real gateway transaction).
+        // The storefront pays the reference issued for this reservation.
+        // Never reassign an unrelated transaction to another order.
         if ($order['payment_reference'] !== $reference) {
-            $pdo->prepare("UPDATE orders SET payment_reference = ? WHERE id = ?")->execute([$reference, $orderId]);
+            $pdo->rollBack();
+            sendResponse(false, 'Payment reference does not match this order.', null, 409);
         }
 
         require_once __DIR__ . '/../app/order_utils.php';
@@ -133,7 +109,7 @@ try {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    http_response_code(500);
+    http_response_code($e instanceof InvalidArgumentException ? 400 : 500);
     echo json_encode(['success' => false, 'message' => 'Verification error: ' . $e->getMessage()]);
 }
 

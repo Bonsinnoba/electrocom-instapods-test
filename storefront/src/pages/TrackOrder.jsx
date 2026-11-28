@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Search, Package, TrendingUp, CheckCircle, Clock } from 'lucide-react';
 import { trackOrder, formatImageUrl } from '../services/api';
-import { useSettings } from '../context/SettingsContext';
+import { useSettings } from '../hooks/useSettings';
 import styles from './TrackOrder.module.css';
 
 
@@ -31,7 +31,7 @@ export default function TrackOrder() {
       } else {
         setError(response.error || 'Order not found. Please check your details and try again.');
       }
-    } catch (err) {
+    } catch {
       setError('Failed to track order. Please try again later.');
     } finally {
       setLoading(false);

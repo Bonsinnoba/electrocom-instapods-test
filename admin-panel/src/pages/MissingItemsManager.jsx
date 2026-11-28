@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useCallback, useState } from 'react';
 import { AlertTriangle, RefreshCw, CheckCircle2, RotateCcw } from 'lucide-react';
 import {
   fetchMissingItemsReports,
@@ -20,7 +20,7 @@ export default function MissingItemsManager() {
   const user = JSON.parse(localStorage.getItem('ehub_user') || '{}');
   const canResolve = ['super', 'store_manager'].includes(user.role);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     const res = await fetchMissingItemsReports(status, limit);
     if (res.success) {
@@ -30,11 +30,11 @@ export default function MissingItemsManager() {
       addToast(res.message || 'Failed to load missing-item reports', 'error');
     }
     setLoading(false);
-  };
+  }, [status, limit, addToast]);
 
   useEffect(() => {
     load();
-  }, [status, limit]);
+  }, [load]);
 
   const resolveOne = async (id) => {
     if (!canResolve) return;

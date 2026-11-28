@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Package, Truck, CheckCircle, Clock, ExternalLink, Calendar, Hash, MapPin, Loader, FileText, RotateCcw, X, XCircle } from 'lucide-react';
 import { formatDateTime } from '../utils/dateFormatter';
-import { useUser } from '../context/UserContext';
+import { useUser } from '../hooks/useUser';
 import { fetchOrders, getInvoiceUrl, requestReturn, fetchMyReturns, cancelOrder } from '../services/api';
-import { useSettings } from '../context/SettingsContext';
+import { useSettings } from '../hooks/useSettings';
 import OrderTrackingModal from '../components/OrderTrackingModal';
-import { useNotifications } from '../context/NotificationContext';
+import { StorePageHeader, StoreEmptyState } from '../components/StorePage';
+import { useNotifications } from '../hooks/useNotifications';
 
 const StatusIcon = ({ status }) => {
   switch(status?.toLowerCase()) {
@@ -530,11 +531,8 @@ export default function Orders() {
   if (!user) return <div style={{ padding: '40px', textAlign: 'center' }}>Please log in to view orders.</div>;
 
   return (
-    <div className="orders-page" style={{ width: '100%', maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <div className="page-header" style={{ padding: '24px 0 8px' }}>
-        <h1 style={{ fontSize: '32px', fontWeight: 800, letterSpacing: '-1px' }}>Orders</h1>
-        <p style={{ color: 'var(--text-muted)', fontSize: '16px', marginTop: '4px' }}>Track shipment progress and view your past purchase history.</p>
-      </div>
+    <div className="orders-page store-account-page store-orders-page">
+      <StorePageHeader title="Your orders" eyebrow="Your account" description="Follow your current orders and revisit past purchases." />
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
         {/* Active Orders Section */}
@@ -562,7 +560,7 @@ export default function Orders() {
             <h2 style={{ fontSize: '20px', fontWeight: 800, margin: 0 }}>Purchase History</h2>
           </div>
           {pastOrders.length === 0 && activeOrders.length === 0 ? (
-             <div style={{ color: 'var(--text-muted)', padding: '20px', textAlign: 'center', background: 'var(--bg-main)', borderRadius: '16px' }}>No orders found</div>
+             <StoreEmptyState icon={<Package size={26} />} title="Your orders will appear here" description="Once you place an order, you can follow its progress and find the details here." action="Explore the shop" to="/shop" />
           ) : (
             <div className="orders-list-grid" style={{ 
                 display: 'grid', 

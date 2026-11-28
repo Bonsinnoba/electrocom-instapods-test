@@ -2,8 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Plus, Edit, Trash2, Check, X, FileText, Globe, EyeOff, Save, ShieldCheck, Search, ChevronRight, Layout, ArrowLeft, History } from 'lucide-react';
 import { fetchCMSPages, saveCMSPage, deleteCMSPage, getCMSPage } from '../services/api';
 import { useConfirm } from '../context/ConfirmContext';
-import ReactQuill from 'react-quill';
-import 'react-quill/dist/quill.snow.css';
+import RichTextEditor from '../components/RichTextEditor';
 
 const SYSTEM_PAGES = ['privacy-policy', 'terms-of-service', 'return-policy', 'shipping-info'];
 
@@ -255,7 +254,7 @@ export default function CMSManager() {
                  <span className="header-label">Rich Text Canvas</span>
               </div>
               <div className="quill-wrapper">
-                 <ReactQuill 
+                 <RichTextEditor
                     theme="snow" 
                     value={formData.content} 
                     onChange={(val) => setFormData({...formData, content: val})} 

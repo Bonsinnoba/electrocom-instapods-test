@@ -1,16 +1,11 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { SettingsContext } from '../hooks/useSettings';
+import React, { useState, useEffect, useRef } from 'react';
 import { updateProfile, formatImageUrl, fetchHomepageBoot } from '../services/api';
-import { useUser } from './UserContext';
+import { useUser } from '../hooks/useUser';
 
-const SettingsContext = createContext();
 
-export const useSettings = () => {
-  const context = useContext(SettingsContext);
-  if (!context) {
-    throw new Error('useSettings must be used within a SettingsProvider');
-  }
-  return context;
-};
+
+
 
 export const SettingsProvider = ({ children }) => {
   const { user, updateUser } = useUser();
@@ -49,7 +44,7 @@ export const SettingsProvider = ({ children }) => {
     // Storefront behaviour
     defaultItemsPerPage:      12,
     homepageSectionTitle:     'New Arrivals',
-    homepageFeaturedCategory: 'Featured Products',
+    homepageFeaturedCategory: '',
     vatRate:                  0,
     allowDoorToDoorDelivery:  false,
   });
@@ -212,6 +207,18 @@ export const SettingsProvider = ({ children }) => {
   // Apply theme colors to CSS variables
   useEffect(() => {
     const root = document.documentElement;
+    const contrastColor = color => {
+      const hex = String(color || '').replace('#', '');
+      if (!/^[0-9a-f]{6}$/i.test(hex)) return '#ffffff';
+      const channels = [0, 2, 4].map(offset => {
+        const value = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      const luminance = channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+      return luminance > 0.179 ? '#14293d' : '#ffffff';
+    };
+    root.style.setProperty('--brand-on-primary', contrastColor(siteSettings.primaryColor));
+    root.style.setProperty('--brand-on-header', contrastColor(siteSettings.headerBg));
     const hoverColors = calculateHoverColors(
       siteSettings.primaryColor || '#3B82F6',
       siteSettings.accentColor || '#f59e0b',
@@ -279,20 +286,10 @@ export const SettingsProvider = ({ children }) => {
           // Revert on failure
           setSettings(prev => ({ ...prev, [key]: prevValue }));
         }
-      } catch (error) {
+      } catch {
         setSettings(prev => ({ ...prev, [key]: prevValue }));
       }
     }
-  };
-
-  const updateCurrency = (currency) => {
-    // Only GHS is supported now
-    setSettings(prev => ({
-      ...prev,
-      currency: 'GHS',
-      currencySymbol: '₵',
-      currencyRate: 1
-    }));
   };
 
   const formatPrice = (price) => {

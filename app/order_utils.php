@@ -1,6 +1,7 @@
 <?php
 // backend/order_utils.php
 function completeOrder($orderId, $pdo) {
+    $transactionStarted = false;
     try {
         // 1. Fetch Order Details
         $stmt = $pdo->prepare("
@@ -19,7 +20,6 @@ function completeOrder($orderId, $pdo) {
         // ATOMIC GATE: Begin transaction if not already active (e.g., when called from webhook handlers)
         // SELECT FOR UPDATE ensures only one concurrent call proceeds;
         // the second caller will block until the first commits/rolls back.
-        $transactionStarted = false;
         if (!$pdo->inTransaction()) {
             $pdo->beginTransaction();
             $transactionStarted = true;
@@ -29,8 +29,9 @@ function completeOrder($orderId, $pdo) {
         $lockStmt->execute([$orderId]);
         $lockedStatus = $lockStmt->fetchColumn();
 
-        // If already processing/shipped/delivered/cancelled, another call got here first.
-        if (in_array($lockedStatus, ['processing', 'shipped', 'delivered', 'cancelled'])) {
+        // Only pending orders can consume stock. Picker/fulfilment statuses
+        // must remain idempotent when a gateway retries an older payment.
+        if ($lockedStatus !== 'pending') {
             if ($transactionStarted) {
                 $pdo->rollBack();
             }
@@ -55,6 +56,7 @@ function completeOrder($orderId, $pdo) {
         $adminNotifyStmt = $pdo->prepare("INSERT INTO notifications (user_id, title, message, type) SELECT id, ?, ?, 'info' FROM users WHERE role = 'store_manager' OR role = 'super'");
 
         foreach ($items as $item) {
+            if ((int)$item['quantity'] <= 0) throw new RuntimeException('Invalid stored order quantity.');
             // Lock product row to prevent race conditions with concurrent orders
             $lockStmt = $pdo->prepare("SELECT stock_quantity FROM products WHERE id = ? FOR UPDATE");
             $lockStmt->execute([$item['product_id']]);
@@ -107,7 +109,7 @@ function completeOrder($orderId, $pdo) {
 
         // 8. Communications (Email/SMS)
         try {
-            require_once 'notifications.php';
+            require_once __DIR__ . '/notifications.php';
             $notifier = new NotificationService();
 
             require_once __DIR__ . '/brand_settings.php';
@@ -144,13 +146,13 @@ function completeOrder($orderId, $pdo) {
         }
 
         return true;
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
         // Only rollback if we started the transaction
         if ($transactionStarted && $pdo->inTransaction()) {
             $pdo->rollBack();
         }
         error_log("Order completion error: " . $e->getMessage());
-        return false;
+        throw $e;
     }
 }
 

@@ -1,9 +1,10 @@
 import React, { useState, useEffect, memo } from 'react';
 import { X, Plus, Minus, ShoppingCart, Heart, FileText, Info, List, Settings, Star, MessageSquare, Send, ShoppingBag, CheckCircle } from 'lucide-react';
-import { useWishlist } from '../context/WishlistContext';
-import { useSettings } from '../context/SettingsContext';
-import { useUser } from '../context/UserContext';
+import { useWishlist } from '../hooks/useWishlist';
+import { useSettings } from '../hooks/useSettings';
+import { useUser } from '../hooks/useUser';
 import { fetchProductReviews, submitReview, formatImageUrl } from '../services/api';
+import { productSummary } from '../utils/productSummary';
 
 
 function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, onAddToWishlist, onProductClick }) {
@@ -217,8 +218,8 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
   };
 
   return (
-    <div className={`modal-backdrop active`} onClick={onClose}>
-      <div className="product-modal modal glass animate-scale-in" onClick={(e) => e.stopPropagation()} style={{ position: 'relative' }}>
+    <div className="modal-backdrop active store-product-backdrop" onClick={onClose}>
+      <div className="product-modal modal glass animate-scale-in store-product-dialog" role="dialog" aria-modal="true" aria-label={product.name} onClick={(e) => e.stopPropagation()} style={{ position: 'relative' }}>
         <div className="product-modal-header">
           <h3>Product Details</h3>
           <button
@@ -240,10 +241,12 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
               {allImages.length > 1 && (
                 <div className="modal-thumbnails-sidebar">
                   {allImages.map((img, idx) => (
-                    <div 
+                    <button type="button"
                       key={idx}
                       className={`thumbnail-item ${activeImage === img ? 'active' : ''}`}
                       onClick={() => setActiveImage(img)}
+                      aria-label={`View product image ${idx + 1}`}
+                      aria-pressed={activeImage === img}
                     >
                       <img
                         src={img}
@@ -256,7 +259,7 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                           borderRadius: '8px'
                         }}
                       />
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
@@ -283,9 +286,9 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                 <div className="detail-section">
                   <label style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '8px', display: 'block' }}>Quantity</label>
                   <div className="quantity-selector" style={{ background: 'var(--bg-surface-secondary)', padding: '4px', borderRadius: '12px', opacity: isOutOfStock ? 0.5 : 1 }}>
-                    <button onClick={() => setQuantity(Math.max(1, quantity - 1))} disabled={isOutOfStock}><Minus size={14} /></button>
+                    <button aria-label="Decrease quantity" onClick={() => setQuantity(Math.max(1, quantity - 1))} disabled={isOutOfStock}><Minus size={14} /></button>
                     <span style={{ margin: '0 12px', fontWeight: 700 }}>{isOutOfStock ? 0 : quantity}</span>
-                    <button onClick={() => setQuantity(quantity + 1)} disabled={isOutOfStock}><Plus size={14} /></button>
+                    <button aria-label="Increase quantity" onClick={() => setQuantity(quantity + 1)} disabled={isOutOfStock}><Plus size={14} /></button>
                   </div>
                 </div>
 
@@ -490,6 +493,7 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
 
           {/* Right Column: Info & Details */}
           <div className="product-modal-details" style={{ scrollBehavior: 'smooth', minWidth: 0 }}>
+            <div className="store-product-meta-line"><span>{product.category || 'Components & tools'}</span>{product.product_code && <span>Part #{product.product_code}</span>}</div>
             <h2 className="product-title" style={{ marginBottom: '4px' }}>{product.name}</h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
@@ -538,19 +542,19 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                             <Star 
                                 key={s} 
                                 size={14} 
-                                fill={s <= Math.round(product.rating || 5) ? "var(--warning)" : "transparent"} 
-                                color={s <= Math.round(product.rating || 5) ? "var(--warning)" : "var(--text-muted)"} 
+                                fill={s <= Math.round(product.rating || 0) ? "var(--warning)" : "transparent"}
+                                color={s <= Math.round(product.rating || 0) ? "var(--warning)" : "var(--text-muted)"}
                             />
                         ))}
                     </div>
-                    <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--warning)' }}>{(parseFloat(product.rating) || 5.0).toFixed(1)}</span>
+                    <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--warning)' }}>{Number(product.rating) > 0 ? Number(product.rating).toFixed(1) : 'Not rated'}</span>
                 </div>
             </div>
 
             {product.description && (
               <div style={{ margin: '12px 0 10px' }}>
                 <p style={{ fontSize: '14px', lineHeight: 1.5, color: 'var(--text-muted)', margin: 0 }}>
-                  {product.description}
+                  {productSummary(product.description)}
                 </p>
               </div>
             )}

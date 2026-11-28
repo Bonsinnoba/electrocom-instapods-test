@@ -1,6 +1,9 @@
 # Deployment
 
-## The actual procedure
+For the new Oracle staging containers, see [deploy/staging/README.md](deploy/staging/README.md).
+The procedure below describes the previous InstaPods host.
+
+## Previous InstaPods procedure
 
 This app is deployed as: PHP backend + pre-built frontend static files, all in one repo, one deploy.
 **The frontends are never built on the server** - InstaPods' build step only runs `composer install`
@@ -37,9 +40,8 @@ location. Every file that expects `app/vendor/autoload.php` (`app/config.php`, `
 `api/social_auth.php`, `api/email/EmailEngine.php`) would break at once. Check the deploy's build log
 for where `vendor/` actually landed if anything email/OAuth-related stops working after a deploy.
 
-**`DB_AUTO_REPAIR`.** Confirm this is actually set (see `ENVIRONMENT.md`) - if it's silently unset on a
-given environment, the schema self-healing that a lot of endpoints rely on simply doesn't run, and
-the only thing keeping the app working is whatever schema state already happens to exist.
+**`DB_AUTO_REPAIR`.** Keep this false for deployment. Apply and verify reviewed schema changes
+explicitly; endpoint-driven schema changes can cause implicit commits and depend on request order.
 
 **Rotate credentials if this is a fresh setup coming from an earlier compromised state.** A prior
 security review found the database password had been committed to git history early in this project,
@@ -52,38 +54,36 @@ value, checkout/payment will fail. Needs a real key, then a storefront rebuild.
 
 ## Setting up a fresh database
 
-`api/schema.sql` is an old baseline, not a clean pre-migrations snapshot - importing it and then every
-file in `api/migrations/` in order will hit a few real conflicts:
+`api/schema.sql` is now a consolidated MySQL 8.4 baseline with 57 current tables.
+It includes the product status/discount fields, order delivery/receipt fields,
+returns/refunds, authentication, queues, settings, POS and runtime logging tables.
+Historical migrations through 040 are recorded as represented by the baseline;
+removed branch and knowledge-base tables are omitted from the resulting schema.
+**Do not import the baseline and then replay the historical migration directory.**
 
-- A handful of migrations try to (re-)add columns `schema.sql` already has (`delivery_method`,
-  `version`, and similar) - these fail with a duplicate-column error and can be skipped safely.
-- `0010_create_refunds_table.sql` has a malformed foreign key and fails outright on import.
-- `008_order_tracking_timeline.sql` references a `picking_tasks` table that doesn't exist yet at that
-  point in the migration sequence.
+Create an empty database with `utf8mb4` / `utf8mb4_unicode_ci`, then run:
 
-None of this matters much on an environment whose database has been running continuously since
-early in the project - the real schema state was built up incrementally over time and none of these
-gaps apply to it. It matters a great deal if you're ever bootstrapping a **genuinely fresh** database
-from the files in this repo alone (a new environment, a disaster-recovery restore, a new host).
-
-**The one gap `DB_AUTO_REPAIR` does not cover:** `products.status` is required by both the core
-product-listing query (`get_products.php`) and product management (`admin_products.php`), but is
-created by nothing in this repo - not `schema.sql`, not any migration, not any self-healing check,
-even with `DB_AUTO_REPAIR` turned on. An existing production database almost certainly already has
-this column from an undocumented manual fix at some point. A genuinely fresh database will not, and
-the storefront's product listing will fail immediately (`500`, "Unknown column 'p.status'") until
-it's added by hand:
-```sql
-ALTER TABLE products ADD COLUMN status VARCHAR(20) DEFAULT 'active';
+```sh
+php tools/install_database.php --database=electrocom_staging
 ```
 
-A few other columns only self-heal via a *specific* file having been loaded at least once (not
-gated by `DB_AUTO_REPAIR` alone, but by which endpoint happens to run first) - `discount_percent`
-and `sale_ends_at` on `products` only get added once `admin_products.php` has been hit; `delivery_otp`
-on `orders` only gets added once `orders.php` has. On a live server this resolves itself the first
-time anyone uses the admin panel or places an order; on a scripted fresh setup, hit those endpoints
-once (even a request that 401s is enough - the self-heal runs before the auth check in most of these
-files) before expecting checkout to work end to end.
+The installer reads **only process environment variables**: `DB_HOST`, `DB_PORT`,
+`DB_NAME`, `DB_USER`, `DB_PASS` and `DB_SSL`. It deliberately ignores `.env` files
+and application defaults. The `--database` argument must equal `DB_NAME`. Set
+`DB_SSL=false` for the private staging Docker network; remote TLS connections
+require `DB_SSL=true` plus a readable `DB_SSL_CA` certificate file.
+
+The installer requires an existing empty database, takes an installation lock,
+refuses tables/views/routines/events already present, and records the baseline
+version and SHA-256 on success. It creates no accounts, sample products or secrets.
+It needs permission to create tables and indexes in that database. MySQL DDL is
+not transactional: if installation fails after starting DDL, inspect the partial
+schema and retry in a new empty database. The installer never drops existing data.
+
+Keep `DB_AUTO_REPAIR=false`. New schema changes belong in new versioned migrations;
+the historical files remain for older installations. Existing databases need a
+separately reviewed upgrade plan; neither this baseline nor its migration tracking
+records should be applied to them. See `tests/README.md` for disposable MySQL tests.
 
 ## Web server configuration
 
@@ -106,3 +106,31 @@ verification-code step). This exercises the database layer, the auth layer, and 
 logic together, and has caught real bugs that reading the code alone did not - including a case where
 every picker-workflow action was silently succeeding at the data layer while reporting failure to the
 person clicking the button.
+
+
+## Release gates after the November audit repairs
+
+- Run the PHP and native MySQL regressions described in `tests/README.md`.
+  Native MySQL mode now tests order/payment/cancellation behavior, real row locks,
+  and the database bootstrap against synthetic data. The fresh-database suite also
+  installs the actual baseline and tests the picker/handoff flow. Existing-database
+  upgrades and real providers still require staging validation.
+- Check the real database has the order, order-idempotency, notification-queue and
+  token-revocation tables/columns required by the endpoints. New installations use
+  the baseline installer above. Existing databases still require a reviewed upgrade
+  plan; do not substitute automatic repair for that review.
+- Reconcile historical physical inventory and paid orders. Fixing future stock
+  movements cannot repair quantities already inflated by cancelled reservations or
+  payments that previously skipped completion.
+- Complete paid-cancellation refunds through the existing staff refund workflow.
+  Customer cancellation currently records the refund need; it does not call the
+  payment gateway's refund API automatically.
+- Rotate deployed credentials before relaunch because the old router could disclose
+  application environment files. Verify routing to source/configuration, SQL files,
+  internal API libraries and maintenance/cron scripts is blocked on the actual host.
+- Run both frontend lint/build commands and dependency audits. Storefront and root
+  Composer vulnerabilities were cleared in the second pass. The admin linter still
+  reports cleanup warnings, and its Quill 2 dependency has an unpatched low-severity
+  export advisory; review the sanitizer boundary and the remaining advisory before
+  release. Copy both updated frontend builds into `public/` / `public/admin/` using
+  the procedure above. These repair passes do not publish build output.

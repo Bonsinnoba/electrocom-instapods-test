@@ -1,14 +1,9 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import { ConfirmContext } from '../hooks/useConfirm';
+import React, { useState, useCallback } from 'react';
 
-const ConfirmContext = createContext();
 
-export const useConfirm = () => {
-  const context = useContext(ConfirmContext);
-  if (!context) {
-    throw new Error('useConfirm must be used within a ConfirmProvider');
-  }
-  return context;
-};
+
+
 
 export const ConfirmProvider = ({ children }) => {
   const [confirmState, setConfirmState] = useState({

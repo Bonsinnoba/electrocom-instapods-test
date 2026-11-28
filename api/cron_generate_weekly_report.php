@@ -1,4 +1,7 @@
 <?php
+require_once __DIR__ . '/../app/http.php';
+requireCli();
+
 /**
  * api/cron_generate_weekly_report.php
  * Automated background task to generate weekly staff activity reports.

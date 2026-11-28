@@ -1,0 +1,44 @@
+/* The redesign supplies the layout; admin settings remain the source of branding. */
+.storefront-refresh {
+  --store-brand: var(--primary-blue, #3b82f6);
+  --store-on-brand: var(--brand-on-primary, #fff);
+  --store-header: var(--header-bg, #0f172a);
+  --store-on-header: var(--brand-on-header, #fff);
+  font-family: var(--font-family, Inter), sans-serif;
+}
+.storefront-refresh .commerce-header { background: var(--store-header); color: var(--store-on-header); }
+.storefront-refresh .commerce-header :is(.store-brand,.sidebar-icon,.store-brand-name strong) { color: var(--store-on-header); }
+.storefront-refresh .commerce-header .store-brand-name small { color: var(--store-on-header); opacity: .75; }
+.storefront-refresh :is(.store-page-primary,.store-compare-add,.store-compare-open),
+.storefront-refresh :is(.store-cart-page,.store-checkout-page,.store-product-dialog,.store-account-page) .btn-primary,
+.storefront-refresh .store-support-page .support-form-submit,
+.storefront-refresh .collection-gallery-cta :is(button,a) {
+  background: var(--store-brand) !important;
+  border-color: var(--store-brand) !important;
+  color: var(--store-on-brand) !important;
+}
+.storefront-refresh :is(.store-compare-add,.store-compare-open):disabled { background: var(--store-soft) !important; border-color: var(--store-line) !important; color: var(--store-muted) !important; }
+.storefront-refresh .collection-gallery-dots button.active::before { background: var(--store-brand); }
+.storefront-refresh .store-settings-page .store-setting-switch[aria-checked="true"] { background: var(--store-brand) !important; }
+.storefront-refresh .store-checkout-page .checkout-step-item.is-current .checkout-step-num { background: var(--store-brand) !important; border-color: var(--store-brand); color: var(--store-on-brand) !important; }
+.storefront-refresh .collection-gallery-panel[data-text-position="right"] .collection-gallery-caption { text-align: right; }
+.storefront-refresh .collection-gallery-panel[data-text-position="center"] .collection-gallery-caption { top: 50%; bottom: auto; transform: translateY(-50%); text-align: center; }
+.storefront-refresh .collection-gallery-panel[data-text-position="top"] .collection-gallery-caption { top: 22px; bottom: auto; }
+.storefront-refresh .collection-gallery-panel[data-text-position="left"] .collection-gallery-caption { top: 50%; bottom: auto; transform: translateY(-50%); }
+.storefront-refresh .collection-gallery-panel[data-text-position="center"] .collection-gallery-select { background: #14293d85; }
+.storefront-refresh .collection-gallery-panel[data-text-position="top"] .collection-gallery-select { background: linear-gradient(#14293dd9,transparent); }
+.storefront-refresh .store-home .flash-sale-banner {
+  padding: 18px 22px !important;
+  border: 1px solid var(--store-line) !important;
+  border-radius: 8px !important;
+  background: var(--store-paper) !important;
+  color: var(--store-ink);
+  box-shadow: none !important;
+  backdrop-filter: none;
+  gap: 18px !important;
+  animation: none;
+}
+.storefront-refresh .store-home .flash-sale-banner > div[style*="absolute"] { display: none; }
+.storefront-refresh .store-home .flash-sale-banner h2 { font-size: 18px !important; font-weight: 500 !important; color: var(--store-ink) !important; }
+.storefront-refresh .store-home .flash-sale-banner :is(.flame-icon-pulse,.countdown-box) { animation: none; box-shadow: none !important; border-radius: 5px !important; }
+.storefront-refresh .store-home .flash-sale-banner .banner-cta-button { border-radius: 5px; font-size: 12px; background: var(--store-brand) !important; color: var(--store-on-brand) !important; box-shadow: none; }

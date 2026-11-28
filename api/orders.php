@@ -3,6 +3,9 @@
 require_once __DIR__ . '/../app/db.php';
 require_once __DIR__ . '/../app/security.php';
 require_once __DIR__ . '/../app/order_utils.php';
+require_once __DIR__ . '/../app/checkout.php';
+require_once __DIR__ . '/../app/coupon_rules.php';
+require_once __DIR__ . '/../app/payments.php';
 require_once __DIR__ . '/../app/inventory_utils.php';
 require_once __DIR__ . '/email/EmailEngine.php';
 require_once __DIR__ . '/../app/brand_settings.php';
@@ -276,15 +279,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'DELETE') {
         $logStmt = $pdo->prepare("INSERT INTO order_status_logs (order_id, status_key, message) VALUES (?, 'cancelled', 'Order cancelled by user')");
         $logStmt->execute([$orderId]);
 
-        // Restore stock quantities
-        $itemStmt = $pdo->prepare("SELECT product_id, quantity FROM order_items WHERE order_id = ?");
-        $itemStmt->execute([$orderId]);
-        $items = $itemStmt->fetchAll(PDO::FETCH_ASSOC);
-
-        foreach ($items as $item) {
-            $restoreStmt = $pdo->prepare("UPDATE products SET stock_quantity = stock_quantity + ? WHERE id = ?");
-            $restoreStmt->execute([$item['quantity'], $item['product_id']]);
-        }
+        restoreCancelledOrderStock($pdo, (int)$orderId, $order['status']);
 
         // If payment was made, initiate refund
         if ($order['payment_reference'] && $order['status'] === 'processing') {
@@ -349,13 +344,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $uStmt->execute([$userId]);
     $userRegion = $uStmt->fetchColumn() ?: 'Greater Accra (GA)';
 
-    $items = $decoded['items'] ?? [];
-    usort($items, function($a, $b) {
-        return (int)($a['id'] ?? 0) <=> (int)($b['id'] ?? 0);
-    });
+    try {
+        $items = normalizeCheckoutItems($decoded['items'] ?? null);
+    } catch (InvalidArgumentException $e) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+        exit;
+    }
     $totalAmount = round((float)($decoded['total_amount'] ?? 0), 2);
     $shippingAddress = sanitizeInput($decoded['shipping_address'] ?? '');
     $paymentMethod = sanitizeInput($decoded['payment_method'] ?? 'card');
+    $settings = eh_merged_super_settings();
+    if ($paymentMethod === 'card' && !filter_var($settings['allowCardPayment'] ?? true, FILTER_VALIDATE_BOOLEAN)) {
+        sendResponse(false, 'Card payment is currently unavailable. Please choose Mobile Money.', null, 400);
+    }
     $deliveryMethod = sanitizeInput($decoded['delivery_method'] ?? 'pickup');
     $pickupLocationId = isset($decoded['pickup_location_id']) ? (int)$decoded['pickup_location_id'] : null;
     $paymentReference = $decoded['payment_reference'] ?? null;
@@ -367,9 +369,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         echo json_encode(['success' => false, 'message' => 'Invalid delivery method']);
         exit;
     }
+    $shippingFee = 0.0;
     if ($deliveryMethod === 'door_to_door') {
         $settings = eh_merged_super_settings();
-        $allowDoorToDoor = !empty($settings['allowDoorToDoorDelivery']);
+        $allowDoorToDoor = filter_var($settings['allowDoorToDoorDelivery'] ?? false, FILTER_VALIDATE_BOOLEAN);
         if (!$allowDoorToDoor) {
             http_response_code(400);
             echo json_encode(['success' => false, 'message' => 'Door to door delivery is currently unavailable. Please choose pickup.']);
@@ -382,7 +385,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             echo json_encode(['success' => false, 'message' => 'Pickup location is required.']);
             exit;
         }
-        $pickupStmt = $pdo->prepare("SELECT name, address, city FROM pickup_locations WHERE id = ? AND is_active = 1");
+        $pickupStmt = $pdo->prepare("SELECT name, address, city, fee FROM pickup_locations WHERE id = ? AND is_active = 1");
         $pickupStmt->execute([$pickupLocationId]);
         $pickupLocation = $pickupStmt->fetch(PDO::FETCH_ASSOC);
         if (!$pickupLocation) {
@@ -391,6 +394,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
         $shippingAddress = trim(($pickupLocation['name'] ?? '') . ' - ' . ($pickupLocation['address'] ?? '') . (empty($pickupLocation['city']) ? '' : ', ' . $pickupLocation['city']));
+        $shippingFee = (float)$pickupLocation['fee'];
     }
 
     if (!$paymentReference) {
@@ -402,28 +406,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // --- ZERO-TRUST SERVER-SIDE CALCULATION ---
     $calculatedSubtotal = 0;
-    foreach ($items as $itm) {
+    $pPriceStmt = $pdo->prepare("SELECT price, discount_percent, sale_ends_at FROM products WHERE id = ?");
+    foreach ($items as &$itm) {
         $pId = (int)$itm['id'];
         $qty = (int)$itm['quantity'];
-        $pPriceStmt = $pdo->prepare("SELECT price, discount_percent, sale_ends_at FROM products WHERE id = ?");
         $pPriceStmt->execute([$pId]);
         $priceData = $pPriceStmt->fetch(PDO::FETCH_ASSOC);
-        if ($priceData) {
-            $calculatedSubtotal += getEffectivePrice($priceData) * $qty;
+        if (!$priceData) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'A selected product is unavailable.']);
+            exit;
         }
+        $itm['price'] = getEffectivePrice($priceData);
+        $calculatedSubtotal += $itm['price'] * $qty;
+    }
+    unset($itm);
+    if ($deliveryMethod === 'door_to_door' && $calculatedSubtotal < max(0, (float)($settings['doorToDoorThreshold'] ?? 0))) {
+        sendResponse(false, 'The selected items do not meet the minimum for door-to-door delivery.', null, 400);
     }
 
     $calculatedDiscount = 0;
     $loyaltyPointsToDeduct = 0;
 
     if (!empty($couponCode)) {
-        $couponStmt = $pdo->prepare("SELECT discount_amount FROM coupons WHERE code = ? AND is_active = 1 AND (expires_at IS NULL OR expires_at > NOW())");
-        $couponStmt->execute([$couponCode]);
-        $cVal = $couponStmt->fetchColumn();
-        if ($cVal) {
-            $calculatedDiscount += (float)$cVal;
-        } else {
-            $couponCode = null;
+        try {
+            $quote = quoteCheckoutCoupon($pdo, $couponCode, $items);
+            $couponCode = $quote['code'];
+            $calculatedDiscount += $quote['discountAmount'];
+        } catch (InvalidArgumentException $error) {
+            sendResponse(false, $error->getMessage(), null, 400);
         }
     }
 
@@ -450,11 +461,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    $taxableAmount = max(0, $calculatedSubtotal - $calculatedDiscount);
     $vatRate = (float)($settings['vatRate'] ?? 0);
-    $tax = round($taxableAmount * ($vatRate / 100), 2);
 
-    $calculatedTotal = round($taxableAmount + $tax, 2);
+    if ($deliveryMethod === 'door_to_door') {
+        $shippingFee = calculateRegionalShipping($decoded['shipping_region'] ?? $userRegion, $calculatedSubtotal, $pdo)['fee'];
+    }
+    $calculatedTotal = checkoutTotal($calculatedSubtotal, $calculatedDiscount, $vatRate, $shippingFee);
     $totalAmount = $calculatedTotal;
     $discountAmount = $calculatedDiscount;
     // ------------------------------------------
@@ -480,50 +492,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 echo json_encode(['success' => false, 'message' => 'A checkout attempt with this token is already processing. Please wait a moment and retry.']);
                 exit;
             }
-            $insertIdStmt = $pdo->prepare("INSERT INTO order_idempotency (user_id, idempotency_key, status) VALUES (?, ?, 'pending')");
-            $insertIdStmt->execute([$userId, $idempotencyKey]);
-            $idempotencyRowId = (int)$pdo->lastInsertId();
         } catch (Throwable $idemErr) {
-            // Fallback: continue without hard failure so checkout still works even if table is unavailable.
-            $idempotencyRowId = null;
-            error_log("Idempotency guard warning: " . $idemErr->getMessage());
+            error_log('Idempotency guard unavailable: ' . $idemErr->getMessage());
+            http_response_code(503);
+            echo json_encode(['success' => false, 'message' => 'Checkout is temporarily unavailable. Please retry shortly.']);
+            exit;
         }
     }
 
     if ($isExternalPayment) {
-        $secretKey = $config['PAYSTACK_SECRET'] ?? "";
-        $ch = curl_init();
-        curl_setopt($ch, CURLOPT_URL, "https://api.paystack.co/transaction/verify/" . rawurlencode($paymentReference));
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
-        curl_setopt($ch, CURLOPT_HTTPHEADER, ["Authorization: Bearer " . $secretKey]);
-        $result = curl_exec($ch);
-        curl_close($ch);
-        $response = json_decode($result, true);
-        if (!$response || !isset($response['data']) || $response['data']['status'] !== 'success') {
+        try {
+            $verifiedPayment = verifyPaystackTransaction($paymentReference, $config);
+        } catch (Throwable $e) {
             http_response_code(400);
             echo json_encode(['success' => false, 'message' => 'Payment verification failed']);
             exit;
         }
         
         // Ensure paid amount matches the calculated total
-        $paidAmountGhs = $response['data']['amount'] / 100;
+        $paidAmountGhs = $verifiedPayment['amount'] / 100;
         if (abs($paidAmountGhs - $totalAmount) > 0.10) {
             http_response_code(400);
             echo json_encode(['success' => false, 'message' => "Payment amount mismatch. Expected GHS {$totalAmount}, paid GHS {$paidAmountGhs}."]);
             exit;
         }
-        $orderStatus = 'processing';
-    } else {
-        $orderStatus = 'pending';
     }
+    // Completion owns the pending -> processing transition and stock deduction.
+    $orderStatus = 'pending';
 
     $pdo->beginTransaction();
     try {
+        // The claim and final response commit with the order. A failed payment
+        // or rolled-back checkout cannot leave a permanently pending claim.
+        if ($idempotencyKey !== '') {
+            $insertIdStmt = $pdo->prepare("INSERT INTO order_idempotency (user_id, idempotency_key, status) VALUES (?, ?, 'pending')");
+            $insertIdStmt->execute([$userId, $idempotencyKey]);
+            $idempotencyRowId = (int)$pdo->lastInsertId();
+        }
         $minPhysicalStockInCart = PHP_INT_MAX;
         foreach ($items as &$item) {
             $pId = (int)$item['id'];
             $qty = (int)$item['quantity'];
-            $pQuery = $pdo->prepare("SELECT name, stock_quantity FROM products WHERE id = ? FOR UPDATE");
+            $pQuery = $pdo->prepare("SELECT name, stock_quantity, price, discount_percent, sale_ends_at FROM products WHERE id = ? FOR UPDATE");
             $pQuery->execute([$pId]);
             $prod = $pQuery->fetch(PDO::FETCH_ASSOC);
             if (!$prod) throw new Exception("Product #{$pId} not found");
@@ -535,14 +545,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $available = getAvailableStock($pId, $pdo);
             if ($available < $qty) {
-                throw new Exception("Insufficient stock for '{$prod['name']}'. Requested: {$qty}, Available: {$available}.");
+                throw new InvalidArgumentException("Insufficient stock for '{$prod['name']}'. Requested: {$qty}, Available: {$available}.");
             }
             
-            // Re-verify price logic (simplified for restoration)
-            $pPrice = $pdo->prepare("SELECT price, discount_percent, sale_ends_at FROM products WHERE id = ?");
-            $pPrice->execute([$pId]);
-            $priceData = $pPrice->fetch(PDO::FETCH_ASSOC);
-            $item['price'] = getEffectivePrice($priceData);
+            if (abs(getEffectivePrice($prod) - $item['price']) > 0.001) {
+                throw new InvalidArgumentException('A product price changed. Please refresh your cart and retry.');
+            }
         }
         unset($item);
 
@@ -563,8 +571,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmtItem->execute([$orderId, $item['id'], $item['quantity'], $item['price']]);
         }
 
-        if ($orderStatus === 'processing') {
-            completeOrder($orderId, $pdo);
+        if ($isExternalPayment && !completeOrder($orderId, $pdo)) {
+            throw new RuntimeException('Unable to complete the paid order.');
         }
 
         // Deduct loyalty points if used
@@ -577,7 +585,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $deductStmt->execute([$loyaltyPointsToDeduct, $userId]);
         }
 
-        $pdo->commit();
         $reservationMinutes = ($minPhysicalStockInCart < 10) ? 5 : 20;
         $responsePayload = [
             'success' => true,
@@ -591,6 +598,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $doneStmt = $pdo->prepare("UPDATE order_idempotency SET status = 'completed', order_id = ?, payment_reference = ?, response_json = ? WHERE id = ?");
             $doneStmt->execute([$orderId, $paymentReference, $respJson, $idempotencyRowId]);
         }
+        $pdo->commit();
 
         if (!empty($authenticatedUserEmail)) {
             try {
@@ -641,7 +649,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare("DELETE FROM order_idempotency WHERE id = ? AND status = 'pending'")->execute([$idempotencyRowId]);
             } catch (Throwable $cleanupErr) {}
         }
-        http_response_code(500);
+        http_response_code($e instanceof InvalidArgumentException ? 400 : 500);
         echo json_encode(['success' => false, 'message' => $e->getMessage()]);
     }
 }

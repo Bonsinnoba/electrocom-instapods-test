@@ -2,9 +2,10 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import { MapPin, Navigation, Search, Building2, Store, ExternalLink, X } from 'lucide-react';
 import { fetchPickupLocations } from '../services/api';
-import { useSettings } from '../context/SettingsContext';
+import { useSettings } from '../hooks/useSettings';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import './locations.css';
 
 // Fix for default marker icons in Leaflet
 delete L.Icon.Default.prototype._getIconUrl;
@@ -47,29 +48,22 @@ const mainStoreIcon = createCustomIcon('#3B82F6'); // Blue for main store
 const pickupIcon = createCustomIcon('#F59E0B'); // Orange for pickup locations
 
 // Component to fit map bounds to all markers
-function MapBounds({ markers }) {
+function MapBounds({ markers, selectedLocation }) {
   const map = useMap();
   
   useEffect(() => {
-    if (markers.length > 0) {
+    if (selectedLocation && markers.some(marker => marker.lat === selectedLocation.lat && marker.lng === selectedLocation.lng)) {
+      map.flyTo([selectedLocation.lat, selectedLocation.lng], 14);
+    } else if (markers.length > 0) {
       const bounds = L.latLngBounds(markers.map(m => [m.lat, m.lng]));
       map.fitBounds(bounds, { padding: [50, 50], maxZoom: 13 });
     }
-  }, [markers, map]);
+  }, [markers, selectedLocation, map]);
   
   return null;
 }
 
-export default function Locations() {
-  const { formatPrice } = useSettings();
-  const [pickupLocations, setPickupLocations] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedLocation, setSelectedLocation] = useState(null);
-  const [mapKey, setMapKey] = useState(0);
-
-  // Main store location (hardcoded for now - could be moved to site settings)
-  const mainStore = {
+const mainStore = {
     id: 'main-store',
     name: 'Main Store',
     address: 'Madina, Accra, Ghana',
@@ -79,6 +73,16 @@ export default function Locations() {
     isMainStore: true,
     fee: 0
   };
+
+export default function Locations() {
+  const { formatPrice } = useSettings();
+  const [pickupLocations, setPickupLocations] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedLocation, setSelectedLocation] = useState(null);
+
+  // Main store location (hardcoded for now - could be moved to site settings)
+
 
   useEffect(() => {
     const loadLocations = async () => {
@@ -118,7 +122,6 @@ export default function Locations() {
 
   const handleLocationClick = (location) => {
     setSelectedLocation(location);
-    setMapKey(prev => prev + 1); // Force map re-render to pan to location
   };
 
   const openInGoogleMaps = (address) => {
@@ -140,7 +143,7 @@ export default function Locations() {
   }
 
   return (
-    <div className="page-shell animate-fade-in">
+    <div className="page-shell locations-page animate-fade-in">
       <div className="page-header" style={{ marginBottom: '24px' }}>
         <h1 className="page-title">Our Locations</h1>
         <p className="page-subtitle">Find our main store and pickup locations near you</p>
@@ -181,21 +184,10 @@ export default function Locations() {
         </div>
 
         {/* Map and List Layout */}
-        <div style={{ 
-          display: 'grid', 
-          gridTemplateColumns: '1fr',
-          gap: '24px',
-          minHeight: '600px'
-        }}>
+        <div className="locations-grid">
           {/* Map */}
-          <div style={{ 
-            borderRadius: '16px', 
-            overflow: 'hidden',
-            border: '1px solid var(--border-light)',
-            height: '500px'
-          }}>
+          <div className="locations-map">
             <MapContainer
-              key={mapKey}
               center={[mainStore.lat, mainStore.lng]}
               zoom={12}
               style={{ height: '100%', width: '100%' }}
@@ -254,17 +246,12 @@ export default function Locations() {
                 </Marker>
               ))}
               
-              <MapBounds markers={filteredLocations.map(loc => ({ lat: loc.lat, lng: loc.lng }))} />
+              <MapBounds markers={filteredLocations} selectedLocation={selectedLocation} />
             </MapContainer>
           </div>
 
           {/* Location List */}
-          <div style={{ 
-            display: 'grid', 
-            gap: '12px',
-            maxHeight: '500px',
-            overflowY: 'auto'
-          }}>
+          <div className="locations-list" aria-label="Browse locations">
             {filteredLocations.length === 0 ? (
               <div style={{ 
                 padding: '40px', 
@@ -279,10 +266,11 @@ export default function Locations() {
               filteredLocations.map((location) => (
                 <div
                   key={location.id}
+                  className="locations-list-card"
                   onClick={() => handleLocationClick(location)}
                   style={{
-                    padding: '20px',
-                    borderRadius: '12px',
+                    padding: '12px',
+                    borderRadius: '9px',
                     background: selectedLocation?.id === location.id 
                       ? 'var(--bg-surface)' 
                       : 'var(--bg-main)',
@@ -293,14 +281,14 @@ export default function Locations() {
                     transition: 'all 0.2s',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '12px'
+                    gap: '8px'
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                     <div style={{
-                      width: '40px',
-                      height: '40px',
-                      borderRadius: '10px',
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '7px',
                       background: location.isMainStore 
                         ? 'var(--primary-blue)' 
                         : 'var(--primary-gold)',
@@ -310,20 +298,20 @@ export default function Locations() {
                       justifyContent: 'center',
                       flexShrink: 0
                     }}>
-                      {location.isMainStore ? <Store size={20} /> : <Building2 size={20} />}
+                      {location.isMainStore ? <Store size={16} /> : <Building2 size={16} />}
                     </div>
                     <div style={{ flex: 1 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                        <span style={{ fontWeight: 700, fontSize: '16px' }}>
+                        <span style={{ fontWeight: 700, fontSize: '14px' }}>
                           {location.name}
                         </span>
                         {location.isMainStore && (
                           <span style={{
-                            padding: '2px 8px',
+                            padding: '2px 6px',
                             background: 'var(--primary-blue)',
                             color: 'white',
-                            borderRadius: '10px',
-                            fontSize: '10px',
+                            borderRadius: '7px',
+                            fontSize: '9px',
                             fontWeight: 700
                           }}>
                             MAIN STORE
@@ -331,11 +319,11 @@ export default function Locations() {
                         )}
                         {location.isPickupLocation && (
                           <span style={{
-                            padding: '2px 8px',
+                            padding: '2px 6px',
                             background: 'var(--primary-gold)',
                             color: 'white',
-                            borderRadius: '10px',
-                            fontSize: '10px',
+                            borderRadius: '7px',
+                            fontSize: '9px',
                             fontWeight: 700
                           }}>
                             PICKUP
@@ -343,7 +331,7 @@ export default function Locations() {
                         )}
                       </div>
                       <div style={{ 
-                        fontSize: '13px', 
+                        fontSize: '12px', 
                         color: 'var(--text-muted)',
                         display: 'flex',
                         alignItems: 'center',
@@ -357,9 +345,9 @@ export default function Locations() {
                   
                   {location.isPickupLocation && (
                     <div style={{ 
-                      fontSize: '13px', 
+                      fontSize: '12px', 
                       color: 'var(--text-muted)',
-                      paddingLeft: '52px'
+                      paddingLeft: '40px'
                     }}>
                       <strong>Pickup Fee:</strong> {formatPrice(Number(location.fee || 0))}
                     </div>
@@ -368,7 +356,7 @@ export default function Locations() {
                   <div style={{ 
                     display: 'flex', 
                     gap: '8px',
-                    paddingLeft: '52px'
+                    paddingLeft: '40px'
                   }}>
                     <button
                       onClick={(e) => {
@@ -377,18 +365,18 @@ export default function Locations() {
                       }}
                       style={{
                         flex: 1,
-                        padding: '10px 16px',
+                        padding: '7px 10px',
                         background: 'var(--primary-blue)',
                         color: 'white',
                         border: 'none',
-                        borderRadius: '8px',
+                        borderRadius: '6px',
                         cursor: 'pointer',
-                        fontSize: '13px',
+                        fontSize: '12px',
                         fontWeight: 600,
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        gap: '6px'
+                        gap: '5px'
                       }}
                     >
                       <Navigation size={14} />
@@ -400,17 +388,17 @@ export default function Locations() {
                         openInGoogleMaps(location.address);
                       }}
                       style={{
-                        padding: '10px 16px',
+                        padding: '7px 10px',
                         background: 'var(--bg-surface)',
                         color: 'var(--text-main)',
                         border: '1px solid var(--border-light)',
-                        borderRadius: '8px',
+                        borderRadius: '6px',
                         cursor: 'pointer',
-                        fontSize: '13px',
+                        fontSize: '12px',
                         fontWeight: 600,
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '6px'
+                        gap: '5px'
                       }}
                     >
                       <ExternalLink size={14} />
@@ -425,11 +413,6 @@ export default function Locations() {
       </div>
 
       <style>{`
-        @media (min-width: 1024px) {
-          .locations-grid {
-            grid-template-columns: 1.5fr 1fr !important;
-          }
-        }
         
         .custom-marker {
           filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3));
