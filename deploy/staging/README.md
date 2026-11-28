@@ -8,9 +8,12 @@ image, and local `.env`, vendor, uploads and old public bundles are excluded.
 native MySQL integration tests, including checkout and picker/pickup handoff.
 Database initialization is an explicit one-time step below. A green MySQL
 container health check proves connectivity, not application schema readiness.
-Compose configuration validation passed locally. The first full image build was
-stopped during dependency downloads/extraction because of local resource
-contention; image build, Apache routing and container runtime tests are pending.
+The full ARM64 image build and Compose deployment have now passed on Ubuntu 24.04
+in Oracle London. Both frontend bundles are built from source. The fresh schema,
+14 test products, uploaded images and newly passworded test accounts are installed.
+Internal storefront/admin routes, product/homepage APIs, customer/super login,
+and source/CLI access boundaries have passed smoke checks. Public HTTPS must also
+be checked after opening Oracle ingress ports 80 and 443.
 
 ## Configuration
 
@@ -18,7 +21,9 @@ On the VM, install Docker Engine and the Compose plugin, then work from this
 directory. Copy `.env.example` to `.env`, restrict permissions to the owner, and
 fill every blank secret with a different random value. Generate each value with
 `openssl rand -hex 32`. Keep the password pepper and encryption key stable after
-creating users/data. Set the domain and APP_URL to the registered DuckDNS name.
+creating users/data. Set the domain and APP_URL to the testing hostname or a domain pointing to the VM.
+The first test deployment uses `electrocom.130-162-165-148.sslip.io`.
+`ALLOWED_ORIGINS` is explicitly set to APP_URL for browser requests.
 Use Paystack test keys. Email/SMS and social login need separate staging provider
 configuration before those features can be tested. Email is disabled explicitly
 in Compose; add reviewed provider variables there when enabling it. Compose passes
@@ -73,3 +78,36 @@ volume is not a backup: export MySQL and copy uploads to storage outside the VM,
 and verify restoration before relaunch. Rebuild the app when frontend keys or
 URLs change; recreate containers after runtime environment changes. Record
 resolved image digests after validation for repeatable releases.
+
+## GitHub source and updating the current test server
+
+The Oracle checkout is `/opt/electrocom` and tracks the dedicated `staging/oracle`
+branch of `Bonsinnoba/electrocom-instapods-test`. The first deployment did not
+change `main`. Secrets, test account credentials, database exports and media were
+transferred separately over SSH and are not part of deployment commits.
+
+To deploy a reviewed update after pushing it to that branch:
+
+```sh
+cd /opt/electrocom
+git pull --ff-only
+cd deploy/staging
+sudo docker compose config --quiet
+sudo docker compose build app
+sudo docker compose up -d
+sudo docker compose ps
+```
+
+Apply any new migrations explicitly before using features that depend on them.
+Do not rerun the fresh-database installer or initial data import on this populated
+instance. Back up the database and uploads before schema or data changes.
+The commands above preserve the named database and upload volumes.
+
+Automatic deployment through GitHub Actions is not configured yet. A GitHub push
+alone currently does not update the running website. Provider keys for payments,
+email, SMS and social login are also not configured; testing those integrations
+is a separate step. No cron workers have been scheduled yet.
+
+Oracle's **public subnet security list** must allow stateful inbound TCP ports
+80 and 443 from `0.0.0.0/0`. The Ubuntu host permits those ports as well. Database
+port 3306 and the internal Apache port are not published on the host.
