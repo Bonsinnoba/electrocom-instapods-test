@@ -134,3 +134,9 @@
   .storefront-refresh .store-settings-page .setting-row input { width: 100% !important; }
   .storefront-refresh .store-support-page .support-form-row { grid-template-columns: 1fr; }
 }
+
+.storefront-refresh .store-track-page { max-width: 1120px; }
+.store-track-help { margin: 14px 0 0; font-size: 12px; line-height: 1.6; color: var(--store-muted); }
+.store-track-help a { color: var(--primary-blue); text-decoration: underline; text-underline-offset: 3px; }
+.storefront-refresh .store-track-page .card { min-width: 0; }
+@media (max-width: 480px) { .storefront-refresh .store-track-page .card { padding: 18px !important; } }

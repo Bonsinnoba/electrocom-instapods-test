@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { Search, Package, TrendingUp, CheckCircle, Clock } from 'lucide-react';
+import { Search, Package, TrendingUp, CheckCircle, Clock, XCircle } from 'lucide-react';
 import { trackOrder, formatImageUrl } from '../services/api';
 import { useSettings } from '../hooks/useSettings';
 import styles from './TrackOrder.module.css';
+import { StorePageHeader } from '../components/StorePage';
+import TransitionLink from '../components/TransitionLink';
 
 
 export default function TrackOrder() {
@@ -52,28 +54,27 @@ export default function TrackOrder() {
     switch(status) {
       case 'delivered': return <CheckCircle size={20} />;
       case 'shipped': return <TrendingUp size={20} />;
-      case 'cancelled': return <CheckCircle size={20} />;
+      case 'cancelled': return <XCircle size={20} />;
       default: return <Clock size={20} />;
     }
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', width: '100%', maxWidth: '100%' }}>
+    <div className="store-account-page store-track-page">
       <div style={{ flex: 1 }}>
 
-        <div style={{ textAlign: 'center', marginBottom: '40px' }}>
-          <h1 className={styles.pageTitle}>Track Your Order</h1>
-          <p style={{ color: 'var(--text-muted)', fontSize: '16px', maxWidth: '500px', margin: '0 auto' }}>Enter your order ID and email address below to see the current status of your shipment.</p>
-        </div>
+        <StorePageHeader eyebrow="Follow your order" title="Track your order" description="Enter the order number from your receipt and the email you used at checkout." />
 
-        <div className="card glass animate-fade-in" style={{ padding: '32px', borderRadius: '24px', marginBottom: '40px' }}>
-          <form onSubmit={handleTrack} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div className="card glass animate-fade-in" style={{ padding: '24px', borderRadius: '8px', marginBottom: '24px' }}>
+          <form aria-label="Find your order" onSubmit={handleTrack} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className={styles.inputsGrid}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <label style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-main)' }}>Order ID</label>
+                <label htmlFor="tracking-order-id" style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-main)' }}>Order ID</label>
                 <input
                   type="text"
+                  id="tracking-order-id"
                   placeholder="e.g. ORD-12345"
+                  autoComplete="off"
                   value={orderId}
                   onChange={(e) => setOrderId(e.target.value)}
                   className="input-ui"
@@ -81,10 +82,12 @@ export default function TrackOrder() {
                 />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <label style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-main)' }}>Email Address</label>
+                <label htmlFor="tracking-email" style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-main)' }}>Email Address</label>
                 <input
                   type="email"
+                  id="tracking-email"
                   placeholder="The email used at checkout"
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="input-ui"
@@ -100,11 +103,12 @@ export default function TrackOrder() {
               {loading ? 'Searching...' : <><Search size={18} /> Track Order</>}
             </button>
           </form>
-          {error && <p style={{ color: 'var(--danger)', marginTop: '16px', fontSize: '14px', textAlign: 'center', fontWeight: 500, background: 'var(--danger-bg)', padding: '10px', borderRadius: '8px' }}>{error}</p>}
+          <p className="store-track-help">Can't find your order number? <TransitionLink to="/support">Contact support</TransitionLink></p>
+          {error && <p role="alert" style={{ color: 'var(--danger)', marginTop: '16px', fontSize: '14px', textAlign: 'center', fontWeight: 500, background: 'var(--danger-bg)', padding: '10px', borderRadius: '8px' }}>{error}</p>}
         </div>
 
         {orderData && (
-          <div className="card glass animate-fade-up" style={{ padding: '32px', borderRadius: '24px', animationDelay: '0.1s' }}>
+          <div className="card glass animate-fade-up" style={{ padding: '24px', borderRadius: '8px', animationDelay: '0.1s' }}>
 
             {/* Order Header */}
             <div className={styles.orderHeader}>
