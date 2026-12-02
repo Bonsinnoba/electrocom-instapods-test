@@ -166,6 +166,147 @@ class Regression(unittest.TestCase):
         status, text, _ = self.request('/api/coupons.php?action=validate', 'POST', body)
         return status, json.loads(text)
 
+    def admin_tool_fixture(self):
+        if ARGS.mysql_client: self.skipTest('Admin tool fixture currently targets SQLite contracts; native lock tests run separately.')
+        for column in ['version INTEGER DEFAULT 0','image_url TEXT','gallery TEXT','colors TEXT','specs TEXT','included TEXT','directions TEXT','datasheet_url TEXT','rating NUMERIC DEFAULT 0','description TEXT','product_code TEXT','location TEXT','aisle TEXT','rack TEXT','bin TEXT','created_at TEXT']:
+            self.sql('ALTER TABLE products ADD COLUMN '+column)
+        self.sql('ALTER TABLE orders ADD COLUMN delivered_at TEXT')
+        self.sql("CREATE TABLE categories (id INTEGER PRIMARY KEY,name TEXT UNIQUE,slug TEXT UNIQUE,description TEXT,icon TEXT,display_order INTEGER,is_active INTEGER DEFAULT 1,updated_at TEXT)")
+        self.sql("INSERT INTO categories (id,name,slug,display_order) VALUES (1,'Sensors','sensors',1),(2,'Modules','modules',2)")
+        self.sql("UPDATE products SET category='Sensors',product_code='SKU-' || id,colors='[]',gallery='[]',included='[]',specs='{}'")
+        self.sql('CREATE TABLE product_variants (id INTEGER PRIMARY KEY,product_id INTEGER,sku TEXT,attributes TEXT,price_modifier NUMERIC,stock_quantity INTEGER,image_url TEXT)')
+        self.sql("CREATE TABLE order_missing_items (id INTEGER PRIMARY KEY,order_id INTEGER,product_id INTEGER,product_name TEXT,qty_missing INTEGER,reason TEXT,reported_by INTEGER,status TEXT DEFAULT 'open')")
+
+    def tool_post(self,path,body,user=2):
+        status,text,_=self.request('/api/'+path,'POST',body,user=user,role={2:'super',3:'store_manager',4:'marketing',5:'accountant',6:'picker'}.get(user,'customer'))
+        return status,json.loads(text)
+
+    def catalog_payload(self,**changes):
+        result={'action':'update','id':1,'name':'Revised sensor','category':'Sensors','price':120,'stock':10,'status':'active','image':'','gallery':[],'colors':'[]','included':'[]','specs':'{}','variants':[],'expected_version':0,'expected_physical_stock':10}
+        result.update(changes)
+        return result
+
+    def test_catalog_conflicts_preserve_stock_and_latest_edit(self):
+        self.admin_tool_fixture()
+        status,result=self.tool_post('admin_products.php',self.catalog_payload());self.assertEqual(status,200,result)
+        status,result=self.tool_post('admin_products.php',self.catalog_payload(stock=50))
+        self.assertEqual(status,409,result)
+        self.assertEqual(self.sql('SELECT stock_quantity,version,name FROM products WHERE id=1')[0],(10,1,'Revised sensor'))
+        self.sql('UPDATE products SET stock_quantity=8 WHERE id=1')
+        self.assertEqual(self.tool_post('admin_products.php',self.catalog_payload(expected_version=1))[0],409)
+
+    def test_catalog_reservations_are_separate_and_block_stock_reduction(self):
+        self.admin_tool_fixture()
+        self.sql("INSERT INTO orders (id,user_id,status) VALUES (20,1,'pending')")
+        self.sql('INSERT INTO order_items (order_id,product_id,quantity) VALUES (20,1,3)')
+        status,text,_=self.request('/api/admin_catalog.php',user=2,role='super')
+        self.assertEqual(status,200,text)
+        p=next(p for p in json.loads(text)['data'] if p['id']==1)
+        self.assertEqual((p['physical_stock'],p['reserved_stock'],p['available_stock']),(10,3,7))
+        self.assertEqual(self.tool_post('admin_products.php',self.catalog_payload(stock=2))[0],409)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],10)
+
+    def test_catalog_marketing_cannot_mutate_inventory_or_bulk_archive(self):
+        self.admin_tool_fixture()
+        self.assertEqual(self.tool_post('admin_products.php',self.catalog_payload(stock=30),4)[0],403)
+        self.assertEqual(self.tool_post('admin_products.php',self.catalog_payload(aisle='A',rack='R',bin='B'),4)[0],403)
+        self.assertEqual(self.tool_post('admin_products.php',{'action':'bulk_archive','product_ids':[1],'expected_versions':{'1':0}},4)[0],403)
+        status,result=self.tool_post('admin_products.php',self.catalog_payload(),4);self.assertEqual(status,200,result)
+
+    def test_catalog_bulk_is_atomic_on_conflict_and_archive_retains_history(self):
+        self.admin_tool_fixture()
+        self.sql('UPDATE products SET version=2 WHERE id=2')
+        payload={'action':'bulk_archive','product_ids':[1,2],'expected_versions':{'1':0,'2':0}}
+        self.assertEqual(self.tool_post('admin_products.php',payload)[0],409)
+        self.assertEqual(self.sql('SELECT status FROM products ORDER BY id'),[('active',),('active',)])
+        payload['expected_versions']['2']=2
+        self.assertEqual(self.tool_post('admin_products.php',payload)[0],200)
+        self.assertEqual(self.sql('SELECT status,stock_quantity FROM products ORDER BY id'),[('archived',10),('archived',10)])
+
+    def test_catalog_invalid_values_and_foreign_variant_do_not_save(self):
+        self.admin_tool_fixture()
+        for change in [{'price':-1},{'stock':1.5},{'discount_percent':101},{'sale_ends_at':'2026-02-30T10:00'},{'image':'javascript:alert(1)'},{'variants':[{'stock_quantity':-1}]}]:
+            self.assertEqual(self.tool_post('admin_products.php',self.catalog_payload(**change))[0],400,change)
+        self.sql("INSERT INTO product_variants (id,product_id,stock_quantity) VALUES (55,2,1)")
+        self.assertEqual(self.tool_post('admin_products.php',self.catalog_payload(variants=[{'id':55,'stock_quantity':1,'attributes':{}}]))[0],409)
+        self.assertEqual(self.sql('SELECT version,name FROM products WHERE id=1')[0],(0,'A'))
+
+    def test_category_writes_require_staff_and_rename_reassigns_products(self):
+        self.admin_tool_fixture()
+        for path in ['create_category.php','update_category.php','delete_category.php']:
+            self.assertEqual(self.request('/api/'+path,'POST',{'id':1,'name':'Intrusion'},user=None)[0],401)
+            self.assertEqual(self.tool_post(path,{'id':1,'name':'Intrusion'},1)[0],403)
+        self.assertEqual(self.tool_post('update_category.php',{'id':1,'name':'Measurement','slug':'measurement','description':'','icon':'','display_order':0})[0],200)
+        self.assertEqual(self.sql('SELECT category,version FROM products WHERE id=1')[0],('Measurement',1))
+        self.assertEqual(self.tool_post('delete_category.php',{'id':1})[0],409)
+        self.assertEqual(self.tool_post('admin_categories.php',{'ordered_ids':[2,1]})[0],200)
+        self.assertEqual(self.sql('SELECT id FROM categories ORDER BY display_order'),[(2,),(1,)])
+        self.assertEqual(self.tool_post('admin_categories.php',{'ordered_ids':[1,1]})[0],409)
+
+    def test_fulfilment_requires_payment_and_ordered_steps(self):
+        self.admin_tool_fixture()
+        self.sql("INSERT INTO orders (id,user_id,status,delivery_method,delivery_otp) VALUES (30,1,'pending','pickup','123456')")
+        step=lambda stage:self.tool_post('admin_orders.php',{'action':'picker_update','id':'ORD-30','stage':stage},6)
+        self.assertEqual(step('received')[0],409)
+        self.sql("UPDATE orders SET status='processing' WHERE id=30")
+        self.assertEqual(step('picked')[0],409)
+        self.assertEqual(step('received')[0],200)
+        self.assertEqual(step('received')[0],200)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM order_status_logs WHERE status_key='received'")[0][0],1)
+        self.assertEqual(step('dispatched')[0],409)
+        self.assertEqual(step('picked')[0],200)
+        self.sql("INSERT INTO order_missing_items (order_id,status) VALUES (30,'open')")
+        self.assertEqual(step('dispatched')[0],409)
+        self.sql("UPDATE order_missing_items SET status='resolved'")
+        self.assertEqual(step('dispatched')[0],200)
+        self.assertEqual(self.sql('SELECT status FROM orders WHERE id=30')[0][0],'shipped')
+
+    def test_missing_report_cannot_exceed_ordered_quantity_or_use_unrelated_product(self):
+        self.admin_tool_fixture()
+        self.sql("INSERT INTO orders (id,user_id,status,delivery_method) VALUES (31,1,'processing','pickup')")
+        self.sql('INSERT INTO order_items (order_id,product_id,quantity) VALUES (31,1,2)')
+        report=lambda pid,qty:self.tool_post('admin_orders.php',{'action':'picker_report_missing','id':'ORD-31','items':[{'product_id':pid,'name':'Forged','qty':qty,'reason':'Not on shelf'}]},6)
+        self.assertEqual(report(2,1)[0],409)
+        self.assertEqual(report(1,3)[0],409)
+        self.assertEqual(report(1,1)[0],200)
+        self.assertEqual(report(1,2)[0],409)
+        self.assertEqual(self.sql('SELECT product_name,qty_missing FROM order_missing_items'),[('A',1)])
+
+    def test_paid_order_cannot_be_cancelled_or_completed_without_dispatch(self):
+        self.admin_tool_fixture()
+        self.sql("INSERT INTO orders (id,user_id,status,delivery_method,delivery_otp) VALUES (32,1,'processing','pickup','123456')")
+        self.assertEqual(self.tool_post('admin_orders.php',{'action':'update_status','id':'ORD-32','status':'cancelled'})[0],409)
+        self.assertEqual(self.tool_post('admin_orders.php',{'action':'update_status','id':'ORD-32','status':'delivered'})[0],409)
+        self.assertEqual(self.tool_post('admin_orders.php',{'action':'verify_delivery','id':'ORD-32','otp':'123456'})[0],409)
+        self.assertEqual(self.tool_post('admin_orders.php',{'action':'picker_update','id':'ORD-32','stage':'received'},5)[0],403)
+        self.assertEqual(self.sql('SELECT status FROM orders WHERE id=32')[0][0],'processing')
+
+    def test_variant_ids_survive_edits_and_handover_requires_matching_code(self):
+        self.admin_tool_fixture()
+        self.sql("INSERT INTO product_variants (id,product_id,sku,attributes,price_modifier,stock_quantity) VALUES (50,1,'VAR-50','{}',0,2)")
+        status,result=self.tool_post('admin_products.php',self.catalog_payload(variants=[{'id':50,'sku':'VAR-50','attributes':{},'price_modifier':2,'stock_quantity':3}]))
+        self.assertEqual(status,200,result)
+        self.assertEqual(self.sql('SELECT id,stock_quantity FROM product_variants'),[(50,3)])
+        self.sql("INSERT INTO orders (id,user_id,status,delivery_method,delivery_otp) VALUES (40,1,'shipped','pickup','123456')")
+        status,result=self.tool_post('admin_orders.php',{'action':'verify_delivery','id':'ORD-40','otp':'000000'})
+        self.assertEqual(status,400,result)
+        self.assertEqual(self.sql('SELECT status FROM orders WHERE id=40')[0][0],'shipped')
+        status,result=self.tool_post('admin_orders.php',{'action':'verify_delivery','id':'ORD-40','otp':'123456'})
+        self.assertEqual(status,200,result)
+        self.assertEqual(self.sql('SELECT status FROM orders WHERE id=40')[0][0],'delivered')
+        self.assertEqual(self.tool_post('admin_orders.php',{'action':'verify_delivery','id':'ORD-40','otp':'123456'})[0],409)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM order_status_logs WHERE order_id=40 AND status_key='delivered'")[0][0],1)
+
+    def test_marketing_archive_bypass_is_rejected_and_hidden_categories_are_private(self):
+        self.admin_tool_fixture()
+        self.assertEqual(self.tool_post('admin_products.php',{'action':'bulk_status_update','status':'archived','product_ids':[1],'expected_versions':{'1':0}},4)[0],400)
+        self.sql('UPDATE categories SET is_active=0 WHERE id=2')
+        status,text,_=self.request('/api/get_categories.php',user=None)
+        self.assertEqual(status,200,text)
+        self.assertEqual([c['id'] for c in json.loads(text)['data']],[1])
+        self.assertEqual(self.request('/api/admin_catalog.php',user=1)[0],403)
+        self.assertEqual(self.request('/api/admin_orders.php',user=4,role='marketing')[0],403)
+
     def test_admin_coupon_quote_and_order_use_same_percent(self):
         self.add_coupon()
         status, result = self.coupon_quote()

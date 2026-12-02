@@ -3,7 +3,7 @@ header('Content-Type: application/json');
 require_once __DIR__ . '/../app/db.php';
 
 try {
-    $stmt = $pdo->prepare("SELECT * FROM categories ORDER BY display_order ASC, name ASC");
+    $stmt = $pdo->prepare("SELECT * FROM categories WHERE is_active = 1 ORDER BY display_order ASC, name ASC");
     $stmt->execute();
     $categories = $stmt->fetchAll(PDO::FETCH_ASSOC);
 

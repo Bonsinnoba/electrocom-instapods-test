@@ -1,6 +1,8 @@
 <?php
 header('Content-Type: application/json');
 require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
+requireRole(['super','store_manager','marketing'],$pdo);
 
 // Only allow POST requests
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -19,6 +21,8 @@ if (!$input) {
 }
 
 $id = intval($input['id'] ?? 0);
+require_once __DIR__.'/../app/admin_tool_rules.php';
+try{validateCategoryInput($input);}catch(InvalidArgumentException $e){sendResponse(false,$e->getMessage(),null,400);}
 $name = trim($input['name'] ?? '');
 $slug = trim($input['slug'] ?? '');
 $description = trim($input['description'] ?? '');
@@ -40,16 +44,17 @@ if (empty($name)) {
 
 // Generate slug from name if not provided
 if (empty($slug)) {
-    $slug = strtolower(preg_replace('/[^a-z0-9]+/', '-', $name));
+    $slug = trim(preg_replace('/[^a-z0-9]+/', '-', strtolower($name)), '-');
 }
 
 try {
     $pdo->beginTransaction();
 
     // Check if category exists
-    $checkStmt = $pdo->prepare("SELECT id FROM categories WHERE id = ?");
+    $checkStmt = $pdo->prepare("SELECT id, name FROM categories WHERE id = ? FOR UPDATE");
     $checkStmt->execute([$id]);
-    if (!$checkStmt->fetch()) {
+    $oldCategory=$checkStmt->fetch(PDO::FETCH_ASSOC);
+    if (!$oldCategory) {
         $pdo->rollBack();
         http_response_code(404);
         echo json_encode(['success' => false, 'error' => 'Category not found']);
@@ -70,17 +75,17 @@ try {
     $updateFields = ['name = ?', 'slug = ?'];
     $params = [$name, $slug];
 
-    if ($description !== '') {
+    if (array_key_exists('description',$input)) {
         $updateFields[] = 'description = ?';
         $params[] = $description;
     }
 
-    if ($icon !== '') {
+    if (array_key_exists('icon',$input)) {
         $updateFields[] = 'icon = ?';
         $params[] = $icon;
     }
 
-    if ($displayOrder > 0) {
+    if (array_key_exists('display_order',$input)) {
         $updateFields[] = 'display_order = ?';
         $params[] = $displayOrder;
     }
@@ -97,6 +102,7 @@ try {
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
 
+    if($oldCategory['name']!==$name)$pdo->prepare('UPDATE products SET category=?,version=COALESCE(version,0)+1 WHERE category=?')->execute([$name,$oldCategory['name']]);
     $pdo->commit();
 
     echo json_encode(['success' => true, 'data' => ['id' => $id, 'name' => $name, 'slug' => $slug]]);

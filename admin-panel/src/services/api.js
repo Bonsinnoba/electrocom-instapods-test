@@ -920,3 +920,10 @@ export const updateFlashSaleBannerSettings = async (settings) => authFetch('/fla
     method: 'POST',
     body: JSON.stringify(settings)
 });
+
+
+export const adminToolRequest = async (path, body) => {
+    const result = await authFetch(path, body === undefined ? {} : {method:'POST', body:JSON.stringify(body)});
+    if (!result?.success) throw Object.assign(new Error(result?.error || result?.message || 'The request could not be completed.'), {details:result});
+    return result;
+};

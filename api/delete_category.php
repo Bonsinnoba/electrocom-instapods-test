@@ -1,6 +1,8 @@
 <?php
 header('Content-Type: application/json');
 require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
+requireRole(['super','store_manager','marketing'],$pdo);
 
 // Only allow POST requests
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {

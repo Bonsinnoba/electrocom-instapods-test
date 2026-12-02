@@ -1,6 +1,8 @@
 <?php
 header('Content-Type: application/json');
 require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
+requireRole(['super','store_manager','marketing'],$pdo);
 
 // Only allow POST requests
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -18,6 +20,8 @@ if (!$input) {
     exit;
 }
 
+require_once __DIR__.'/../app/admin_tool_rules.php';
+try{validateCategoryInput($input);}catch(InvalidArgumentException $e){sendResponse(false,$e->getMessage(),null,400);}
 $name = trim($input['name'] ?? '');
 $slug = trim($input['slug'] ?? '');
 $description = trim($input['description'] ?? '');
@@ -33,7 +37,7 @@ if (empty($name)) {
 
 // Generate slug from name if not provided
 if (empty($slug)) {
-    $slug = strtolower(preg_replace('/[^a-z0-9]+/', '-', $name));
+    $slug = trim(preg_replace('/[^a-z0-9]+/', '-', strtolower($name)), '-');
 }
 
 try {

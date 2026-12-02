@@ -105,7 +105,7 @@ if (in_array('products', $requestedResources)) {
 // Categories
 if (in_array('categories', $requestedResources)) {
     try {
-        $stmt = $pdo->query("SELECT * FROM categories ORDER BY name ASC");
+        $stmt = $pdo->query("SELECT * FROM categories WHERE is_active = 1 ORDER BY display_order ASC, name ASC");
         $categories = $stmt->fetchAll();
         $response['data']['categories'] = $categories;
     } catch (Exception $e) {

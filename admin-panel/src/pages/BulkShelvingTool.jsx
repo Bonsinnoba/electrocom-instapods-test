@@ -1,165 +1,187 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { Package, Save, CheckSquare, Square } from 'lucide-react';
-import { fetchProducts, bulkUpdateShelving, formatImageUrl } from '../services/api';
-import { useNotifications } from '../context/NotificationContext';
-
+import React, { useState, useEffect, useCallback } from "react";
+import { adminToolRequest } from "../services/api";
+import { useAuth } from "../context/AuthContext";
+import {
+  ToolHeading,
+  ToolError,
+  ToolSearch,
+  ToolLoading,
+  ToolDialog,
+  Field,
+  Pagination,
+} from "../components/tools/ToolUI";
+import { pickLocation } from "../utils/adminTools";
 export default function BulkShelvingTool() {
-  const { addToast } = useNotifications();
-  const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [selected, setSelected] = useState({});
-  const [filterCat, setFilterCat] = useState('All');
-  const [aisle, setAisle] = useState('');
-  const [rack, setRack] = useState('');
-  const [bin, setBin] = useState('');
-  const [location, setLocation] = useState('');
-
-  useEffect(() => {
-    const load = async () => {
-      setLoading(true);
-      const data = await fetchProducts();
-      setProducts(Array.isArray(data) ? data : []);
-      setLoading(false);
-    };
-    load();
-  }, []);
-
-  const categories = useMemo(() => {
-    const s = new Set(products.map((p) => p.category || 'Uncategorized'));
-    return ['All', ...Array.from(s).sort()];
-  }, [products]);
-
-  const filtered = useMemo(() => {
-    if (filterCat === 'All') return products;
-    return products.filter((p) => (p.category || 'Uncategorized') === filterCat);
-  }, [products, filterCat]);
-
-  const selectedIds = useMemo(() => Object.keys(selected).filter((id) => selected[id]).map(Number), [selected]);
-
-  const toggleAllVisible = () => {
-    const allOn = filtered.length > 0 && filtered.every((p) => selected[p.id]);
-    const next = { ...selected };
-    filtered.forEach((p) => {
-      next[p.id] = !allOn;
-    });
-    setSelected(next);
-  };
-
-  const toggleOne = (id) => {
-    setSelected((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
-
-  const handleSave = async () => {
-    if (selectedIds.length === 0) {
-      addToast('Select at least one product', 'error');
-      return;
-    }
-    const hasStruct = [aisle, rack, bin].some((v) => String(v || '').trim());
-    if (hasStruct && (!String(aisle).trim() || !String(rack).trim() || !String(bin).trim())) {
-      addToast('Aisle, Rack, and Bin must all be set together (or leave all empty and use Location only).', 'error');
-      return;
-    }
-    setSaving(true);
+  const { user } = useAuth();
+  const [rows, setRows] = useState([]),
+    [selected, setSelected] = useState([]),
+    [query, setQuery] = useState(""),
+    [page, setPage] = useState(1),
+    [error, setError] = useState(""),
+    [loading, setLoading] = useState(true),
+    [draft, setDraft] = useState(null),
+    [busy, setBusy] = useState(false),
+    [editError, setEditError] = useState("");
+  const load = useCallback(async () => {
+    setLoading(true);
     try {
-      const res = await bulkUpdateShelving({
-        product_ids: selectedIds,
-        aisle,
-        rack,
-        bin,
-        location,
-      });
-      if (res.success) {
-        addToast(`Updated shelving for ${res.updated ?? selectedIds.length} products`, 'success');
-        setSelected({});
-        const data = await fetchProducts();
-        setProducts(Array.isArray(data) ? data : []);
-      } else {
-        addToast(res.error || res.message || 'Update failed', 'error');
-      }
+      setRows(
+        (await adminToolRequest("/admin_catalog.php")).data.filter(
+          (p) => p.status !== "archived",
+        ),
+      );
+      setSelected([]);
+      setError("");
     } catch (e) {
-      addToast('Network error', 'error');
+      setError(e.message);
     } finally {
-      setSaving(false);
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (["super", "store_manager"].includes(user?.role)) load();
+  }, [load, user?.role]);
+  if (!["super", "store_manager"].includes(user?.role))
+    return <ToolError message="Only inventory managers can change shelving." />;
+  const filtered = rows.filter((p) =>
+    [p.name, p.product_code, pickLocation(p)]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.toLowerCase()),
+  );
+  const save = async () => {
+    setBusy(true);
+    try {
+      await adminToolRequest("/admin_products.php", {
+        action: "bulk_shelving",
+        product_ids: selected,
+        expected_versions: Object.fromEntries(
+          rows
+            .filter((p) => selected.includes(p.id))
+            .map((p) => [p.id, p.version]),
+        ),
+        ...draft,
+      });
+      setDraft(null);
+      load();
+    } catch (e) {
+      setEditError(e.message);
+    } finally {
+      setBusy(false);
     }
   };
-
-  if (loading) {
-    return (
-      <div className="loading-state">
-        <Package className="animate-pulse" size={40} />
-        <p>Loading catalog…</p>
-      </div>
-    );
-  }
-
   return (
-    <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <div className="card glass" style={{ padding: '24px' }}>
-        <h2 style={{ fontSize: '20px', fontWeight: 800, marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <Package size={22} /> Bulk shelf reassignment
-        </h2>
-        <p style={{ color: 'var(--text-muted)', fontSize: '14px', marginBottom: '20px' }}>
-          Set Aisle / Rack / Bin together (format: alphanumeric, e.g. A1, R2, B03). Optional legacy Location applies to all selected rows.
-        </p>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px', marginBottom: '16px' }}>
-          <input className="input-premium" placeholder="Aisle" value={aisle} onChange={(e) => setAisle(e.target.value)} />
-          <input className="input-premium" placeholder="Rack" value={rack} onChange={(e) => setRack(e.target.value)} />
-          <input className="input-premium" placeholder="Bin" value={bin} onChange={(e) => setBin(e.target.value)} />
-          <input className="input-premium" placeholder="Location (optional)" value={location} onChange={(e) => setLocation(e.target.value)} />
-        </div>
-        <button type="button" className="btn btn-primary" disabled={saving} onClick={handleSave} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-          <Save size={18} /> Apply to {selectedIds.length} selected
-        </button>
+    <div className="tool-workspace">
+      <ToolHeading
+        title="Shelving"
+        description="Select products and review their new warehouse location before applying."
+        actions={
+          <button
+            className="btn btn-primary"
+            disabled={!selected.length}
+            onClick={() => {
+              setDraft({ aisle: "", rack: "", bin: "", location: "" });
+              setEditError("");
+            }}
+          >
+            Assign location ({selected.length})
+          </button>
+        }
+      />
+      <ToolError message={error} retry={load} />
+      <ToolSearch
+        value={query}
+        onChange={(v) => {
+          setQuery(v);
+          setPage(1);
+        }}
+        placeholder="Search name, code, or location"
+      />
+      <div className="tool-panel">
+        {loading ? (
+          <ToolLoading />
+        ) : (
+          <>
+            <div className="tool-table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Select</th>
+                    <th>Product</th>
+                    <th>Code</th>
+                    <th>Current location</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.slice((page - 1) * 25, page * 25).map((p) => (
+                    <tr key={p.id}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${p.name}`}
+                          checked={selected.includes(p.id)}
+                          onChange={(e) =>
+                            setSelected(
+                              e.target.checked
+                                ? [...selected, p.id]
+                                : selected.filter((id) => id !== p.id),
+                            )
+                          }
+                        />
+                      </td>
+                      <td>{p.name}</td>
+                      <td>{p.product_code || "—"}</td>
+                      <td>{pickLocation(p)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Pagination
+              page={page}
+              total={filtered.length}
+              pageSize={25}
+              onChange={setPage}
+            />
+          </>
+        )}
       </div>
-
-      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
-        <label style={{ fontWeight: 700, fontSize: '13px' }}>Category</label>
-        <select className="input-premium" value={filterCat} onChange={(e) => setFilterCat(e.target.value)} style={{ maxWidth: 220 }}>
-          {categories.map((c) => (
-            <option key={c} value={c}>{c}</option>
-          ))}
-        </select>
-        <button type="button" className="btn btn-secondary" onClick={toggleAllVisible} style={{ fontSize: '12px' }}>
-          {filtered.length > 0 && filtered.every((p) => selected[p.id]) ? 'Clear visible' : 'Select visible'}
-        </button>
-      </div>
-
-      <div className="table-container card glass" style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-          <thead>
-            <tr style={{ textAlign: 'left', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-light)' }}>
-              <th style={{ padding: '12px', width: 40 }} />
-              <th style={{ padding: '12px' }}>Product</th>
-              <th style={{ padding: '12px' }}>Code</th>
-              <th style={{ padding: '12px' }}>Aisle</th>
-              <th style={{ padding: '12px' }}>Rack</th>
-              <th style={{ padding: '12px' }}>Bin</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((p) => (
-              <tr key={p.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
-                <td style={{ padding: '10px' }}>
-                  <button type="button" aria-label="toggle" onClick={() => toggleOne(p.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--primary-blue)' }}>
-                    {selected[p.id] ? <CheckSquare size={20} /> : <Square size={20} />}
-                  </button>
-                </td>
-                <td style={{ padding: '10px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  {p.image_url && (
-                    <img src={formatImageUrl(p.image_url)} alt="" style={{ width: 36, height: 36, objectFit: 'cover', borderRadius: 8 }} />
-                  )}
-                  <span style={{ fontWeight: 600 }}>{p.name}</span>
-                </td>
-                <td style={{ padding: '10px' }}>{p.product_code || '—'}</td>
-                <td style={{ padding: '10px' }}>{p.aisle || '—'}</td>
-                <td style={{ padding: '10px' }}>{p.rack || '—'}</td>
-                <td style={{ padding: '10px' }}>{p.bin || '—'}</td>
-              </tr>
+      {draft && (
+        <ToolDialog
+          title="Assign warehouse location"
+          subtitle={`${selected.length} selected products`}
+          busy={busy}
+          onClose={() => !busy && setDraft(null)}
+          footer={
+            <>
+              <span>Existing locations will be replaced.</span>
+              <button
+                className="btn btn-primary"
+                disabled={busy}
+                onClick={save}
+              >
+                {busy ? "Applying…" : "Apply location"}
+              </button>
+            </>
+          }
+        >
+          <ToolError message={editError} />
+          <p className="tool-note">
+            Complete aisle, rack, and bin together, or leave all three empty and
+            use a location. Leave every field empty to clear these locations.
+          </p>
+          <div className="tool-form-grid">
+            {["aisle", "rack", "bin", "location"].map((k) => (
+              <Field label={k[0].toUpperCase() + k.slice(1)} key={k}>
+                <input
+                  value={draft[k]}
+                  onChange={(e) => setDraft({ ...draft, [k]: e.target.value })}
+                />
+              </Field>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </div>
+        </ToolDialog>
+      )}
     </div>
   );
 }

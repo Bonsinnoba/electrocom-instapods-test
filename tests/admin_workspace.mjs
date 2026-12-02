@@ -33,7 +33,8 @@ try{
    if(name==='check_user_status.php')response.data={user:user()};
    if(name==='super_settings.php'){if(q.method()==='POST'){saved=q.postDataJSON();Object.assign(settings,saved);}response.data=settings;}
    if(name==='admin_analytics.php')response.data=analytics;
-   if(name==='get_products.php')response.data=products;
+   if(name==='get_products.php'||name==='admin_catalog.php')response.data=products;
+   if(name==='admin_categories.php')response.data=[{id:1,name:'Sensors',slug:'sensors',is_active:1}];
    if(name==='batch.php')response.data={products,categories:[{id:1,name:'Sensors'}],settings,orders:[],customers:[],admins:[],notifications:[]};
    if(name==='flash_sale_banner_settings.php')response.data={is_enabled:1,promotion_items_limit:5,flash_sale_enabled:1,new_arrivals_enabled:1,popular_enabled:1};
    return r.fulfill({status,json:response,headers});

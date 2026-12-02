@@ -5,9 +5,9 @@ require __DIR__ . '/../app/security.php';
 
 require_once __DIR__ . '/../app/inventory_utils.php';
 require_once __DIR__ . '/../app/order_utils.php';
+require_once __DIR__ . '/../app/admin_tool_rules.php';
 
-// Lazy-sync pending orders to cancelled if they expired
-lazyCancelOrders($pdo);
+
 
 header('Content-Type: application/json');
 
@@ -27,11 +27,14 @@ $method = $_SERVER['REQUEST_METHOD'];
 // Granular Role Access
 if ($method === 'GET') {
     // Audit access: Store Managers, Accountants, Super
-    requireRole(RBAC_ALL_ADMINS, $pdo);
+    requireRole(['super','store_manager','accountant','picker'], $pdo);
 } elseif ($method === 'POST') {
     // Fulfillment access: Store Managers and Pickers
     requireRole(['super', 'store_manager', 'picker'], $pdo);
 }
+
+if(!in_array($method,['GET','POST'],true))sendResponse(false,'Method not allowed',null,405);
+lazyCancelOrders($pdo);
 
 if ($method === 'GET') {
     try {
@@ -51,7 +54,7 @@ if ($method === 'GET') {
             }
         }
         
-        $orderCols = $pdo->query("DESCRIBE orders")->fetchAll(PDO::FETCH_COLUMN);
+        $orderCols = $pdo->query("SHOW COLUMNS FROM orders")->fetchAll(PDO::FETCH_COLUMN);
         $hasDeliveryMethod = in_array('delivery_method', $orderCols, true);
         $deliverySelect = $hasDeliveryMethod ? "o.delivery_method" : "'pickup'";
 
@@ -67,7 +70,7 @@ if ($method === 'GET') {
                 u.region as user_region,
                 o.shipping_address as address,
                 CASE
-                    WHEN o.delivery_method = 'pickup' THEN 'Pick Up'
+                    WHEN {$deliverySelect} = 'pickup' THEN 'Pick Up'
                     ELSE 'Delivery'
                 END as type
             FROM orders o
@@ -102,19 +105,6 @@ if ($method === 'GET') {
             $allItems = $itemStmt->fetchAll(PDO::FETCH_GROUP | PDO::FETCH_ASSOC);
 
             // Open missing-item reports per order (self-heal in case the table doesn't exist yet)
-            $pdo->exec("CREATE TABLE IF NOT EXISTS order_missing_items (
-                id BIGINT AUTO_INCREMENT PRIMARY KEY,
-                order_id INT NOT NULL,
-                product_id INT DEFAULT NULL,
-                product_name VARCHAR(255) NOT NULL,
-                qty_missing INT NOT NULL DEFAULT 1,
-                reason VARCHAR(255) DEFAULT NULL,
-                reported_by INT NOT NULL,
-                status ENUM('open', 'resolved') DEFAULT 'open',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                INDEX idx_order_created (order_id, created_at),
-                INDEX idx_status_created (status, created_at)
-            )");
             $missingStmt = $pdo->prepare("
                 SELECT order_id, COUNT(*) as cnt FROM order_missing_items
                 WHERE order_id IN ($placeholders) AND status = 'open'
@@ -160,91 +150,16 @@ if ($method === 'GET') {
     $action = $decoded['action'] ?? '';
 
     if ($action === 'update_status') {
-        if ($role === 'picker') {
-            http_response_code(403);
-            echo json_encode(['success' => false, 'error' => 'Picker role must use picker workflow actions.']);
-            exit;
-        }
-
-        $idStr = $decoded['id'] ?? null;
-        $status = $decoded['status'] ?? 'pending';
-
-        // Allowlist validation — prevent invalid enum values from corrupting order state
-        $allowedStatuses = ['pending', 'processing', 'shipped', 'delivered', 'cancelled', 'returned'];
-        if (!in_array($status, $allowedStatuses, true)) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'Invalid status value.']);
-            exit;
-        }
-
-        if (!$idStr) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'Order ID is required']);
-            exit;
-        }
-
-        $id = str_replace('ORD-', '', $idStr);
-
-        try {
-            $pdo->beginTransaction();
-
-            $currStmt = $pdo->prepare("SELECT status FROM orders WHERE id = ? FOR UPDATE");
-            $currStmt->execute([$id]);
-            $currentStatus = $currStmt->fetchColumn();
-
-            if (!$currentStatus) {
-                throw new Exception("Order not found.");
-            }
-
-            if ($currentStatus !== $status) {
-                if ($status === 'delivered') {
-                    ensure_delivered_at_column($pdo);
-                    $stmt = $pdo->prepare("UPDATE orders SET status = ?, delivered_at = NOW() WHERE id = ?");
-                } else {
-                    $stmt = $pdo->prepare("UPDATE orders SET status = ? WHERE id = ?");
-                }
-                $stmt->execute([$status, $id]);
-
-                // Stock Replenishment Logic
-                $deductedStatuses = ['processing', 'shipped', 'delivered'];
-                $restoredStatuses = ['cancelled', 'returned'];
-                
-                if (in_array($currentStatus, $deductedStatuses) && in_array($status, $restoredStatuses)) {
-                    $itemStmt = $pdo->prepare("SELECT product_id, quantity FROM order_items WHERE order_id = ?");
-                    $itemStmt->execute([$id]);
-                    $items = $itemStmt->fetchAll();
-                    
-                    $restoreStmt = $pdo->prepare("UPDATE products SET stock_quantity = stock_quantity + ? WHERE id = ?");
-                    foreach ($items as $item) {
-                        $restoreStmt->execute([$item['quantity'], $item['product_id']]);
-                    }
-                }
-            }
-
-            // Notify User of status change
-            $userStmt = $pdo->prepare("SELECT user_id FROM orders WHERE id = ?");
-            $userStmt->execute([$id]);
-            $order = $userStmt->fetch();
-            if ($order) {
-                $statusMsg = "Your order ORD-{$id} has been updated to " . ucfirst($status) . ".";
-                $pdo->prepare("INSERT INTO notifications (user_id, title, message, type) VALUES (?, 'Order Update', ?, 'order')")
-                    ->execute([$order['user_id'], $statusMsg]);
-            }
-
-            logger('info', 'ORDERS', "Order {$idStr} status updated to " . strtoupper($status) . " by {$userName}");
-
-            // Recalculate level if delivered
-            if ($status === 'delivered') {
-                updateUserLevel($order['user_id'], $pdo);
-            }
-
-            $pdo->commit();
-            echo json_encode(['success' => true]);
-        } catch (Exception $e) {
-            if ($pdo->inTransaction()) $pdo->rollBack();
-            http_response_code(500);
-            echo json_encode(['success' => false, 'error' => $e->getMessage()]);
-        }
+        requireRole(['super','store_manager'],$pdo);
+        $id=(int)str_replace('ORD-','',(string)($decoded['id']??''));$target=strtolower((string)($decoded['status']??''));
+        if(!$id||$target!=='cancelled')sendResponse(false,'Use the fulfilment workflow and customer code. Only unpaid orders can be cancelled here.',null,409);
+        try{
+            $pdo->beginTransaction();$st=$pdo->prepare('SELECT status FROM orders WHERE id=? FOR UPDATE');$st->execute([$id]);$current=$st->fetchColumn();
+            if($current===false)throw new InvalidArgumentException('Order not found.');
+            if(!in_array($current,['pending','cancelled'],true))throw new InvalidArgumentException('Paid orders must use the returns/refund workflow.');
+            if($current==='pending'){$pdo->prepare("UPDATE orders SET status='cancelled' WHERE id=?")->execute([$id]);$pdo->prepare("INSERT INTO order_status_logs (order_id,status_key,message) VALUES (?,'cancelled','Unpaid order cancelled by staff')")->execute([$id]);}
+            $pdo->commit();sendResponse(true,'Order cancelled.');
+        }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();sendResponse(false,$e instanceof InvalidArgumentException?$e->getMessage():'Unable to cancel order.',null,$e instanceof InvalidArgumentException?409:500);}
     } elseif ($action === 'picker_update') {
         if ($role !== 'picker' && $role !== 'super' && $role !== 'store_manager') {
             http_response_code(403);
@@ -280,6 +195,11 @@ if ($method === 'GET') {
             if (!$order) {
                 throw new Exception('Order not found');
             }
+
+            $st=$pdo->prepare("SELECT status_key FROM order_status_logs WHERE order_id=? AND status_key IN ('received','picked','shipped') ORDER BY id DESC LIMIT 1");$st->execute([$id]);$currentStage=$st->fetchColumn()?:null;
+            $st=$pdo->prepare("SELECT COUNT(*) FROM order_missing_items WHERE order_id=? AND status='open'");$st->execute([$id]);$openMissing=(int)$st->fetchColumn();
+            try{$change=assertPickerTransition($order['status'],$currentStage,$stage,$openMissing);}catch(InvalidArgumentException $e){$pdo->rollBack();sendResponse(false,$e->getMessage(),null,409);}
+            if(!$change){$pdo->rollBack();sendResponse(true,'Step already recorded.',['status'=>$order['status'],'stage'=>$stage]);}
 
             $isPickupOrder = ($order['delivery_method'] ?? 'pickup') === 'pickup';
 
@@ -328,8 +248,8 @@ if ($method === 'GET') {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-            http_response_code(500);
-            echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+            http_response_code($e instanceof InvalidArgumentException?409:500);
+            echo json_encode(['success' => false, 'error' => $e instanceof InvalidArgumentException?$e->getMessage():'Unable to update this order.']);
         }
     } elseif ($action === 'picker_report_missing') {
         if (!in_array($role, ['picker', 'super', 'store_manager'], true)) {
@@ -356,27 +276,14 @@ if ($method === 'GET') {
         try {
             $pdo->beginTransaction();
 
-            $pdo->exec("CREATE TABLE IF NOT EXISTS order_missing_items (
-                id BIGINT AUTO_INCREMENT PRIMARY KEY,
-                order_id INT NOT NULL,
-                product_id INT DEFAULT NULL,
-                product_name VARCHAR(255) NOT NULL,
-                qty_missing INT NOT NULL DEFAULT 1,
-                reason VARCHAR(255) DEFAULT NULL,
-                reported_by INT NOT NULL,
-                status ENUM('open', 'resolved') DEFAULT 'open',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                INDEX idx_order_created (order_id, created_at),
-                INDEX idx_status_created (status, created_at)
-            )");
-
-            $orderStmt = $pdo->prepare("SELECT user_id FROM orders WHERE id = ? FOR UPDATE");
+            $orderStmt = $pdo->prepare("SELECT user_id, status FROM orders WHERE id = ? FOR UPDATE");
             $orderStmt->execute([$id]);
             $order = $orderStmt->fetch(PDO::FETCH_ASSOC);
             if (!$order) {
                 throw new Exception('Order not found');
             }
 
+            if($order['status']!=='processing')throw new InvalidArgumentException('Missing items can only be reported while picking a paid order.');
             $ins = $pdo->prepare("
                 INSERT INTO order_missing_items (order_id, product_id, product_name, qty_missing, reason, reported_by)
                 VALUES (?, ?, ?, ?, ?, ?)
@@ -392,6 +299,11 @@ if ($method === 'GET') {
                 if ($name === '') {
                     continue;
                 }
+                $qty=adminWholeNumber($it['qty']??null,'Missing quantity',1);
+                $check=$pdo->prepare('SELECT oi.quantity,p.name FROM order_items oi JOIN products p ON p.id=oi.product_id WHERE oi.order_id=? AND oi.product_id=?');$check->execute([$id,$productId]);$line=$check->fetch(PDO::FETCH_ASSOC);
+                $check=$pdo->prepare("SELECT COALESCE(SUM(qty_missing),0) FROM order_missing_items WHERE order_id=? AND product_id=? AND status='open'");$check->execute([$id,$productId]);$already=(int)$check->fetchColumn();
+                if(!$line||$qty+$already>(int)$line['quantity']||trim($reason)==='')throw new InvalidArgumentException('Choose an ordered product, a valid quantity and a reason.');
+                $name=$line['name'];
                 $ins->execute([$id, $productId ?: null, $name, $qty, $reason ?: null, $userId]);
                 $summaryParts[] = "{$name} (x{$qty})";
                 $reported++;
@@ -432,8 +344,8 @@ if ($method === 'GET') {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-            http_response_code(500);
-            echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+            http_response_code($e instanceof InvalidArgumentException?409:500);
+            echo json_encode(['success' => false, 'error' => $e instanceof InvalidArgumentException?$e->getMessage():'Unable to update this order.']);
         }
     } elseif ($action === 'resend_receipt') {
         if ($role === 'picker') {
@@ -488,8 +400,8 @@ if ($method === 'GET') {
             logger('info', 'ORDERS', "Receipt for order {$idStr} manually re-sent by {$userName}");
             echo json_encode(['success' => true, 'message' => 'Receipt re-sent successfully']);
         } catch (Exception $e) {
-            http_response_code(500);
-            echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+            http_response_code($e instanceof InvalidArgumentException?409:500);
+            echo json_encode(['success' => false, 'error' => $e instanceof InvalidArgumentException?$e->getMessage():'Unable to update this order.']);
         }
     } elseif ($action === 'verify_delivery') {
         if ($role === 'picker') {
@@ -509,8 +421,11 @@ if ($method === 'GET') {
 
         $id = str_replace('ORD-', '', $idStr);
 
+        checkRateLimit($pdo,10,60,'admin_delivery_verify');
         try {
-            $stmt = $pdo->prepare("SELECT delivery_otp, status, delivery_method FROM orders WHERE id = ?");
+
+            $pdo->beginTransaction();
+            $stmt = $pdo->prepare("SELECT delivery_otp, status, delivery_method FROM orders WHERE id = ? FOR UPDATE");
             $stmt->execute([$id]);
             $order = $stmt->fetch();
 
@@ -520,6 +435,7 @@ if ($method === 'GET') {
                 exit;
             }
 
+            if($order['status']!=='shipped'||empty($order['delivery_otp'])){$pdo->rollBack();sendResponse(false,'Only dispatched orders can be completed with a customer code.',null,409);}
             $isPickupOrder = ($order['delivery_method'] ?? 'pickup') === 'pickup';
 
             if ($order['status'] === 'delivered') {
@@ -529,12 +445,14 @@ if ($method === 'GET') {
             }
 
             if (!hash_equals((string)$order['delivery_otp'], (string)$otp)) {
+                $pdo->rollBack();
                 $invalid = $isPickupOrder ? 'Invalid pickup code. Please check with the customer.' : 'Invalid Delivery Code. Please check with the customer.';
+                http_response_code(400);
                 echo json_encode(['success' => false, 'error' => $invalid]);
                 exit;
             }
 
-            ensure_delivered_at_column($pdo);
+
             $updateStmt = $pdo->prepare("UPDATE orders SET status = 'delivered', delivered_at = NOW() WHERE id = ?");
             $updateStmt->execute([$id]);
 
@@ -547,13 +465,16 @@ if ($method === 'GET') {
 
             logger('ok', 'ORDERS', "Order {$idStr} verified and " . ($isPickupOrder ? 'PICKED UP' : 'DELIVERED') . " via code by {$userName}");
 
+            $pdo->prepare("INSERT INTO order_status_logs (order_id,status_key,message) VALUES (?,'delivered','Customer handover verified by staff')")->execute([$id]);
+            $pdo->commit();
             $successMsg = $isPickupOrder ? 'Pickup verified successfully! Order marked as completed.' : 'Delivery verified successfully! Order marked as Delivered.';
             echo json_encode(['success' => true, 'message' => $successMsg]);
         } catch (PDOException $e) {
-            http_response_code(500);
-            echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+            if($pdo->inTransaction())$pdo->rollBack();
+            http_response_code($e instanceof InvalidArgumentException?409:500);
+            echo json_encode(['success' => false, 'error' => $e instanceof InvalidArgumentException?$e->getMessage():'Unable to update this order.']);
         }
-    }
+    } else { sendResponse(false,'Invalid action.',null,400); }
 } else {
     http_response_code(405);
     echo json_encode(['success' => false, 'error' => 'Method not allowed']);

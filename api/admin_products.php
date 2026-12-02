@@ -1,6 +1,8 @@
 <?php
 require_once __DIR__ . '/../app/db.php';
 require_once __DIR__ . '/../app/notifications.php';
+require_once __DIR__ . '/../app/admin_tool_rules.php';
+require_once __DIR__ . '/../app/inventory_utils.php';
 
 header('Content-Type: application/json');
 
@@ -191,28 +193,28 @@ function saveBase64File(string $base64String, array $allowedTypes = ['image/jpeg
         return normalizeLocalPath($base64String);
     }
 
-    $dir = 'uploads/';
+    $dir = __DIR__ . '/uploads/';
     if (!file_exists($dir)) {
         mkdir($dir, 0755, true);
     }
 
     $parts = explode(',', $base64String);
-    if (count($parts) < 2) return $base64String;
+    if (count($parts) < 2) sendResponse(false,'Invalid upload.',null,400);
 
     $data = base64_decode($parts[1]);
-    if (!$data) return $base64String;
+    if (!$data) sendResponse(false,'Invalid upload.',null,400);
 
     // Enforce max decoded size (10 MB)
     if (strlen($data) > 10 * 1024 * 1024) {
         error_log('saveBase64File: rejected oversized upload (' . strlen($data) . ' bytes)');
-        return $base64String;
+        sendResponse(false,'Upload exceeds 10 MB.',null,400);
     }
 
     $finfo = new finfo(FILEINFO_MIME_TYPE);
     $mimeType = $finfo->buffer($data);
 
     if (!in_array($mimeType, $allowedTypes)) {
-        return $base64String;
+        sendResponse(false,'Unsupported file type for this field.',null,400);
     }
 
     $mimeMap = [
@@ -227,10 +229,10 @@ function saveBase64File(string $base64String, array $allowedTypes = ['image/jpeg
     $filepath = $dir . $filename;
 
     if (file_put_contents($filepath, $data)) {
-        return $filepath;
+        return 'uploads/' . $filename;
     }
 
-    return $base64String;
+    sendResponse(false,'Unable to store the uploaded file. Retry before saving.',null,500);
 }
 
 if ($method === 'POST') {
@@ -244,148 +246,38 @@ if ($method === 'POST') {
     }
 
     $action = $decoded['action'] ?? '';
+    if(in_array($action,['create','update'],true)){try{validateCatalogInput($decoded);}catch(InvalidArgumentException $e){sendResponse(false,$e->getMessage(),null,400);}}
+    if($action==='create'&&getUserRole($userId,$pdo)==='marketing'&&((int)$decoded['stock']!==0||!empty($decoded['variants'])))sendResponse(false,'Inventory managers must create variant stock and opening stock.',null,403);
 
-    if ($action === 'bulk_shelving') {
-        $ids = $decoded['product_ids'] ?? [];
-        if (!is_array($ids) || empty($ids)) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'product_ids array is required']);
-            exit;
+    if (in_array($action,['bulk_shelving','bulk_status_update','bulk_category_update','bulk_archive'],true)) {
+        if(in_array($action,['bulk_shelving','bulk_archive'],true))requireRole(['super','store_manager'],$pdo);
+        $ids=$decoded['product_ids']??[];
+        if(!is_array($ids)||!$ids||count($ids)>500)sendResponse(false,'Select between 1 and 500 products.',null,400);
+        try{foreach($ids as &$pid)$pid=adminWholeNumber($pid,'Product ID',1);unset($pid);}catch(InvalidArgumentException $e){sendResponse(false,$e->getMessage(),null,400);}
+        $ids=array_values(array_unique($ids));sort($ids);
+        $args=[];
+        if($action==='bulk_shelving'){
+            $aisle=sanitizeInput($decoded['aisle']??'');$rack=sanitizeInput($decoded['rack']??'');$bin=sanitizeInput($decoded['bin']??'');$location=sanitizeInput($decoded['location']??'');
+            if($error=validateShelvingComponents($aisle,$rack,$bin,$location))sendResponse(false,$error,null,400);
+            $set='aisle=?,rack=?,bin=?,location=?';$args=[$aisle,$rack,$bin,$location];
+        }elseif($action==='bulk_category_update'){
+            $category=trim((string)($decoded['category']??''));if(!$category||mb_strlen($category)>100)sendResponse(false,'Choose a valid category.',null,400);
+            $set='category=?';$args=[$category];
+        }else{
+            $status=$action==='bulk_archive'?'archived':($decoded['status']??'');
+            if(!in_array($status,$action==='bulk_archive'?['archived']:['active','inactive','out_of_stock'],true))sendResponse(false,'Invalid visibility.',null,400);
+            $set='status=?';$args=[$status];
         }
-        $aisle = sanitizeInput($decoded['aisle'] ?? '');
-        $rack = sanitizeInput($decoded['rack'] ?? '');
-        $bin = sanitizeInput($decoded['bin'] ?? '');
-        $location = sanitizeInput($decoded['location'] ?? '');
-        $sErr = validateShelvingComponents($aisle, $rack, $bin, $location);
-        if ($sErr) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'error' => $sErr]);
-            exit;
-        }
-        $ids = array_values(array_unique(array_map('intval', $ids)));
-        $ids = array_filter($ids, function ($pid) {
-            return $pid > 0;
-        });
-        if (empty($ids)) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'No valid product IDs']);
-            exit;
-        }
-        try {
-            $pdo->beginTransaction();
-            
-            // Lock all product rows to prevent race conditions with concurrent updates
-            $placeholders = implode(',', array_fill(0, count($ids), '?'));
-            $lockStmt = $pdo->prepare("SELECT id FROM products WHERE id IN ($placeholders) FOR UPDATE");
-            $lockStmt->execute($ids);
-            
-            $stmt = $pdo->prepare("UPDATE products SET aisle = ?, rack = ?, bin = ?, location = ? WHERE id IN ($placeholders)");
-            $stmt->execute(array_merge([$aisle, $rack, $bin, $location], $ids));
-            $updated = $stmt->rowCount();
-            
-            $pdo->commit();
-            
-            logger('info', 'PRODUCTS', "Bulk shelving update for " . count($ids) . " products by {$userName}");
-            logAdminAudit($pdo, $userId, 'product.bulk_shelving', 'product', implode(',', $ids), [
-                'aisle' => $aisle, 'rack' => $rack, 'bin' => $bin, 'location' => $location,
-            ]);
-            echo json_encode(['success' => true, 'updated' => $updated]);
-        } catch (Exception $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            http_response_code(500);
-            echo json_encode(['success' => false, 'error' => 'Bulk update failed']);
-        }
-        exit;
-    }
-    
-    if ($action === 'bulk_status_update') {
-        $ids = $decoded['product_ids'] ?? [];
-        if (!is_array($ids) || empty($ids)) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'product_ids array is required']);
-            exit;
-        }
-        $newStatus = $decoded['status'] ?? '';
-        if (!in_array($newStatus, ['active', 'out_of_stock'], true)) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'error' => "status must be 'active' or 'out_of_stock'"]);
-            exit;
-        }
-        $ids = array_values(array_unique(array_map('intval', $ids)));
-        $ids = array_filter($ids, function ($pid) { return $pid > 0; });
-        if (empty($ids)) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'No valid product IDs']);
-            exit;
-        }
-        try {
-            $pdo->beginTransaction();
-            $placeholders = implode(',', array_fill(0, count($ids), '?'));
-            $lockStmt = $pdo->prepare("SELECT id FROM products WHERE id IN ($placeholders) FOR UPDATE");
-            $lockStmt->execute($ids);
-
-            $stmt = $pdo->prepare("UPDATE products SET status = ?, version = version + 1 WHERE id IN ($placeholders)");
-            $stmt->execute(array_merge([$newStatus], $ids));
-            $updated = $stmt->rowCount();
-
-            $pdo->commit();
-
-            logger('info', 'PRODUCTS', "Bulk status update ({$newStatus}) for " . count($ids) . " products by {$userName}");
-            logAdminAudit($pdo, $userId, 'product.bulk_status_update', 'product', implode(',', $ids), ['status' => $newStatus]);
-            echo json_encode(['success' => true, 'updated' => $updated]);
-        } catch (Exception $e) {
-            if ($pdo->inTransaction()) $pdo->rollBack();
-            http_response_code(500);
-            echo json_encode(['success' => false, 'error' => 'Bulk status update failed']);
-        }
-        exit;
+        try{
+            $pdo->beginTransaction();$marks=implode(',',array_fill(0,count($ids),'?'));
+            $st=$pdo->prepare("SELECT id,version FROM products WHERE id IN ($marks) ORDER BY id FOR UPDATE");$st->execute($ids);$locked=$st->fetchAll(PDO::FETCH_ASSOC);
+            if(count($locked)!==count($ids))throw new InvalidArgumentException('Some products no longer exist. Refresh the catalog.');
+            foreach($locked as $row)if(!isset($decoded['expected_versions'][(string)$row['id']])||(int)$decoded['expected_versions'][(string)$row['id']]!==(int)$row['version'])throw new InvalidArgumentException('A selected product changed. Refresh before applying this action.');
+            $st=$pdo->prepare("UPDATE products SET $set,version=COALESCE(version,0)+1 WHERE id IN ($marks)");$st->execute(array_merge($args,$ids));$updated=$st->rowCount();$pdo->commit();
+            logAdminAudit($pdo,$userId,'product.'.$action,'product',implode(',',$ids),['values'=>$args]);sendResponse(true,'Products updated.',['updated'=>$updated]);
+        }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();sendResponse(false,$e instanceof InvalidArgumentException?$e->getMessage():'Unable to update products.',null,$e instanceof InvalidArgumentException?409:500);}
     }
 
-    if ($action === 'bulk_category_update') {
-        $ids = $decoded['product_ids'] ?? [];
-        if (!is_array($ids) || empty($ids)) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'product_ids array is required']);
-            exit;
-        }
-        $newCategory = sanitizeInput($decoded['category'] ?? '');
-        if (empty($newCategory)) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'category is required']);
-            exit;
-        }
-        $ids = array_values(array_unique(array_map('intval', $ids)));
-        $ids = array_filter($ids, function ($pid) { return $pid > 0; });
-        if (empty($ids)) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'No valid product IDs']);
-            exit;
-        }
-        try {
-            $pdo->beginTransaction();
-            $placeholders = implode(',', array_fill(0, count($ids), '?'));
-            $lockStmt = $pdo->prepare("SELECT id FROM products WHERE id IN ($placeholders) FOR UPDATE");
-            $lockStmt->execute($ids);
-
-            $stmt = $pdo->prepare("UPDATE products SET category = ?, version = version + 1 WHERE id IN ($placeholders)");
-            $stmt->execute(array_merge([$newCategory], $ids));
-            $updated = $stmt->rowCount();
-
-            $pdo->commit();
-
-            logger('info', 'PRODUCTS', "Bulk category update ({$newCategory}) for " . count($ids) . " products by {$userName}");
-            logAdminAudit($pdo, $userId, 'product.bulk_category_update', 'product', implode(',', $ids), ['category' => $newCategory]);
-            echo json_encode(['success' => true, 'updated' => $updated]);
-        } catch (Exception $e) {
-            if ($pdo->inTransaction()) $pdo->rollBack();
-            http_response_code(500);
-            echo json_encode(['success' => false, 'error' => 'Bulk category update failed']);
-        }
-        exit;
-    }
-    
     $name = sanitizeInput($decoded['name'] ?? '');
     $category = sanitizeInput($decoded['category'] ?? '');
     if (empty($category)) $category = 'Gadgets';
@@ -397,6 +289,7 @@ if ($method === 'POST') {
     $colors = $decoded['colors'] ?? '[]';
     $specs = $decoded['specs'] ?? '{}';
     $included = $decoded['included'] ?? '[]';
+    foreach(['colors','specs','included'] as $jsonField)if(is_array($$jsonField))$$jsonField=json_encode($$jsonField,JSON_THROW_ON_ERROR);
     $directions = $decoded['directions'] ?? '';
     $product_code = normalizeProductCode(sanitizeInput($decoded['product_code'] ?? ''));
     $location = sanitizeInput($decoded['location'] ?? '');
@@ -448,7 +341,7 @@ if ($method === 'POST') {
 
         try {
             $pdo->beginTransaction();
-            $status = ($stock > 0) ? 'active' : 'out_of_stock';
+            $status = $decoded['status'] ?? 'active';
             $stmt = $pdo->prepare("INSERT INTO products (name, category, price, discount_percent, sale_ends_at, datasheet_url, stock_quantity, rating, description, image_url, gallery, colors, specs, included, directions, product_code, location, aisle, rack, bin, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
             $stmt->execute([$name, $category, $price, $discount_percent, $sale_ends_at, $datasheet_url, $stock, $rating, $description, $image_url, $gallery_json, $colors, $specs, $included, $directions_url, $product_code, $location, $aisle, $rack, $bin, $status]);
             $productId = $pdo->lastInsertId();
@@ -456,13 +349,14 @@ if ($method === 'POST') {
             if (is_array($variants)) {
                 $varStmt = $pdo->prepare("INSERT INTO product_variants (product_id, sku, attributes, price_modifier, stock_quantity, image_url) VALUES (?, ?, ?, ?, ?, ?)");
                 foreach ($variants as $v) {
-                    $attr = is_string($v['attributes']) ? $v['attributes'] : json_encode($v['attributes'] ?? []);
+                    $attr = is_string($v['attributes']??null) ? $v['attributes'] : json_encode($v['attributes'] ?? []);
                     $varStmt->execute([$productId, sanitizeInput($v['sku'] ?? ''), $attr, (float)($v['price_modifier'] ?? 0), (int)($v['stock_quantity'] ?? 0), sanitizeInput($v['image_url'] ?? '')]);
                 }
             }
 
             $pdo->commit();
             
+            try {
             if ($stock < 10) {
                 $throttleStmt = $pdo->prepare("SELECT id FROM notifications WHERE title = ? AND created_at >= NOW() - INTERVAL 1 DAY LIMIT 1");
                 $throttleStmt->execute(["Low Stock Alert: {$name}"]);
@@ -472,6 +366,7 @@ if ($method === 'POST') {
                 }
             }
 
+            } catch(Throwable $notificationError) { error_log('Product saved; low-stock notification failed.'); }
             logger('info', 'PRODUCTS', "New product created: {$name} (ID: {$productId}) by {$userName}");
             logAdminAudit($pdo, $userId, 'product.create', 'product', (string)$productId, [
                 'name' => $name,
@@ -517,7 +412,7 @@ if ($method === 'POST') {
         }
 
         try {
-            $stmt = $pdo->prepare("SELECT image_url, gallery, directions, version FROM products WHERE id = ?");
+            $stmt = $pdo->prepare("SELECT image_url, gallery, directions, version, stock_quantity FROM products WHERE id = ?");
             $stmt->execute([$id]);
             $oldProduct = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -528,10 +423,23 @@ if ($method === 'POST') {
             }
 
             $pdo->beginTransaction();
-            // Manual status sync during update
-            $newStatus = ($stock > 0) ? 'active' : 'out_of_stock';
-            $stmt = $pdo->prepare("UPDATE products SET name = ?, category = ?, price = ?, discount_percent = ?, sale_ends_at = ?, datasheet_url = ?, stock_quantity = ?, rating = ?, description = ?, image_url = ?, gallery = ?, colors = ?, specs = ?, included = ?, directions = ?, product_code = ?, location = ?, aisle = ?, rack = ?, bin = ?, status = ?, version = version + 1 WHERE id = ? AND version = ?");
-            $stmt->execute([$name, $category, $price, $discount_percent, $sale_ends_at, $datasheet_url, $stock, $rating, $description, $image_url, $gallery_json, $colors, $specs, $included, $directions_url, $product_code, $location, $aisle, $rack, $bin, $newStatus, $id, $oldProduct['version']]);
+            $check=$pdo->prepare('SELECT version,stock_quantity,aisle,rack,bin,location FROM products WHERE id=? FOR UPDATE');$check->execute([$id]);$locked=$check->fetch(PDO::FETCH_ASSOC);
+            if(!$locked){$pdo->rollBack();sendResponse(false,'Product no longer exists. Refresh the catalog.',null,409);}
+            if(!isset($decoded['expected_version'],$decoded['expected_physical_stock'])||(int)$decoded['expected_version']!==(int)$locked['version']||(int)$decoded['expected_physical_stock']!==(int)$locked['stock_quantity']){$pdo->rollBack();sendResponse(false,'This product changed while you were editing. Reload it before saving.',null,409);}
+            if(getUserRole($userId,$pdo)==='marketing'&&$stock!==(int)$locked['stock_quantity']){$pdo->rollBack();sendResponse(false,'Only inventory managers can change physical stock.',null,403);}
+            if(getUserRole($userId,$pdo)==='marketing'){
+                foreach(['aisle'=>$aisle,'rack'=>$rack,'bin'=>$bin,'location'=>$location] as $key=>$value)if($value!==($locked[$key]??'')){$pdo->rollBack();sendResponse(false,'Only inventory managers can change shelving.',null,403);}
+                $st=$pdo->prepare('SELECT * FROM product_variants WHERE product_id=? ORDER BY id');$st->execute([$id]);$existing=$st->fetchAll(PDO::FETCH_ASSOC);
+                $stockById=[];foreach($existing as $v)$stockById[(int)$v['id']]=(int)$v['stock_quantity'];
+                if(count($variants)!==count($existing)){$pdo->rollBack();sendResponse(false,'Only inventory managers can add or remove variants.',null,403);}
+                foreach($variants as $v)if(!isset($stockById[(int)($v['id']??0)])||$stockById[(int)$v['id']]!==(int)$v['stock_quantity']){$pdo->rollBack();sendResponse(false,'Only inventory managers can change variant stock.',null,403);}
+            }
+            $reserved=max(0,(int)$locked['stock_quantity']-getAvailableStock($id,$pdo));
+            if($stock<$reserved){$pdo->rollBack();sendResponse(false,'Physical stock cannot be lower than active reservations.',null,409);}
+            // Explicit catalog visibility is independent from stock availability.
+            $newStatus = $decoded['status'] ?? 'active';
+            $stmt = $pdo->prepare("UPDATE products SET name = ?, category = ?, price = ?, discount_percent = ?, sale_ends_at = ?, datasheet_url = ?, stock_quantity = ?, rating = ?, description = ?, image_url = ?, gallery = ?, colors = ?, specs = ?, included = ?, directions = ?, product_code = ?, location = ?, aisle = ?, rack = ?, bin = ?, status = ?, version = COALESCE(version,0) + 1 WHERE id = ?");
+            $stmt->execute([$name, $category, $price, $discount_percent, $sale_ends_at, $datasheet_url, $stock, $rating, $description, $image_url, $gallery_json, $colors, $specs, $included, $directions_url, $product_code, $location, $aisle, $rack, $bin, $newStatus, $id]);
             
             if ($stmt->rowCount() === 0) {
                 $pdo->rollBack();
@@ -540,36 +448,15 @@ if ($method === 'POST') {
                 exit;
             }
 
-            if ($oldProduct) {
-                $uploadsDir = realpath(__DIR__ . '/uploads');
-
-                $safeUnlink = function(?string $path) use ($uploadsDir): void {
-                    if (!$path) return;
-                    $real = realpath($path);
-                    if ($real && $uploadsDir && str_starts_with($real, $uploadsDir) && is_file($real)) {
-                        unlink($real);
-                    }
-                };
-
-                if ($image_url !== $oldProduct['image_url']) $safeUnlink($oldProduct['image_url']);
-                if ($directions_url !== $oldProduct['directions']) $safeUnlink($oldProduct['directions']);
-                
-                $oldGallery = json_decode($oldProduct['gallery'] ?? '[]', true);
-                $newGallery = json_decode($gallery_json, true);
-                if (is_array($oldGallery) && is_array($newGallery)) {
-                    foreach ($oldGallery as $oldImg) {
-                        if ($oldImg && !in_array($oldImg, $newGallery)) $safeUnlink($oldImg);
-                    }
-                }
-            }
-
             if (is_array($variants)) {
-                $pdo->prepare("DELETE FROM product_variants WHERE product_id = ?")->execute([$id]);
-                $varStmt = $pdo->prepare("INSERT INTO product_variants (product_id, sku, attributes, price_modifier, stock_quantity, image_url) VALUES (?, ?, ?, ?, ?, ?)");
-                foreach ($variants as $v) {
-                    $attr = is_string($v['attributes']) ? $v['attributes'] : json_encode($v['attributes'] ?? []);
-                    $varStmt->execute([$id, sanitizeInput($v['sku'] ?? ''), $attr, (float)($v['price_modifier'] ?? 0), (int)($v['stock_quantity'] ?? 0), sanitizeInput($v['image_url'] ?? '')]);
+                $keep=[];
+                foreach($variants as $v){
+                    $attr=is_string($v['attributes']??null)?$v['attributes']:json_encode($v['attributes']??[]);
+                    $args=[sanitizeInput($v['sku']??''),$attr,(float)($v['price_modifier']??0),(int)($v['stock_quantity']??0),sanitizeInput($v['image_url']??'')];
+                    if(!empty($v['id'])){$owned=$pdo->prepare('SELECT id FROM product_variants WHERE id=? AND product_id=?');$owned->execute([(int)$v['id'],$id]);if(!$owned->fetchColumn()){$pdo->rollBack();sendResponse(false,'A variant no longer belongs to this product. Reload before saving.',null,409);}$st=$pdo->prepare('UPDATE product_variants SET sku=?,attributes=?,price_modifier=?,stock_quantity=?,image_url=? WHERE id=? AND product_id=?');$st->execute(array_merge($args,[(int)$v['id'],$id]));$keep[]=(int)$v['id'];}
+                    else{$st=$pdo->prepare('INSERT INTO product_variants (sku,attributes,price_modifier,stock_quantity,image_url,product_id) VALUES (?,?,?,?,?,?)');$st->execute(array_merge($args,[$id]));$keep[]=(int)$pdo->lastInsertId();}
                 }
+                $sql='DELETE FROM product_variants WHERE product_id=?';$args=[$id];if($keep){$sql.=' AND id NOT IN ('.implode(',',array_fill(0,count($keep),'?')).')';$args=array_merge($args,$keep);}$pdo->prepare($sql)->execute($args);
             }
 
             $pdo->commit();
@@ -593,78 +480,14 @@ if ($method === 'POST') {
             echo json_encode(['success' => false, 'error' => 'Failed to update product.']);
         }
     } elseif ($action === 'delete') {
-        $role = getUserRole($userId, $pdo);
-        if ($role === 'marketing') {
-            http_response_code(403);
-            echo json_encode(['success' => false, 'error' => 'Permission denied. Marketing role cannot delete products.']);
-            exit;
-        }
-        $id = (int)($decoded['id'] ?? 0);
-        if (!$id) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'Product ID is required']);
-            exit;
-        }
-
-        try {
-            // Check if product is tied to any historical orders
-            $checkStmt = $pdo->prepare("SELECT COUNT(*) FROM order_items WHERE product_id = ?");
-            $checkStmt->execute([$id]);
-            $orderCount = (int)$checkStmt->fetchColumn();
-
-            $stmt = $pdo->prepare("SELECT image_url, gallery, directions FROM products WHERE id = ?");
-            $stmt->execute([$id]);
-            $product = $stmt->fetch(PDO::FETCH_ASSOC);
-
-            if ($orderCount === 0) {
-                // SCENARIO A: No orders -> Full Hard Delete + Server Wipe
-                if ($product) {
-                    $uploadsDir = realpath(__DIR__ . '/uploads');
-                    $safeUnlink = function(?string $path) use ($uploadsDir): void {
-                        if (!$path) return;
-                        $real = realpath($path);
-                        if ($real && $uploadsDir && str_starts_with($real, $uploadsDir) && is_file($real)) unlink($real);
-                    };
-
-                    $filesToDelete = [$product['image_url'], $product['directions']];
-                    $gallery = json_decode($product['gallery'] ?? '[]', true);
-                    if (is_array($gallery)) $filesToDelete = array_merge($filesToDelete, $gallery);
-                    foreach ($filesToDelete as $file) {
-                        $safeUnlink($file);
-                    }
-                }
-                $pdo->prepare("DELETE FROM products WHERE id = ?")->execute([$id]);
-                logger('warn', 'PRODUCTS', "Product hard-deleted (ID: {$id}) by {$userName} - No historical orders found.");
-                logAdminAudit($pdo, $userId, 'product.hard_delete', 'product', (string)$id, []);
-                echo json_encode(['success' => true, 'message' => 'Product and all files securely deleted.']);
-
-            } else {
-                // SCENARIO B: Has orders -> Soft Delete (Archive) + Media Pruning
-                $uploadsDir = realpath(__DIR__ . '/uploads');
-                $safeUnlink = function(?string $path) use ($uploadsDir): void {
-                    if (!$path) return;
-                    $real = realpath($path);
-                    if ($real && $uploadsDir && str_starts_with($real, $uploadsDir) && is_file($real)) unlink($real);
-                };
-                if ($product) {
-                    $filesToPrune = [$product['directions']];
-                    $gallery = json_decode($product['gallery'] ?? '[]', true);
-                    if (is_array($gallery)) $filesToPrune = array_merge($filesToPrune, $gallery);
-                    foreach ($filesToPrune as $file) {
-                        $safeUnlink($file);
-                    }
-                }
-                // Keep image_url for history, clear gallery/directions to save DB space
-                $pdo->prepare("UPDATE products SET status = 'archived', gallery = '[]', directions = NULL WHERE id = ?")->execute([$id]);
-                logger('warn', 'PRODUCTS', "Product archived/soft-deleted with media pruning (ID: {$id}) by {$userName}");
-                logAdminAudit($pdo, $userId, 'product.archive', 'product', (string)$id, ['status' => 'archived', 'pruned' => true]);
-                echo json_encode(['success' => true, 'message' => 'Product archived. Gallery and manuals pruned to save storage.']);
-            }
-        } catch (PDOException $e) {
-            error_log("Product deletion failed: " . $e->getMessage());
-            http_response_code(500);
-            echo json_encode(['success' => false, 'error' => 'Failed to delete product.']);
-        }
+        requireRole(['super','store_manager'],$pdo);
+        $id=(int)($decoded['id']??0);
+        if(!$id)sendResponse(false,'Product ID is required',null,400);
+        $st=$pdo->prepare("UPDATE products SET status='archived',version=COALESCE(version,0)+1 WHERE id=? AND COALESCE(version,0)=?");
+        $st->execute([$id,(int)($decoded['expected_version']??-1)]);
+        if(!$st->rowCount())sendResponse(false,'Product changed or no longer exists. Reload before archiving.',null,409);
+        logAdminAudit($pdo,$userId,'product.archive','product',(string)$id,[]);
+        sendResponse(true,'Product archived; stock, media and order history retained.');
     } else {
         http_response_code(400);
         echo json_encode(['success' => false, 'error' => 'Invalid action']);
