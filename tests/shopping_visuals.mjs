@@ -50,16 +50,6 @@ function Harness(){
 }
 createRoot(document.getElementById('root')).render(<Harness/>);`;
 
-const admin = `
-import React from 'react';
-import {createRoot} from 'react-dom/client';
-import CMSManager from './src/pages/CMSManager';
-import {ConfirmProvider} from './src/context/ConfirmContext';
-import {sanitizeEditorHtml} from './src/utils/sanitizeEditorHtml';
-import './src/index.css';
-window.sanitizeEditorHtml=sanitizeEditorHtml;
-createRoot(document.getElementById('root')).render(<ConfirmProvider><CMSManager/></ConfirmProvider>);`;
-
 async function freePort() {
   const server = createServer();
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -109,6 +99,8 @@ try {
   for(const dark of [false,true]) {
    await p.evaluate(d=>document.body.classList.toggle('dark-mode',d),dark);
    await p.evaluate(()=>scrollTo(0,0));await p.waitForTimeout(150);
+   // Stress a long checkout form as well as an overflowing summary.
+   if(mode==='checkout')await p.locator('.form-section').evaluate(e=>e.style.minHeight='1800px');
    const initial=await panel.boundingBox();assert.ok(initial.y>16);
    await p.evaluate(y=>scrollTo(0,y),initial.y+120);await p.waitForTimeout(150);
    assert.ok(Math.abs((await panel.boundingBox()).y-16)<2,mode+' sticks at 16px');
@@ -121,7 +113,7 @@ try {
   }
  }
  await p.goto(app.origin+'/audit-harness.html?case=shop',{waitUntil:'domcontentloaded'});await p.locator('.store-discount-badge').first().waitFor();
- const cards=p.locator('.store-product-card');assert.equal(await cards.nth(1).locator('.store-discount-badge').count(),0,'expired discount has no badge');
+ const cards=p.locator('.store-product-card');assert.equal(await cards.filter({has:p.getByText('Audit Product 2',{exact:true})}).locator('.store-discount-badge').count(),0,'expired discount has no badge');
  for(const dark of [false,true]) {
   await p.evaluate(d=>document.body.classList.toggle('dark-mode',d),dark);
   const badge=p.locator('.store-discount-badge').first();assert.match(await badge.innerText(),/20%/);

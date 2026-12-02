@@ -145,4 +145,4 @@ No settings are deleted by this review. Before removal, audit stored values and 
 
 ## Validation and limits
 
-Regression coverage includes forged prices/totals and inactive products, existing coupon/delivery/payment/ownership cases, and isolated settings-validator defaults/malformed-input tests. Browser checks cover badge colours/expiry and desktop/mobile summary positioning. No real charge, message delivery or production order is triggered. The open findings above remain work to do; passing these tests does not establish that every route is secure.
+Regression coverage includes forged prices/totals and inactive products, existing coupon/delivery/payment/ownership cases, and isolated settings-validator defaults/malformed-input tests. An isolated browser check is included for badge colours/expiry and desktop/mobile summary positioning; its local Vite navigation timed out, so visual verification is pending. No real charge, message delivery or production order is triggered. The open findings above remain work to do; passing these tests does not establish that every route is secure.
