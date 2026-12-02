@@ -1,6 +1,7 @@
 import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
+import AdminHeader from './components/AdminHeader';
 import { API_BASE_URL, fetchSuperSettings } from './services/api';
 
 
@@ -134,6 +135,27 @@ const AdminToasts = () => {
 const ProtectedLayout = ({ children, requireSuper = false }) => {
   const { isAuthenticated, user, logout, loading } = useAuth();
   const [isMaintenance, setIsMaintenance] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
+  useEffect(()=>{
+    if(!navOpen)return;
+    const previous=document.activeElement, panel=document.getElementById('admin-navigation'), workspace=document.querySelector('.admin-workspace');
+    const overflow=document.body.style.overflow;
+    if(workspace)workspace.inert=true;
+    document.body.style.overflow='hidden';
+    panel?.querySelector('button,input,a')?.focus();
+    const close=e=>{
+      if(e.key==='Escape')setNavOpen(false);
+      if(e.key==='Tab'){
+        const focusable=[...panel.querySelectorAll('a,button,input')].filter(el=>el.getClientRects().length&&!el.disabled);
+        const first=focusable[0],last=focusable.at(-1);
+        if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}
+        else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}
+      }
+    };
+    const resize=()=>{if(innerWidth>900)setNavOpen(false);};
+    window.addEventListener('keydown',close);window.addEventListener('resize',resize);
+    return()=>{window.removeEventListener('keydown',close);window.removeEventListener('resize',resize);if(workspace)workspace.inert=false;document.body.style.overflow=overflow;previous?.focus();};
+  },[navOpen]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -141,7 +163,7 @@ const ProtectedLayout = ({ children, requireSuper = false }) => {
       try {
         const data = await fetchSuperSettings();
         if (data && data.success) {
-          if (data.data?.maintenance && user?.role !== 'super') {
+          if (data.data?.maintenanceMode && user?.role !== 'super') {
             setIsMaintenance(true);
           }
         }
@@ -185,10 +207,9 @@ const ProtectedLayout = ({ children, requireSuper = false }) => {
 
   return (
     <div className="admin-layout">
-      <Sidebar />
-      <main className="admin-main">
-        {children}
-      </main>
+      <a className="admin-skip-link" href="#admin-content">Skip to content</a>
+      <Sidebar open={navOpen} onClose={()=>setNavOpen(false)}/>
+      <div className="admin-workspace"><AdminHeader navOpen={navOpen} onToggleNav={()=>setNavOpen(v=>!v)}/><main id="admin-content" className="admin-main" tabIndex={-1}>{children}</main></div>
     </div>
   );
 };
@@ -207,11 +228,11 @@ const RouteLoader = ({ children }) => (
 
 // ─── App Content ─────────────────────────────────────────────────────────────
 function AppContent() {
-  const { settings, siteName, primaryColor, fontFamily, loading: settingsLoading } = useAdminSettings();
+  const { siteName, primaryColor, fontFamily } = useAdminSettings();
 
   const [isDarkMode, setIsDarkMode] = useState(() => {
     const saved = localStorage.getItem('darkMode');
-    return saved !== null ? JSON.parse(saved) : false;
+    return saved === 'true';
   });
 
   // Apply dark mode
@@ -248,6 +269,7 @@ function AppContent() {
 
   // Remove local legacy theme sync
   useEffect(() => {
+    document.body.classList.add('admin-refresh');
     document.body.classList.remove('theme-yellow', 'theme-green', 'theme-purple');
   }, []);
 
@@ -255,7 +277,7 @@ function AppContent() {
   useEffect(() => {
     const handleStorageChange = () => {
       const saved = localStorage.getItem('darkMode');
-      if (saved !== null) setIsDarkMode(JSON.parse(saved));
+      if (saved !== null) setIsDarkMode(saved === 'true');
     };
     window.addEventListener('storage', handleStorageChange);
     window.addEventListener('themeChange', handleStorageChange);
@@ -284,15 +306,6 @@ function AppContent() {
 
   return (
     <Router basename="/admin">
-      <div className="mobile-restriction">
-        <div style={{ fontSize: '48px', marginBottom: '20px' }}>🖥️</div>
-        <h2>Desktop or Tablet Required</h2>
-        <p>The Admin Dashboard is optimized for larger screens only.</p>
-        <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginTop: '8px' }}>
-          Please access this URL from a tablet (landscape), laptop, or desktop computer (min-width: 1024px).
-        </p>
-      </div>
-
       <Routes>
         <Route path="/login" element={<RouteLoader><Login /></RouteLoader>} />
 

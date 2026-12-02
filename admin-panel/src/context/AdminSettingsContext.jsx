@@ -77,7 +77,7 @@ export const AdminSettingsProvider = ({ children }) => {
       refreshSettings,
       siteName: settings?.siteName || 'ElectroCom',
       siteEmail: settings?.siteEmail || 'support@electrocom.gh',
-      primaryColor: settings?.primaryColor || '#3B82F6',
+      primaryColor: settings?.primaryColor || '#356b8f',
       fontFamily: settings?.fontFamily || 'Inter',
       logoUrl: settings?.siteLogoUrl
         ? formatImageUrl(settings.siteLogoUrl)

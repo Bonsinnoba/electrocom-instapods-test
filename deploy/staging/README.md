@@ -111,3 +111,17 @@ is a separate step. No cron workers have been scheduled yet.
 Oracle's **public subnet security list** must allow stateful inbound TCP ports
 80 and 443 from `0.0.0.0/0`. The Ubuntu host permits those ports as well. Database
 port 3306 and the internal Apache port are not published on the host.
+
+
+### Admin policy migration (release 2 December 2026)
+
+After building the updated app image and before replacing the running app:
+
+```sh
+sudo docker compose run --rm --no-deps app php tools/migrate_settings_policy.php --apply
+sudo docker compose up -d app
+```
+
+The CLI-only migration archives the existing settings and promotion row under `admin-policy-v1` in `settings_policy_archive`. It preserves environment-backed contact details, combines the former promotion switches, and leaves saved slides and business records intact. Re-running it does not modify data again. Legacy branding/security knobs are ignored by the versioned policy in `app/site_policy.php`, and their write APIs are retired. Keep the archive when rolling back; restore affected values from it together with the previous image.
+
+`APP_DEBUG`, `API_RATE_LIMIT` and `REQUIRE_EMAIL_VERIFICATION` are deployment-owned. Configure message delivery before enabling email verification. A backup-frequency field or an admin-2FA checkbox is no longer displayed; neither was an implemented scheduler/protection. Set up those capabilities through operations rather than treating the removed controls as working features.

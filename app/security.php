@@ -1156,58 +1156,10 @@ if (!function_exists('getCSRFTokenFromRequest')) {
 if (!function_exists('isDebugEnabled')) {
     function isDebugEnabled(): bool
     {
-        // Static cache: once resolved per PHP process, never re-query.
-        static $cached = null;
-        if ($cached !== null) {
-            return $cached;
-        }
-
-        // 1. Prefer the already-cached merged settings (avoids a dedicated DB query)
-        if (function_exists('eh_merged_super_settings')) {
-            try {
-                $settings = eh_merged_super_settings();
-                if (isset($settings['debugMode'])) {
-                    $cached = filter_var($settings['debugMode'], FILTER_VALIDATE_BOOLEAN);
-                    return $cached;
-                }
-            } catch (Exception $e) {
-                // Fall through to direct DB lookup
-            }
-        }
-
-        // 2. Direct DB fallback (only if brand_settings.php not loaded yet)
-        global $pdo;
-        if (isset($pdo) && $pdo instanceof PDO) {
-            try {
-                $stmt = $pdo->prepare("SELECT setting_value FROM site_settings WHERE setting_key = 'debugMode' LIMIT 1");
-                $stmt->execute();
-                $val = $stmt->fetchColumn();
-                if ($val !== false) {
-                    $cached = filter_var($val, FILTER_VALIDATE_BOOLEAN);
-                    return $cached;
-                }
-            } catch (Exception $e) {
-                // DB query failed, fall through to JSON
-            }
-        }
-
-        // 3. JSON file fallback (last resort)
-        $settingsFile = dirname(__DIR__) . '/api/data/super_settings.json';
-        if (file_exists($settingsFile)) {
-            $settings = json_decode(file_get_contents($settingsFile), true);
-            if (isset($settings['debugMode'])) {
-                $cached = filter_var($settings['debugMode'], FILTER_VALIDATE_BOOLEAN);
-                return $cached;
-            }
-        }
-
-        $cached = false;
-        return $cached;
+        // A database row or browser setting cannot enable diagnostic output.
+        return filter_var(getenv('APP_DEBUG') ?: 'false', FILTER_VALIDATE_BOOLEAN);
     }
 }
-
-
-
 
 /**
  * Get Effective Price

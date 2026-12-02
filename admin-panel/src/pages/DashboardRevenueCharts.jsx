@@ -21,10 +21,10 @@ export default function DashboardRevenueCharts({
   formatChartTick,
 }) {
   return (
-    <div className="card glass" style={{ gridColumn: 'span 2', padding: '32px' }}>
+    <div className="card dashboard-revenue-chart" style={{ gridColumn: 'span 2', padding: '32px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
         <div>
-          <h3 style={{ fontSize: '18px', fontWeight: 800 }}>Economic Velocity</h3>
+          <h3 style={{ fontSize: '18px', fontWeight: 800 }}>Revenue over time</h3>
           <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Revenue trends across selected period</p>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -101,8 +101,8 @@ export default function DashboardRevenueCharts({
                   return Number.isNaN(d.getTime()) ? label : d.toLocaleDateString();
                 }}
               />
-              <Area type="monotone" dataKey="online_revenue" stroke="var(--accent-blue)" strokeWidth={2.5} fill="url(#onlineFill)" />
-              <Area type="monotone" dataKey="pos_revenue" stroke="var(--accent-gold)" strokeWidth={2.5} fill="url(#posFill)" />
+              <Area isAnimationActive={false} type="monotone" dataKey="online_revenue" stroke="var(--accent-blue)" strokeWidth={2.5} fill="url(#onlineFill)" />
+              <Area isAnimationActive={false} type="monotone" dataKey="pos_revenue" stroke="var(--accent-gold)" strokeWidth={2.5} fill="url(#posFill)" />
             </AreaChart>
           ) : (
             <BarChart data={filteredRevenueChart}>
@@ -132,12 +132,12 @@ export default function DashboardRevenueCharts({
                   return [`GH₵ ${Number(value || 0).toLocaleString()}`, ctx?.payload?._isFilled ? `${baseLabel} (auto-filled)` : baseLabel];
                 }}
               />
-              <Bar dataKey="online_revenue" fill="var(--accent-blue)" radius={[6, 6, 0, 0]} barSize={10} maxBarSize={12}>
+              <Bar isAnimationActive={false} dataKey="online_revenue" fill="var(--accent-blue)" radius={[6, 6, 0, 0]} barSize={10} maxBarSize={12}>
                 {filteredRevenueChart.map((entry, idx) => (
                   <Cell key={`online-cell-${idx}`} fill={entry._isFilled ? 'rgba(var(--accent-blue-rgb), 0.35)' : 'var(--accent-blue)'} />
                 ))}
               </Bar>
-              <Bar dataKey="pos_revenue" fill="var(--accent-gold)" radius={[6, 6, 0, 0]} barSize={10} maxBarSize={12}>
+              <Bar isAnimationActive={false} dataKey="pos_revenue" fill="var(--accent-gold)" radius={[6, 6, 0, 0]} barSize={10} maxBarSize={12}>
                 {filteredRevenueChart.map((entry, idx) => (
                   <Cell key={`pos-cell-${idx}`} fill={entry._isFilled ? 'rgba(251, 191, 36, 0.35)' : 'var(--accent-gold)'} />
                 ))}

@@ -297,6 +297,40 @@ class Regression(unittest.TestCase):
                 self.assertEqual(self.sql('SELECT COUNT(*) FROM orders')[0][0], 0)
                 self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0], 10)
 
+    def test_policy_migration_archives_and_consolidates_visibility_once(self):
+        self.sql('CREATE TABLE site_settings (setting_key VARCHAR(100),setting_value TEXT,value_type VARCHAR(20),category VARCHAR(20),is_public INTEGER)')
+        self.sql("INSERT INTO site_settings (setting_key,setting_value) VALUES ('flashSaleBannerEnabled','true'),('primaryColor','#ff0000')")
+        self.sql('CREATE TABLE flash_sale_banner_settings (id INTEGER PRIMARY KEY,is_enabled INTEGER,include_promotion_items INTEGER,low_stock_enabled INTEGER,new_arrivals_days INTEGER,promotion_enabled INTEGER)')
+        self.sql('INSERT INTO flash_sale_banner_settings VALUES (1,1,0,1,30,1)')
+        directory=self.site/'tools'
+        directory.mkdir(exist_ok=True)
+        script=directory/'migrate_settings_policy.php'
+        shutil.copy2(ROOT/'tools/migrate_settings_policy.php',script)
+        env=os.environ.copy()
+        env['ELECTROCOM_TEST_DB']=str(self.dbfile)
+        env['SITE_EMAIL']='before@example.invalid'
+        if ARGS.mysql_client:
+            env['ELECTROCOM_TEST_MYSQL_DSN']=f'mysql:host=127.0.0.1;port={ARGS.mysql_port};dbname={self.database};charset=utf8mb4'
+        else:
+            env.pop('ELECTROCOM_TEST_MYSQL_DSN',None)
+        for run in range(2):
+            result=subprocess.run(self.php+['-d','extension=pdo_sqlite',str(script),'--apply'],env=env,capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            self.assertEqual(self.sql('SELECT is_enabled,include_promotion_items,low_stock_enabled,new_arrivals_days FROM flash_sale_banner_settings'),[(0,1,0,7)])
+            self.assertEqual(self.sql('SELECT COUNT(*) FROM settings_policy_archive'),[(1,)])
+        snapshot=json.loads(self.sql('SELECT snapshot_json FROM settings_policy_archive')[0][0])
+        self.assertEqual(snapshot['promotion_settings']['include_promotion_items'],0)
+        self.assertEqual(self.sql("SELECT setting_value FROM site_settings WHERE setting_key='primaryColor'")[0][0],'#ff0000')
+
+    def test_versioned_brand_asset_serves_only_the_pinned_image(self):
+        conn=http.client.HTTPConnection('127.0.0.1',self.port,timeout=10)
+        conn.request('GET','/api/brand_asset.php?path=../app/.env')
+        response=conn.getresponse()
+        self.assertEqual(response.status,200)
+        self.assertEqual(response.getheader('Content-Type'),'image/png')
+        self.assertTrue(response.read().startswith(bytes([137,80,78,71])))
+        conn.close()
+
     def test_checkout_ignores_forged_browser_price_and_total(self):
         order = self.checkout(items=[{'id': 1, 'quantity': 2, 'price': 0.01}], total_amount=0.02)
         self.assertEqual(self.sql('SELECT total_amount FROM orders WHERE id=?', (order['order_id'],))[0][0], 200)

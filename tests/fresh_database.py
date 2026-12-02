@@ -87,20 +87,34 @@ class FreshDatabase(unittest.TestCase):
         self.assertEqual(status, 200, body)
         self.assertIn('"name":"A"', body)
 
+    def test_policy_migration_archives_once_and_preserves_disabled_promotions(self):
+        self.sql("UPDATE flash_sale_banner_settings SET is_enabled=1,include_promotion_items=0,low_stock_enabled=1 WHERE id=1")
+        env=self.install_env.copy()
+        env.update(JWT_SECRET=harness.SECRET.decode(), APP_ENV='production', DB_AUTO_REPAIR='false')
+        command=self.php+[str(ROOT/'tools/migrate_settings_policy.php'),'--apply']
+        first=subprocess.run(command,env=env,capture_output=True,text=True)
+        self.assertEqual(first.returncode,0,first.stderr)
+        self.assertEqual(self.sql('SELECT is_enabled,include_promotion_items,low_stock_enabled,new_arrivals_days FROM flash_sale_banner_settings WHERE id=1'),[(0,1,0,7)])
+        snapshot=self.sql('SELECT snapshot_json FROM settings_policy_archive')[0][0]
+        self.assertIn('site_settings',json.loads(snapshot))
+        second=subprocess.run(command,env=env,capture_output=True,text=True)
+        self.assertEqual(second.returncode,0,second.stderr)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM settings_policy_archive'),[(1,)])
+
     def test_promotion_settings_require_admin_and_preserve_omitted_values(self):
         path = '/api/flash_sale_banner_settings.php'
         for user, role in [(None, 'customer'), (1, 'customer')]:
             status, body, _ = self.request(path, 'POST', {'promotion_items_limit': 9}, user=user, role=role)
             self.assertIn(status, [401, 403], body)
-        status, body, _ = self.request(path, 'POST', {'promotion_items_limit': 3, 'include_promotion_items': False}, user=2, role='super')
+        status, body, _ = self.request(path, 'POST', {'promotion_items_limit': 3, 'is_enabled': False}, user=2, role='super')
         self.assertEqual(status, 200, body)
         status, body, _ = self.request(path, 'POST', {'popular_enabled': False}, user=2, role='super')
         self.assertEqual(status, 200, body)
         status, body, _ = self.request(path, user=None)
         data = json.loads(body)['data']
         self.assertEqual(int(data['promotion_items_limit']), 3)
-        self.assertEqual(int(data['include_promotion_items']), 0)
-        for payload in [{'promotion_items_limit': 0}, {'promotion_items_limit': 21}, {'promotion_items_limit': 2.5}, {'include_promotion_items': 'wrong'}]:
+        self.assertEqual(int(data['is_enabled']), 0)
+        for payload in [{'promotion_items_limit': 0}, {'promotion_items_limit': 21}, {'promotion_items_limit': 2.5}, {'is_enabled': 'wrong'}, {'low_stock_enabled': True}, {'new_arrivals_days': 90}, {'flash_sale_title': 'Other'}]:
             status, body, _ = self.request(path, 'POST', payload, user=2, role='super')
             self.assertEqual(status, 400, body)
         self.assertEqual(self.sql('SELECT promotion_items_limit FROM flash_sale_banner_settings WHERE id=1'), [(3,)])

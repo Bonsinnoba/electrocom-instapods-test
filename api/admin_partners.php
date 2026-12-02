@@ -154,7 +154,7 @@ try {
             ]);
             $newId = $pdo->lastInsertId();
             logger('info', 'APPEARANCE', "New partner created (ID: {$newId}) by {$userName}");
-            eh_cache_delete('homepage_boot', 'homepage');
+            eh_cache_delete('homepage_boot_policy_v1', 'homepage');
             echo json_encode(['success' => true, 'id' => $newId]);
         } elseif ($action === 'update') {
             $id = $data['id'];
@@ -180,7 +180,7 @@ try {
             }
 
             logger('info', 'APPEARANCE', "Partner updated (ID: {$id}) by {$userName}");
-            eh_cache_delete('homepage_boot', 'homepage');
+            eh_cache_delete('homepage_boot_policy_v1', 'homepage');
             echo json_encode(['success' => true]);
         } elseif ($action === 'delete') {
             $id = $data['id'];
@@ -198,7 +198,7 @@ try {
             $stmt->execute([$id]);
 
             logger('warn', 'APPEARANCE', "Partner deleted (ID: {$id}) by {$userName}");
-            eh_cache_delete('homepage_boot', 'homepage');
+            eh_cache_delete('homepage_boot_policy_v1', 'homepage');
             echo json_encode(['success' => true]);
         } elseif ($action === 'upload') {
             if (!isset($_FILES['logo'])) {
@@ -211,7 +211,7 @@ try {
             $storage = getStorage();
             $relativePath = $storage->save($file['tmp_name'], 'partners', $filename);
             $publicUrl = $storage->getUrl($relativePath);
-            eh_cache_delete('homepage_boot', 'homepage');
+            eh_cache_delete('homepage_boot_policy_v1', 'homepage');
             echo json_encode(['success' => true, 'url' => $publicUrl]);
         }
     }

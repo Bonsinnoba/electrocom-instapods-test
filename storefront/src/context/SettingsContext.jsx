@@ -33,9 +33,9 @@ export const SettingsProvider = ({ children }) => {
     socialTikTok:    'https://www.tiktok.com/en/',
     socialYoutube:   'https://www.youtube.com/incrediblemotors.o',
     // Branding
-    primaryColor:      '#3B82F6',
-    accentColor:       '#f59e0b',
-    headerBg:          '#0f172a',
+    primaryColor:      '#356b8f',
+    accentColor:       '#b87830',
+    headerBg:          '#14293d',
     fontFamily:        'Inter',
     heroBannerTagline: '',
     heroBannerSubtext: '',
@@ -43,7 +43,7 @@ export const SettingsProvider = ({ children }) => {
     heroCTAUrl:        '/products',
     // Storefront behaviour
     defaultItemsPerPage:      12,
-    homepageSectionTitle:     'New Arrivals',
+    homepageSectionTitle:     'Product catalog',
     homepageFeaturedCategory: '',
     vatRate:                  0,
     allowDoorToDoorDelivery:  false,

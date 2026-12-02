@@ -189,10 +189,10 @@ if ($method === 'GET') {
     // Invalidate all settings cache groups
     try {
         eh_cache_delete('db_settings', 'settings');
-        eh_cache_delete('merged_settings', 'settings');
-        eh_cache_delete('always_load_settings', 'settings_always');
-        eh_cache_delete('occasional_settings', 'settings_occasional');
-        eh_cache_delete('homepage_boot', 'homepage');
+        eh_cache_delete('merged_settings_policy_v1', 'settings');
+        eh_cache_delete('always_load_settings_policy_v1', 'settings_always');
+        eh_cache_delete('occasional_settings_policy_v1', 'settings_occasional');
+        eh_cache_delete('homepage_boot_policy_v1', 'homepage');
     } catch (Exception $e) {
         error_log('Cache invalidation error: ' . $e->getMessage());
     }

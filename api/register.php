@@ -14,7 +14,7 @@ if (isset($globalSettings['allowRegistration']) && $globalSettings['allowRegistr
 }
 
 // Apply Rate Limiting
-$regRateLimit = (int)($globalSettings['apiRateLimit'] ?? 4); 
+$regRateLimit = (int)($globalSettings['registrationRateLimit'] ?? 4);
 checkRateLimit($pdo, $regRateLimit, 3600);
 
 // Only allow POST requests

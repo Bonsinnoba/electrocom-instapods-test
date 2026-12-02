@@ -18,7 +18,7 @@ header('Pragma: no-cache');
 header('Expires: 0');
 
 try {
-    $cacheKey = 'homepage_boot';
+    $cacheKey = 'homepage_boot_policy_v1';
     $cacheGroup = 'homepage';
 
     $cached = eh_cache_get($cacheKey, $cacheGroup);

@@ -63,7 +63,7 @@ try {
     
     $maxAttempts = (int)($settings['maxLoginAttempts'] ?? 5);
     $lockoutMins = (int)($settings['lockoutDuration'] ?? 60);
-    $rateLimit = (int)($settings['apiRateLimit'] ?? 10); // Specific to login rate limit if desired, or use global
+    $rateLimit = (int)($settings['loginRateLimit'] ?? 10); // Authentication has its own fixed request limit.
 
     // 1. Apply Rate Limiting
     checkRateLimit($pdo, $rateLimit, 60, 'login');

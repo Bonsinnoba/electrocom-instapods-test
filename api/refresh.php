@@ -29,25 +29,9 @@ if (!$refreshToken) {
 }
 
 try {
-    $sessionTimeoutMinutes = 120;
-    try {
-        eh_ensure_site_settings_table($pdo);
-        $settingStmt = $pdo->prepare("SELECT setting_value FROM site_settings WHERE setting_key = 'sessionTimeout' LIMIT 1");
-        $settingStmt->execute();
-        $settingValue = $settingStmt->fetchColumn();
-        if ($settingValue !== false && $settingValue !== '') {
-            $parsedMinutes = (int)$settingValue;
-            if ($parsedMinutes > 0) {
-                $sessionTimeoutMinutes = $parsedMinutes;
-            }
-        }
-    } catch (Exception $e) {
-        error_log("Refresh session timeout lookup failed: " . $e->getMessage());
-    }
-
-    // Idle-session policy: configurable for the admin panel, 4h for the storefront.
-    // This is enforced here regardless of what the client-side idle timer
-    // does, so it can't be bypassed by tampering with frontend JS.
+    require_once __DIR__ . '/../app/site_policy.php';
+    $sessionTimeoutMinutes = eh_fixed_site_settings()['sessionTimeout'];
+    // Enforced by the backend independently of the browser idle timer.
     $idleWindowSeconds = ($appId === 'admin') ? ($sessionTimeoutMinutes * 60) : (4 * 60 * 60);
 
     // Verify refresh token and get user_id

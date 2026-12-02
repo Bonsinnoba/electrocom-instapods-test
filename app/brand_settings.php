@@ -5,6 +5,7 @@
  */
 
 require_once __DIR__ . '/cache.php';
+require_once __DIR__ . '/site_policy.php';
 
 if (!function_exists('eh_super_settings_path')) {
     function eh_super_settings_path(): string
@@ -374,7 +375,7 @@ if (!function_exists('eh_get_always_load_settings')) {
      */
     function eh_get_always_load_settings(bool $forceRefresh = false): array
     {
-        $cacheKey = 'always_load_settings';
+        $cacheKey = 'always_load_settings_policy_v1';
         $cacheGroup = 'settings_always';
 
         // Try to get from cache first
@@ -387,7 +388,7 @@ if (!function_exists('eh_get_always_load_settings')) {
 
         // Get all merged settings first
         $allSettings = eh_merged_super_settings($forceRefresh);
-        $alwaysLoadKeys = eh_always_load_settings_keys();
+        $alwaysLoadKeys = eh_storefront_public_setting_keys();
 
         // Filter to only always-load settings
         $alwaysLoadSettings = array_intersect_key($allSettings, array_flip($alwaysLoadKeys));
@@ -406,7 +407,7 @@ if (!function_exists('eh_get_occasional_settings')) {
      */
     function eh_get_occasional_settings(bool $forceRefresh = false): array
     {
-        $cacheKey = 'occasional_settings';
+        $cacheKey = 'occasional_settings_policy_v1';
         $cacheGroup = 'settings_occasional';
 
         // Try to get from cache first
@@ -534,7 +535,7 @@ if (!function_exists('eh_merged_super_settings')) {
             return $memCache;
         }
 
-        $cacheKey = 'merged_settings';
+        $cacheKey = 'merged_settings_policy_v1';
         $cacheGroup = 'settings';
 
         if (!$forceRefresh) {
@@ -547,24 +548,7 @@ if (!function_exists('eh_merged_super_settings')) {
 
         $dbStored = eh_get_db_settings($forceRefresh);
 
-        $merged = ($dbStored === null || empty($dbStored)) ? [] : $dbStored;
-
-        // Overlay .env-backed settings so they always win over DB values
-        // (avoids DB storing duplicates of infrastructure config)
-        $envOverrides = array_filter([
-            'debugMode'   => ($v = getenv('APP_DEBUG'))   !== false ? filter_var($v, FILTER_VALIDATE_BOOLEAN) : null,
-            'apiRateLimit'=> ($v = getenv('API_RATE_LIMIT')) !== false ? (int)$v : null,
-            // Identity from .env
-            'siteName'    => ($v = getenv('SITE_NAME'))    !== false ? $v : null,
-            'siteEmail'   => ($v = getenv('SITE_EMAIL'))   !== false ? $v : null,
-            'phone1'      => ($v = getenv('PHONE1'))      !== false ? $v : null,
-            'phone2'      => ($v = getenv('PHONE2'))      !== false ? $v : null,
-            'whatsapp'    => ($v = getenv('WHATSAPP'))    !== false ? $v : null,
-            // Assets from .env
-            'siteLogoUrl' => ($v = getenv('SITE_LOGO_URL')) !== false ? $v : null,
-            'faviconUrl'  => ($v = getenv('FAVICON_URL'))   !== false ? $v : null,
-        ], fn($v) => $v !== null);
-        $merged = array_merge($merged, $envOverrides);
+        $merged = eh_apply_site_policy($dbStored ?? []);
 
         // Persist to file/Redis cache for 10 minutes
         eh_cache_set($cacheKey, $merged, $cacheGroup, 600);

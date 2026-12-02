@@ -105,7 +105,7 @@ export default function HelpCenter() {
     ...(isManager ? [{ id: 'cms', label: 'Content Management' }] : []),
     { id: 'alerts', label: 'Alerts' },
     ...(!isMarketing ? [{ id: 'settings', label: 'Settings' }] : []),
-    ...(isSuper ? [{ id: 'env-config', label: 'Environment Configuration' }, { id: 'super', label: 'Super admin' }] : []),
+    ...(isSuper ? [{ id: 'env-config', label: 'Brand & store policy' }, { id: 'super', label: 'Super admin' }] : []),
     { id: 'new-features', label: 'New Features (Phases 3-6)' },
   ];
 
@@ -760,88 +760,11 @@ export default function HelpCenter() {
           </Section>
 
           {!isMarketing && (
-            <Section id="settings" icon={<Settings size={22} />} title="Settings">
-              <p className="help-lead">
-                Settings controls the admin panel's own appearance and session behaviour. Changes here affect your current
-                admin instance — for store-wide branding and storefront configuration, see Super Settings under Root Control.
-              </p>
-              <JumpLink to="/settings">Open Settings</JumpLink>
-              <StepList
-                items={[
-                  'Appearance: toggle Dark Mode on or off to switch the entire panel between light and dark themes — preference is saved to your browser.',
-                  'Primary Colour: choose a custom accent colour for buttons and highlights. The preview updates in real time before you save.',
-                  'Font Family: select a preferred typeface for the panel UI. Changes apply immediately across all pages.',
-                  'Session Timeout: set how many minutes of inactivity before you are automatically logged out. Shorter timeouts improve security on shared workstations.',
-                  'Save your changes using the Save Settings button — unsaved changes are lost if you navigate away.',
-                ]}
-              />
-              <Callout type="note">
-                Settings here apply to your admin panel only, not the storefront. Store-wide branding (logo, site name, colours) is now configured via environment variables (.env) for better security and separation of concerns.
-              </Callout>
-              <Callout type="tip">
-                On shared or public workstations, set the session timeout to 5–10 minutes. On dedicated personal machines, 60 minutes is a comfortable default that avoids constant re-logins during a shift.
-              </Callout>
-              <HelpScreenshot file="settings.png" title="Settings" urlBar="…/settings">
-                <MockSidebar activeLabel="Settings" />
-                <div className="help-mock-main">
-                  <MockCard>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                      {[1, 2, 3, 4].map((k) => (
-                        <div key={k} style={{ height: 36, borderRadius: 8, background: 'var(--bg-surface-secondary)' }} />
-                      ))}
-                    </div>
-                  </MockCard>
-                </div>
-              </HelpScreenshot>
-            </Section>
+            <Section id="settings" icon={<Settings size={22}/>} title="Preferences"><p className="help-lead">View your staff account and choose light or dark mode for this device.</p><JumpLink to="/settings">Open preferences</JumpLink><StepList items={['Appearance changes are saved immediately on this device.','Store branding stays consistent for everyone.','Contact your administrator for help with account access.']}/></Section>
           )}
 
           {isSuper && (
-            <Section id="env-config" icon={<FileText size={22} />} title="Environment Configuration">
-              <p className="help-lead">
-                Environment configuration manages infrastructure-level settings that should not be stored in the database. These are configured via the <code>.env</code> file in the API directory and include store identity, assets, and email provider settings.
-              </p>
-              
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Required environment variables</h3>
-              <StepList
-                items={[
-                  'SITE_NAME: Your store/business name displayed in the browser tab and email communications.',
-                  'SITE_EMAIL: Contact email for system notifications and alerts.',
-                  'PHONE1: Primary contact number shown on the storefront.',
-                  'PHONE2: Secondary contact number.',
-                  'WHATSAPP: WhatsApp contact number (international format, e.g. 233536683393).',
-                  'SITE_LOGO_URL: URL to your store logo (can be hosted externally or in uploads/branding/).',
-                  'FAVICON_URL: URL to your browser tab icon (favicon).',
-                ]}
-              />
-              
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Email provider configuration</h3>
-              <p style={{ fontSize: 13, lineHeight: 1.65, color: 'var(--text-main)' }}>
-                Email provider settings (SMTP, Mailgun, Sendgrid) are now configured entirely through environment variables. The admin panel no longer displays email provider configuration options.
-              </p>
-              <StepList
-                items={[
-                  'EMAIL_PROVIDER: Choose between smtp, mailgun, or sendgrid.',
-                  'EMAIL_SMTP_ENABLED: Enable/disable SMTP email sending.',
-                  'EMAIL_MAILGUN_ENABLED: Enable/disable Mailgun email sending.',
-                  'EMAIL_SENDGRID_ENABLED: Enable/disable Sendgrid email sending.',
-                  'SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS: SMTP server credentials.',
-                  'MAILGUN_API_KEY, MAILGUN_DOMAIN: Mailgun API credentials.',
-                  'SENDGRID_API_KEY: Sendgrid API key.',
-                  'MAIL_FROM_NAME, MAIL_FROM: Default sender name and email address.',
-                ]}
-              />
-              
-              <Callout type="warning">
-                Environment variables are loaded when the API server starts. After modifying the .env file, you must restart the API server for changes to take effect.
-              </Callout>
-              <Callout type="note">
-                Hover colors (buttonPrimaryHover, buttonSecondaryHover, etc.) are no longer configured manually. They are automatically calculated from your theme presets (primary color, accent color, header background) using color manipulation algorithms.
-              </Callout>
-              <Callout type="tip">
-                Keep your .env file secure and never commit it to version control. Use .env.example as a template for required variables, and add .env to your .gitignore file.
-              </Callout>
-            </Section>
+            <Section id="env-config" icon={<FileText size={22}/>} title="Brand & store policy"><p className="help-lead">Store settings contains the business details you can change during daily operations. Branding and security rules are managed through application releases.</p><JumpLink to="/super/settings">Open store settings</JumpLink><StepList items={['Update contact details, social links, tax, delivery eligibility and loyalty policy in Store settings.','Manage campaign copy in Homepage & promotions, and legal or support content in Content pages.','Store name, logo, colours, typography and security limits are fixed for consistency.','Contact deployment operations for integration setup or backup scheduling. The settings page does not create a backup schedule.']}/></Section>
           )}
 
           {isSuper && (
@@ -860,11 +783,11 @@ export default function HelpCenter() {
                   'Pickup Locations: add, edit, or remove physical pickup points that customers can choose during checkout — changes reflect instantly on the storefront.',
                   'System Logs: a timestamped audit trail of all admin actions, API errors, and backend events. Use it to trace who changed what and when.',
                   'Traffic Control: monitor live request patterns, identify unusual spikes (potential scraping or DDoS), and manage IP-level blocks if needed.',
-                  'Super Settings: configure storefront branding colours, SEO metadata, business hours, social media links, and operational policies. Identity (site name, email, phones), assets (logo, favicon), and email provider settings are now configured via environment variables (.env) for better security.',
+                  'Store settings: manage contact details, search descriptions, social links, tax, delivery, loyalty and store availability.',
                 ]}
               />
               <Callout type="note">
-                Store identity (site name, contact email, phone numbers), assets (logo, favicon), and email provider configuration are now managed through environment variables in the API .env file. This improves security by keeping sensitive infrastructure configuration separate from the database. Hover colors are automatically calculated from theme presets.
+                Brand identity and security policy are fixed in the application. Store contact details are editable in Store settings. Integrations and backup scheduling belong to deployment operations.
               </Callout>
               <Callout type="warning">
                 Enabling Maintenance Mode in Super Settings immediately locks out all non-super users from the admin panel and shows a maintenance message on the storefront. Always notify your team before activating it, and deactivate it as soon as the work is done.

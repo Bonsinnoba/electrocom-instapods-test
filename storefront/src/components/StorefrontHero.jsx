@@ -5,14 +5,13 @@ import { comparisonDetails } from '../utils/productComparison';
 import { selectPromotionItems } from '../utils/promotionSlides';
 
 export default function StorefrontHero({ products, onProductClick }) {
-  const { formatPrice, siteSettings, homepageBoot } = useSettings();
+  const { formatPrice, homepageBoot } = useSettings();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(timer);
   }, []);
-  const items = siteSettings.flashSaleBannerEnabled === false ? []
-    : selectPromotionItems(products, homepageBoot?.flashSaleBannerSettings, now);
+  const items = selectPromotionItems(products, homepageBoot?.flashSaleBannerSettings, now);
   const promotionalSlides = items.map(item => ({
     ...item, id: `promotion:${item.kind}:${item.product?.id || 'store'}`,
     product: Boolean(item.product), image: item.product?.image || item.product?.image_url || item.image,

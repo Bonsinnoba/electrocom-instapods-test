@@ -183,7 +183,7 @@ try {
             ]);
             $newId = $pdo->lastInsertId();
             logger('info', 'APPEARANCE', "New hero slide created (ID: {$newId}) by {$userName}");
-            eh_cache_delete('homepage_boot', 'homepage');
+            eh_cache_delete('homepage_boot_policy_v1', 'homepage');
             eh_cache_delete('active_hero_slides', 'homepage');
             echo json_encode(['success' => true, 'id' => $newId]);
         } elseif ($action === 'update') {
@@ -216,7 +216,7 @@ try {
             }
 
             logger('info', 'APPEARANCE', "Hero slide updated (ID: {$id}) by {$userName}");
-            eh_cache_delete('homepage_boot', 'homepage');
+            eh_cache_delete('homepage_boot_policy_v1', 'homepage');
             eh_cache_delete('active_hero_slides', 'homepage');
             echo json_encode(['success' => true]);
         } elseif ($action === 'delete') {
@@ -235,7 +235,7 @@ try {
             $stmt->execute([$id]);
 
             logger('warn', 'APPEARANCE', "Hero slide deleted (ID: {$id}) by {$userName}");
-            eh_cache_delete('homepage_boot', 'homepage');
+            eh_cache_delete('homepage_boot_policy_v1', 'homepage');
             eh_cache_delete('active_hero_slides', 'homepage');
             echo json_encode(['success' => true]);
         } elseif ($action === 'upload') {

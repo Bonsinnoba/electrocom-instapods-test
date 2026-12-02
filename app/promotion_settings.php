@@ -13,15 +13,19 @@ function homepagePromotionSettings(PDO $pdo): array
         'popular_enabled' => 1, 'popular_title' => 'Trending Now', 'popular_subtitle' => 'Most popular items based on customer purchases', 'popular_cta' => 'View Popular',
         'promotion_enabled' => 1, 'promotion_title' => 'Store offers', 'promotion_subtitle' => '', 'promotion_cta' => 'Explore the shop',
         'flash_sale_title' => 'Limited Time Flash Sale', 'flash_sale_subtitle' => 'Spotlight Deal: {product_name}', 'flash_sale_cta' => 'Shop Deal',
-    ], $settings);
+    ], $settings, ['include_promotion_items'=>1, 'new_arrivals_days'=>7, 'low_stock_enabled'=>0, 'low_stock_threshold'=>5, 'promotion_enabled'=>0]);
 }
 
 function validatePromotionSettings(array $data): array
 {
     $result = [];
-    $booleans = ['is_enabled', 'include_promotion_items', 'flash_sale_enabled', 'new_arrivals_enabled', 'low_stock_enabled', 'popular_enabled', 'promotion_enabled'];
-    $numbers = ['promotion_items_limit' => [1,20], 'new_arrivals_days' => [1,365], 'low_stock_threshold' => [1,10000]];
-    $texts = ['new_arrivals_title', 'new_arrivals_subtitle', 'new_arrivals_cta', 'low_stock_title', 'low_stock_subtitle', 'low_stock_cta', 'popular_title', 'popular_subtitle', 'popular_cta', 'promotion_title', 'promotion_subtitle', 'promotion_cta', 'flash_sale_title', 'flash_sale_subtitle', 'flash_sale_cta'];
+    $booleans = ['is_enabled', 'flash_sale_enabled', 'new_arrivals_enabled', 'popular_enabled'];
+    $numbers = ['promotion_items_limit' => [1,20]];
+    foreach (array_keys($data) as $key) {
+        if (!in_array($key, $booleans, true) && !array_key_exists($key, $numbers)) {
+            throw new InvalidArgumentException('This promotion setting is managed by the application or the slide editor: ' . $key);
+        }
+    }
     foreach ($booleans as $key) {
         if (!array_key_exists($key, $data)) continue;
         $value = filter_var($data[$key], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
@@ -33,12 +37,6 @@ function validatePromotionSettings(array $data): array
         $value = filter_var($data[$key], FILTER_VALIDATE_INT);
         if ($value === false || $value < $minimum || $value > $maximum) throw new InvalidArgumentException("$key must be an integer between $minimum and $maximum.");
         $result[$key] = $value;
-    }
-    foreach ($texts as $key) {
-        if (!array_key_exists($key, $data)) continue;
-        $limit = str_ends_with($key, '_cta') ? 100 : 255;
-        if (!is_string($data[$key]) || mb_strlen($data[$key]) > $limit) throw new InvalidArgumentException('Invalid text setting: ' . $key);
-        $result[$key] = trim($data[$key]);
     }
     return $result;
 }

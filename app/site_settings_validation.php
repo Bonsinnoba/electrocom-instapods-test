@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/site_settings_schema.php';
+require_once __DIR__ . '/site_policy.php';
 
 /** Validate the complete request before any setting is written. */
 function eh_validate_site_settings(array $input): array
@@ -16,6 +17,9 @@ function eh_validate_site_settings(array $input): array
     foreach ($input as $key => $value) {
         if (!is_string($key) || !isset($schema[$key])) {
             throw new InvalidArgumentException('Unknown setting: ' . (string)$key);
+        }
+        if (!in_array($key, eh_editable_site_settings_keys(), true)) {
+            throw new InvalidArgumentException($key . ' is managed in code or its dedicated content editor.');
         }
         [$type] = $schema[$key];
         if ($type === 'boolean') {

@@ -1,6 +1,31 @@
 # Backend authority and admin settings review
 
-Reviewed 2 December 2026. Recommendations below are proposed; no existing controls or saved settings have been removed.
+Approved and implemented 2 December 2026. The original inventory below is retained as the decision record.
+
+## Implemented configuration
+
+- Store settings now exposes **22 business controls**: contact details, search/social copy, VAT, registration/card availability, delivery minimum/availability, loyalty policy, receipt footer and maintenance mode.
+- `app/site_policy.php` fixes the brand name, existing logo asset, palette, typography, page size, security limits and analytics definitions. Changing legacy database rows or identity environment variables cannot override the brand. Deployment-owned `APP_DEBUG`, `API_RATE_LIMIT` and `REQUIRE_EMAIL_VERIFICATION` remain operational inputs; admin requests cannot change them. Email verification remains required by default, with a two-hour admin idle window, five login attempts, a 60-minute lockout and eight-character password minimum. Login and registration have separate fixed request limits (10/minute and 4/hour) rather than inheriting the broader API request limit.
+- Removed editable branding, theme presets, misleading 2FA/password-number controls, unused alert/provider controls, backup-frequency promises, and analytics tuning fields. This does **not** implement 2FA or a backup scheduler.
+- Homepage product promotions now has **five controls**: visibility, maximum products, discounted products, new arrivals and popular products. The newness window is seven days. Automatic low-stock/scarcity and generic promotion slides are retired. Saved campaign slides and partner records remain editable.
+- Existing automatic-promotion copy and hero fallback text remain read-only compatibility data to avoid discarding prior copy. New campaign copy belongs to saved slides; the catalog section heading is fixed. These compatibility fields are rejected by the global write API.
+- The old branding upload endpoint and theme picker endpoint are retired. The existing logo is pinned in `api/assets/brand/electrocom-logo.png` and served by the fixed `brand_asset.php` endpoint.
+- Personal theme preference remains local and functional. Non-persistent notification controls and an invented dashboard growth percentage were removed.
+
+## Migration and rollback
+
+Run `php tools/migrate_settings_policy.php --apply` once in the configured application environment before starting the new app image. It archives the original settings and promotion row in `settings_policy_archive` under `admin-policy-v1`, migrates previously environment-backed contact details into editable business records, and consolidates the three old promotion visibility gates. The command is idempotent. Saved slides and business settings are not deleted; retired database keys remain ignored historical data.
+
+For rollback, restore the previous application image and restore the promotion row/contact values from that archive. The snapshot records original database values and original environment-backed contact values. The archive has no public HTTP endpoint. The migration invalidates the versioned settings/homepage caches.
+
+## Admin redesign
+
+The admin shell now uses the storefront's neutral palette, compact typography, simpler cards/buttons/tables, grouped role-aware navigation, a sticky header and an accessible mobile drawer. Sign-in, store overview, preferences, store settings and promotion controls were rebuilt. Catalog, content, sales and other existing tools inherit the shared visual system. Existing business actions and backend permissions remain in place.
+
+## Checks for this change
+
+The backend suite passes 48 tests with two MySQL-specific checks skipped. Added checks cover the migration archive/idempotence and fixed brand asset routing; all 22 business settings validate, and fixed/retired writes are rejected. The production-build browser check covers sign-in, overview, light/dark themes, role navigation, settings patch payloads, promotions, catalog, mobile layouts and keyboard dismissal. Admin lint has no errors and 34 pre-existing warnings. A local MySQL startup command was rejected by automatic approval review with only “blocked by policy” supplied, so the migration was exercised through the isolated SQLite harness; the dedicated MySQL tests remain available in `tests/fresh_database.py`.
+
 
 ## Backend decision boundary
 
@@ -141,7 +166,7 @@ Source: `app/promotion_settings.php`, `api/flash_sale_banner_settings.php`. Keep
 4. Replace analytics tuning knobs with one documented score; retain operational reports.
 5. Keep a small settings screen for contact details, registration/payment availability, tax, delivery policy, loyalty policy and maintenance mode, restricted by role.
 
-No settings are deleted by this review. Before removal, audit stored values and dependencies, migrate existing values, remove both UI and backend write support, and verify invoices, emails, homepage and checkout. Environment-backed identity settings currently override database values; retain one source of truth after migration.
+The approved removal is implemented above. Historical values are archived and retained rather than deleted. Fixed settings have one versioned source; editable business contacts use the database after the one-time environment migration.
 
 ## Validation and limits
 

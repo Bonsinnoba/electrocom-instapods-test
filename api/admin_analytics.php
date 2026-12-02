@@ -42,20 +42,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             }
         }
 
-        $storedSettings = eh_merged_super_settings();
-        $insightDefaults = [
-            'insightsShipWarnHours' => 24,
-            'insightsShipCriticalHours' => 48,
-            'insightsLowStockWarnCount' => 5,
-            'insightsLowStockCriticalCount' => 12,
-            'insightsOnlineRevenueMinPct' => 35,
-            'insightsRepeatOrderMin' => 1.2,
-            'insightsWeightShip' => 35,
-            'insightsWeightStock' => 25,
-            'insightsWeightOnline' => 20,
-            'insightsWeightRepeat' => 20,
-        ];
-        $insightConfig = array_merge($insightDefaults, $storedSettings);
+        require_once __DIR__ . '/../app/site_policy.php';
+        $insightConfig = eh_fixed_site_settings();
 
         $data = [];
         $whereClause = "1=1";
