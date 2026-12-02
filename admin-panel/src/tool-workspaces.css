@@ -711,3 +711,47 @@ body.admin-pin-locked {
 .admin-pin-gate label {
   color: #e8eff5;
 }
+.tool-compose {
+  padding: 24px;
+  display: grid;
+  gap: 22px;
+}
+.tool-compose fieldset {
+  border: 1px solid var(--border-light);
+  padding: 16px;
+  border-radius: 6px;
+}
+.tool-compose legend {
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.tool-message-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+  background: var(--bg-surface-secondary);
+  padding: 20px;
+  border: 1px solid var(--border-light);
+  border-radius: 6px;
+}
+.tool-cms-preview {
+  max-height: 450px;
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid var(--border-light);
+  border-radius: 6px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.tool-cms-preview :is(img, iframe) {
+  max-width: 100%;
+}
+.tool-compose .ql-container {
+  min-height: 230px;
+}
+.tool-log-message {
+  max-width: 500px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

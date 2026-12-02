@@ -1,202 +1,188 @@
 <?php
-require __DIR__ . '/../app/cors_middleware.php';
-require __DIR__ . '/../app/db.php';
-require __DIR__ . '/../app/security.php';
-
-header('Content-Type: application/json');
-
-// Authenticate and check for admin roles
-try {
-    $userId = authenticate();
-    $role = getUserRole($userId, $pdo);
-    $userName = getUserName($userId, $pdo);
-    
-    // Require super or marketing/admin role
-    requireRole(['super', 'store_manager', 'marketing'], $pdo);
-} catch (Exception $e) {
-    http_response_code(401);
-    echo json_encode(['success' => false, 'message' => $e->getMessage()]);
-    exit;
-}
-
-$method = $_SERVER['REQUEST_METHOD'];
-
-if ($method === 'GET') {
-    try {
-        $col = $pdo->query("SHOW COLUMNS FROM users LIKE 'role'")->fetch(PDO::FETCH_ASSOC);
-        $roles = ['customer'];
-        if ($col && isset($col['Type'])) {
-            if (preg_match("/^enum\((.*)\)$/i", $col['Type'], $m)) {
-                $parts = array_map('trim', explode(',', $m[1]));
-                $roles = array_map(function ($v) {
-                    return trim($v, " '\"");
-                }, $parts);
-            }
-        }
-        echo json_encode(['success' => true, 'data' => $roles]);
-    } catch (Exception $e) {
-        http_response_code(500);
-        echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+require __DIR__ . "/../app/cors_middleware.php";
+require __DIR__ . "/../app/db.php";
+require __DIR__ . "/../app/security.php";
+require __DIR__ . "/../app/admin_broadcast_workflow.php";
+header("Content-Type: application/json");
+header("Cache-Control: no-store");
+$actor = requireRole(["super", "store_manager", "marketing"], $pdo);
+$role = getUserRole($actor, $pdo);
+if ($_SERVER["REQUEST_METHOD"] === "GET") {
+    $stmt = $pdo->prepare(
+        "SELECT id,payload_json,summary_json,status,expires_at,queued_at,created_at FROM broadcast_reviews WHERE actor_id=? ORDER BY created_at DESC LIMIT 30",
+    );
+    $stmt->execute([$actor]);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($rows as &$row) {
+        $row["payload"] = json_decode($row["payload_json"], true);
+        $row["summary"] = json_decode($row["summary_json"], true);
+        unset($row["payload_json"], $row["summary_json"]);
     }
-    exit;
-} elseif ($method === 'POST') {
-    $content = trim(file_get_contents("php://input"));
-    $decoded = json_decode($content, true);
-    
-    $type = $decoded['type'] ?? 'email'; // 'email', 'sms', or 'both'
-    $target = $decoded['target'] ?? 'all'; // 'all', 'verified', 'standard'
-    $roleTargets = $decoded['role_targets'] ?? ['customer'];
-    $title = sanitizeInput($decoded['title'] ?? '');
-    $message = sanitizeInput($decoded['message'] ?? '');
-    
-    if (empty($message)) {
-        http_response_code(400);
-        echo json_encode(['success' => false, 'error' => 'Message content is required']);
-        exit;
-    }
-
-    try {
-        // Fetch targets based on selection
-        if (!is_array($roleTargets) || empty($roleTargets)) {
-            $roleTargets = ['customer'];
-        }
-        $roleTargets = array_values(array_unique(array_map('sanitizeInput', $roleTargets)));
-        $placeholders = implode(',', array_fill(0, count($roleTargets), '?'));
-
-        $query = "SELECT id, email, phone, name, role, email_notif, sms_tracking FROM users WHERE role IN ($placeholders)";
-        $params = $roleTargets;
-
-        // Backward-compatible audience filters for customer role only
-        if (in_array('customer', $roleTargets, true)) {
-            if ($target === 'verified') {
-                $query .= " AND (role != 'customer' OR is_verified = 1)";
-            } elseif ($target === 'standard') {
-                $query .= " AND (role != 'customer' OR (is_verified = 0 OR is_verified IS NULL))";
-            }
-        }
-
-        $stmt = $pdo->prepare($query);
-        $stmt->execute($params);
-        $users = $stmt->fetchAll();
-
-        if (empty($users)) {
-            http_response_code(400);
-            echo json_encode([
-                'success' => false,
-                'error' => "No users matched selected roles/filters. Broadcast was not sent."
-            ]);
-            exit;
-        }
-        
-        require_once __DIR__ . '/../app/notifications.php';
-        $notifier = new NotificationService();
-
-        $emailCount = 0;
-        $smsCount = 0;
-        $inAppCount = 0;
-        $eligibleCount = 0;
-
-        // Bulk insert in-app notifications (performance optimization)
-        $broadcastTitle = !empty($title) ? $title : 'New Broadcast';
-        $inAppValues = [];
-        $inAppParams = [];
-
-        foreach ($users as $user) {
-            $inAppValues[] = "(?, ?, 'promo')";
-            $inAppParams[] = $user['id'];
-            $inAppParams[] = $broadcastTitle;
-            $inAppParams[] = $message;
-
-            // Batch insert every 500 users to prevent memory issues
-            if (count($inAppValues) >= 500) {
-                $bulkSql = "INSERT INTO notifications (user_id, title, message, type) VALUES " . implode(',', $inAppValues);
-                $pdo->prepare($bulkSql)->execute($inAppParams);
-                $inAppCount += count($inAppValues);
-                $inAppValues = [];
-                $inAppParams = [];
-            }
-        }
-
-        // Insert remaining batch
-        if (!empty($inAppValues)) {
-            $bulkSql = "INSERT INTO notifications (user_id, title, message, type) VALUES " . implode(',', $inAppValues);
-            $pdo->prepare($bulkSql)->execute($inAppParams);
-            $inAppCount += count($inAppValues);
-        }
-
-        // Process email/SMS queueing (still sequential but much faster without DB writes)
-        foreach ($users as $user) {
-            $hadEligibleChannel = false;
-
-            // Send Email if applicable
-            if (($type === 'email' || $type === 'both') && !empty($user['email'])) {
-                if ($user['email_notif']) {
-                    $hadEligibleChannel = true;
-                    $emailPayload = [
-                        'broadcast' => true,
-                        'audience_role' => $user['role'] ?? 'unknown',
-                        'channel' => 'email',
-                    ];
-                    if ($notifier->queueNotification('email', $user['email'], $message, $title, $emailPayload)) {
-                        $emailCount++;
-                    }
-                }
-            }
-
-            // Send SMS if applicable
-            if (($type === 'sms' || $type === 'both') && !empty($user['phone'])) {
-                if ($user['sms_tracking']) {
-                    $hadEligibleChannel = true;
-                    $smsPayload = [
-                        'broadcast' => true,
-                        'audience_role' => $user['role'] ?? 'unknown',
-                        'channel' => 'sms',
-                    ];
-                    if ($notifier->queueNotification('sms', $user['phone'], $message, null, $smsPayload)) {
-                        $smsCount++;
-                    }
-                }
-            }
-
-            if ($hadEligibleChannel) {
-                $eligibleCount++;
-            }
-        }
-
-        if (($type === 'sms' || $type === 'both') && $smsCount === 0) {
-            http_response_code(400);
-            echo json_encode([
-                'success' => false,
-                'error' => 'No SMS were queued. Target users may be missing phone numbers or have SMS notifications disabled.',
-                'stats' => [
-                    'targeted_users' => count($users),
-                    'emails' => $emailCount,
-                    'sms' => $smsCount,
-                    'in_app' => $inAppCount
+    sendResponse(true, "Broadcast workspace loaded.", [
+        "roles" =>
+            $role === "super"
+                ? [
+                    "customer",
+                    "store_manager",
+                    "marketing",
+                    "accountant",
+                    "picker",
+                    "super",
                 ]
-            ]);
-            exit;
+                : ["customer"],
+        "history" => $rows,
+        "channels" => broadcastChannels(),
+    ]);
+}
+if ($_SERVER["REQUEST_METHOD"] !== "POST") {
+    sendResponse(false, "Method not allowed.", null, 405);
+}
+$body = json_decode(file_get_contents("php://input"), true);
+if (!is_array($body)) {
+    sendResponse(false, "A JSON object is required.", null, 400);
+}
+try {
+    if (($body["action"] ?? "") === "preview") {
+        $payload = broadcastPayload($body, $role);
+        $audience = broadcastAudience($pdo, $payload);
+        if (!$audience["summary"]["eligible_users"]) {
+            throw new InvalidArgumentException(
+                "No active accounts have eligible selected channels and notification preferences.",
+            );
         }
-        
-        logger('info', 'BROADCAST', "Mass broadcast sent by {$userName}. Type: {$type}, Roles: " . implode(',', $roleTargets) . ", Target: {$target}. Emails: {$emailCount}, SMS: {$smsCount}");
-        
-        echo json_encode([
-            'success' => true, 
-            'message' => 'Broadcast sent successfully',
-            'stats' => [
-                'emails' => $emailCount,
-                'sms' => $smsCount,
-                'in_app' => $inAppCount,
-                'targeted_users' => count($users),
-                'eligible_channel_users' => $eligibleCount,
-                'total_reached' => $inAppCount
-            ]
+        $id = bin2hex(random_bytes(32));
+        $expires = gmdate("Y-m-d H:i:s", time() + 900);
+        $pdo->prepare(
+            "INSERT INTO broadcast_reviews (id,actor_id,payload_json,audience_hash,summary_json,expires_at) VALUES (?,?,?,?,?,?)",
+        )->execute([
+            $id,
+            $actor,
+            json_encode($payload),
+            $audience["hash"],
+            json_encode($audience["summary"]),
+            $expires,
         ]);
-    } catch (Exception $e) {
-        http_response_code(500);
-        echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+        sendResponse(true, "Review this audience before queueing.", [
+            "id" => $id,
+            "payload" => $payload,
+            "summary" => $audience["summary"],
+            "expires_at" => $expires,
+            "status" => "preview",
+        ]);
     }
-} else {
-    http_response_code(405);
-    echo json_encode(['success' => false, 'error' => 'Method not allowed']);
+    if (
+        ($body["action"] ?? "") !== "queue" ||
+        !is_string($body["id"] ?? null) ||
+        ($body["reviewed"] ?? false) !== true
+    ) {
+        throw new InvalidArgumentException("A reviewed preview is required.");
+    }
+    $pdo->beginTransaction();
+    $stmt = $pdo->prepare(
+        "SELECT * FROM broadcast_reviews WHERE id=? AND actor_id=? FOR UPDATE",
+    );
+    $stmt->execute([$body["id"], $actor]);
+    $review = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$review) {
+        $pdo->rollBack();
+        sendResponse(false, "Preview not found.", null, 404);
+    }
+    $payload = json_decode($review["payload_json"], true);
+    if ($review["status"] === "queued") {
+        $pdo->commit();
+        sendResponse(true, "This broadcast was already queued.", [
+            "id" => $review["id"],
+            "status" => "queued",
+            "summary" => json_decode($review["summary_json"], true),
+        ]);
+    }
+    broadcastPayload($payload, $role);
+    if (strtotime($review["expires_at"] . " UTC") <= time()) {
+        $pdo->rollBack();
+        sendResponse(
+            false,
+            "Preview expired. Review a fresh audience.",
+            null,
+            409,
+        );
+    }
+    $audience = broadcastAudience($pdo, $payload, true);
+    if (!hash_equals($review["audience_hash"], $audience["hash"])) {
+        $pdo->rollBack();
+        sendResponse(
+            false,
+            "Audience or notification preferences changed. Generate a new preview.",
+            null,
+            409,
+        );
+    }
+    foreach ($audience["targets"] as $target) {
+        foreach ($target["routes"] as $channel => $recipient) {
+            if ($channel === "in_app") {
+                $pdo->prepare(
+                    "INSERT INTO notifications (user_id,title,message,type) VALUES (?,?,?,'promo')",
+                )->execute([
+                    $target["id"],
+                    $payload["title"],
+                    $payload["message"],
+                ]);
+            } else {
+                $text =
+                    $channel === "email"
+                        ? nl2br(
+                            htmlspecialchars(
+                                $payload["message"],
+                                ENT_QUOTES | ENT_SUBSTITUTE,
+                                "UTF-8",
+                            ),
+                        )
+                        : $payload["message"];
+                $tags = [
+                    "broadcast" => true,
+                    "campaign_id" => $review["id"],
+                    "audience_role" => $target["role"],
+                    "user_id" => $target["id"],
+                    "channel" => $channel,
+                ];
+                $pdo->prepare(
+                    "INSERT INTO notification_queue (type,recipient,subject,message,payload) VALUES (?,?,?,?,?)",
+                )->execute([
+                    $channel,
+                    $recipient,
+                    $payload["title"],
+                    $text,
+                    json_encode($tags),
+                ]);
+            }
+        }
+    }
+    $pdo->prepare(
+        "UPDATE broadcast_reviews SET status='queued',queued_at=? WHERE id=?",
+    )->execute([gmdate("Y-m-d H:i:s"), $review["id"]]);
+    $pdo->commit();
+    sendResponse(
+        true,
+        "Broadcast queued; provider delivery is not yet confirmed.",
+        [
+            "id" => $review["id"],
+            "status" => "queued",
+            "summary" => $audience["summary"],
+        ],
+    );
+} catch (InvalidArgumentException $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    sendResponse(false, $e->getMessage(), null, 400);
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    error_log("Broadcast workflow failed: " . $e->getMessage());
+    sendResponse(
+        false,
+        "Unable to complete the broadcast action. Refresh history before retrying the same preview.",
+        null,
+        500,
+    );
 }

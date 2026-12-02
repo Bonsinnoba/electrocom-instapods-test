@@ -684,6 +684,147 @@ class Regression(unittest.TestCase):
         status, body, _ = self.request('/api/batch.php', 'POST', {'resources': ['users', 'staff_users', 'admin_messages', 'backups']})
         self.assertEqual(status, 403, body)
 
+    def content_fixture(self):
+        if ARGS.mysql_client:self.skipTest('Content workflow fixtures target disposable SQLite; hosted checks are read-only.')
+        self.sql('ALTER TABLE users ADD COLUMN is_verified INTEGER DEFAULT 1')
+        self.sql('ALTER TABLE users ADD COLUMN push_notif INTEGER DEFAULT 1')
+        self.sql("UPDATE users SET email='user-'||id||'@example.invalid',phone='+23324000000'||id,email_notif=1,sms_tracking=1")
+        self.sql("CREATE TABLE broadcast_reviews (id TEXT PRIMARY KEY,actor_id INTEGER,payload_json TEXT,audience_hash TEXT,summary_json TEXT,status TEXT DEFAULT 'preview',expires_at TEXT,queued_at TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+        self.sql("CREATE TABLE notification_queue (id INTEGER PRIMARY KEY,type TEXT,recipient TEXT,subject TEXT,message TEXT,payload TEXT,status TEXT DEFAULT 'pending',attempts INTEGER DEFAULT 0,last_error TEXT,scheduled_at TEXT DEFAULT CURRENT_TIMESTAMP,created_at TEXT DEFAULT CURRENT_TIMESTAMP,processed_at TEXT)")
+        self.sql("CREATE TABLE cms_pages (id INTEGER PRIMARY KEY,slug TEXT UNIQUE,title TEXT,content TEXT,is_published INTEGER DEFAULT 0,created_at TEXT DEFAULT CURRENT_TIMESTAMP,updated_at TEXT DEFAULT CURRENT_TIMESTAMP,admin_version INTEGER DEFAULT 0,draft_title TEXT,draft_slug TEXT,draft_content TEXT)")
+        self.sql("CREATE TABLE cms_revisions (id INTEGER PRIMARY KEY,page_id INTEGER,actor_id INTEGER,action TEXT,reason TEXT,snapshot_json TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+        self.sql("INSERT INTO cms_pages (id,slug,title,content,is_published) VALUES (1,'privacy-policy','Privacy','<p>Live policy</p>',1),(2,'help-guide','Help guide','<p>Live help</p>',1)")
+        self.sql("CREATE TABLE system_logs (id INTEGER PRIMARY KEY,level TEXT,source TEXT,method_uri TEXT,ip TEXT,user_id INTEGER,message TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+        (self.site/'api/test_broadcast_eligibility.php').write_text("<?php require __DIR__.'/../app/db.php';requireRole('super',$pdo);require __DIR__.'/../app/admin_broadcast_workflow.php';$row=$pdo->query('SELECT * FROM notification_queue ORDER BY id LIMIT 1')->fetch();sendResponse(true,'Eligibility',broadcastJobEligible($pdo,$row));")
+
+    def broadcast_preview(self,**changes):
+        body={'action':'preview','title':'New sensor stock','message':'Visit our store for updated products.','channels':['email'],'role_targets':['customer'],'target':'all'}
+        actor=changes.pop('actor',4);body.update(changes)
+        status,result=self.tool_post('admin_broadcast.php',body,user=actor)
+        self.assertEqual(status,200,result);return result['data']
+
+    def cms_draft(self,**changes):
+        body={'action':'save_draft','id':1,'expected_version':0,'title':'Updated policy','slug':'privacy-policy','content':'<p>Reviewed policy</p>','reason':'Review policy wording changes'}
+        body.update(changes);return body
+
+    def test_broadcast_channels_require_real_provider_configuration(self):
+        self.content_fixture();flag=self.site/'providers-disabled.flag';flag.write_text('disabled')
+        try:
+            data=json.loads(self.request('/api/admin_broadcast.php',user=4)[1])['data'];self.assertEqual(data['channels'],{'in_app':True,'email':False,'sms':False})
+            status,result=self.tool_post('admin_broadcast.php',{'action':'preview','title':'Offer','message':'Details','role_targets':['customer'],'channels':['sms']},user=4)
+            self.assertEqual(status,400,result);self.assertEqual(self.sql('SELECT COUNT(*) FROM notification_queue')[0][0],0)
+        finally:flag.unlink()
+
+    def test_broadcast_preview_requires_channels_and_role_authority(self):
+        self.content_fixture()
+        for changes in [{'channels':[]},{'role_targets':['super']},{'title':'Bad\r\nHeader'},{'target':'forged'},{'channels':['push']}]:
+            body={'action':'preview','title':'Offer','message':'Details','role_targets':['customer'],'channels':['email'],**changes}
+            self.assertEqual(self.tool_post('admin_broadcast.php',body,user=4)[0],400)
+        for actor in [1,5,6]:self.assertEqual(self.tool_post('admin_broadcast.php',{'action':'preview'},user=actor)[0],403)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM notifications')[0][0],0)
+
+    def test_broadcast_queue_is_reviewed_atomic_and_idempotent(self):
+        self.content_fixture();review=self.broadcast_preview(channels=['email','sms'])
+        self.assertEqual(review['summary']['in_app'],0)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM notification_queue')[0][0],0)
+        body={'action':'queue','id':review['id'],'reviewed':True}
+        self.assertEqual(self.tool_post('admin_broadcast.php',{**body,'reviewed':False},user=4)[0],400)
+        for _ in range(2):
+            status,result=self.tool_post('admin_broadcast.php',body,user=4);self.assertEqual(status,200,result)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM notification_queue')[0][0],2)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM notifications')[0][0],0)
+        self.assertEqual(self.tool_post('admin_broadcast.php',body,user=3)[0],404)
+        self.assertEqual(json.loads(self.sql('SELECT payload FROM notification_queue LIMIT 1')[0][0])['user_id'],1)
+
+    def test_broadcast_audience_changes_expiry_and_opt_out_are_checked(self):
+        self.content_fixture();review=self.broadcast_preview(channels=['in_app','email'])
+        self.sql('UPDATE users SET email_notif=0 WHERE id=1')
+        self.assertEqual(self.tool_post('admin_broadcast.php',{'action':'queue','id':review['id'],'reviewed':True},user=4)[0],409)
+        review=self.broadcast_preview(channels=['in_app'])
+        self.sql("UPDATE broadcast_reviews SET expires_at=datetime('now','-1 minute') WHERE id=?",(review['id'],))
+        self.assertEqual(self.tool_post('admin_broadcast.php',{'action':'queue','id':review['id'],'reviewed':True},user=4)[0],409)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM notifications')[0][0],0)
+        self.sql('UPDATE users SET push_notif=0 WHERE id=1')
+        self.assertEqual(self.tool_post('admin_broadcast.php',{'action':'preview','title':'Offer','message':'Details','role_targets':['customer'],'channels':['in_app']},user=4)[0],400)
+
+    def test_broadcast_queue_rolls_back_partial_channels_and_rechecks_worker_eligibility(self):
+        self.content_fixture();review=self.broadcast_preview(channels=['in_app','email'])
+        self.sql('DROP TABLE notification_queue')
+        self.assertEqual(self.tool_post('admin_broadcast.php',{'action':'queue','id':review['id'],'reviewed':True},user=4)[0],500)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM notifications')[0][0],0)
+        self.assertEqual(self.sql('SELECT status FROM broadcast_reviews')[0][0],'preview')
+
+    def test_broadcast_delivery_reports_are_scoped_and_never_claim_delivered(self):
+        self.content_fixture();review=self.broadcast_preview();self.tool_post('admin_broadcast.php',{'action':'queue','id':review['id'],'reviewed':True},user=4)
+        self.assertTrue(json.loads(self.request('/api/test_broadcast_eligibility.php',user=2)[1])['data'])
+        self.sql('UPDATE users SET email_notif=0 WHERE id=1')
+        self.assertFalse(json.loads(self.request('/api/test_broadcast_eligibility.php',user=2)[1])['data'])
+        self.sql("UPDATE notification_queue SET status='sent'")
+        data=json.loads(self.request('/api/admin_delivery_analytics.php',user=4)[1])['data']
+        self.assertEqual(data['by_channel']['email']['sent'],1);self.assertNotIn('delivered',data['by_channel']['email'])
+        self.assertFalse(data['provider_delivery_tracked'])
+        self.assertEqual(self.tool_post('admin_notification_queue.php',{'action':'retry_failed'})[0],409)
+        self.assertEqual(self.request('/api/admin_notification_queue.php',user=4)[0],403)
+
+    def test_delivery_inspection_does_not_disclose_staff_jobs_to_managers(self):
+        self.content_fixture()
+        self.sql("INSERT INTO notification_queue (type,recipient,subject,message,payload,status) VALUES ('email','private@example.invalid','Staff private','hidden',?,'failed')",(json.dumps({'broadcast':True,'audience_role':'super','user_id':2}),))
+        self.assertEqual(json.loads(self.request('/api/admin_notification_queue.php',user=3)[1])['data'],[])
+        data=json.loads(self.request('/api/admin_notification_queue.php',user=2)[1])['data'];self.assertEqual(len(data),1);self.assertNotIn('payload',data[0])
+
+    def test_cms_draft_does_not_change_live_page_and_publish_is_reviewed(self):
+        self.content_fixture();status,result=self.tool_post('cms.php',self.cms_draft());self.assertEqual(status,200,result)
+        live=json.loads(self.request('/api/cms.php?slug=privacy-policy',user=None)[1])['data'];self.assertEqual(live['content'],'<p>Live policy</p>');self.assertEqual(live['is_published'],1);self.assertNotIn('draft_content',live)
+        body={'action':'publish','id':1,'expected_version':1,'reason':'Approved policy publication','reviewed':True}
+        self.assertEqual(self.tool_post('cms.php',{**body,'reviewed':False})[0],400)
+        status,result=self.tool_post('cms.php',body);self.assertEqual(status,200,result)
+        self.assertEqual(self.sql('SELECT content,draft_content,admin_version FROM cms_pages WHERE id=1')[0],('<p>Reviewed policy</p>',None,2))
+        self.assertEqual(self.tool_post('cms.php',body)[0],409)
+
+    def test_cms_audit_failure_rolls_back_draft(self):
+        self.content_fixture();self.sql('DROP TABLE cms_revisions')
+        self.assertEqual(self.tool_post('cms.php',self.cms_draft())[0],500)
+        self.assertEqual(self.sql('SELECT draft_content,admin_version FROM cms_pages WHERE id=1')[0],(None,0))
+
+    def test_cms_sanitizer_removes_active_content_and_unsafe_urls(self):
+        self.content_fixture();html='<p onclick="evil()">Safe</p><script>alert(1)</script><img src="javascript:alert(1)" onerror="evil()"><a href="java&#x73;cript:alert(1)">Unsafe</a><iframe src="https://evil.invalid/"></iframe><svg><script>x</script></svg><a href="https://example.invalid/">Link</a>'
+        status,result=self.tool_post('cms.php',self.cms_draft(content=html));self.assertEqual(status,200,result)
+        content=self.sql('SELECT draft_content FROM cms_pages WHERE id=1')[0][0]
+        for value in ['onclick','onerror','javascript','<script','<svg','evil.invalid']:self.assertNotIn(value,content)
+        self.assertIn('https://example.invalid/',content)
+
+    def test_cms_policy_protection_conflicts_and_revision_restore(self):
+        self.content_fixture()
+        self.assertEqual(self.tool_post('cms.php',self.cms_draft(slug='renamed'))[0],400)
+        self.assertEqual(self.tool_post('cms.php',{'action':'unpublish','id':1,'expected_version':0,'reason':'Take policy offline','reviewed':True})[0],400)
+        self.assertEqual(self.request('/api/cms.php?id=1','DELETE',user=2)[0],409)
+        self.tool_post('cms.php',self.cms_draft())
+        self.assertEqual(self.tool_post('cms.php',self.cms_draft())[0],409)
+        revision=self.sql('SELECT id FROM cms_revisions WHERE page_id=1')[0][0]
+        status,result=self.tool_post('cms.php',{'action':'restore_draft','id':1,'expected_version':1,'reason':'Restore earlier wording','revision_id':revision});self.assertEqual(status,200,result)
+        self.assertEqual(self.sql('SELECT draft_content,content FROM cms_pages WHERE id=1')[0],('<p>Live policy</p>','<p>Live policy</p>'))
+        for actor in [1,4,5,6]:self.assertEqual(self.tool_post('cms.php',self.cms_draft(),user=actor)[0],403)
+
+    def test_backup_cli_failure_removes_private_connection_file(self):
+        with tempfile.TemporaryDirectory(prefix='offline-backup-') as directory:
+            target=Path(directory);(target/'tools').mkdir();(target/'app').mkdir();(target/'api').mkdir();(target/'temp').mkdir()
+            shutil.copy2(ROOT/'tools/backup_database.php',target/'tools/backup_database.php');shutil.copy2(ROOT/'app/http.php',target/'app/http.php')
+            (target/'app/config.php').write_text("<?php return ['DB_HOST'=>'offline.invalid','DB_USER'=>'synthetic','DB_PASS'=>'offline-sentinel-secret','DB_NAME'=>'synthetic'];")
+            env=os.environ.copy();env.update(PATH='',TEMP=str(target/'temp'),TMP=str(target/'temp'),TMPDIR=str(target/'temp'))
+            result=subprocess.run([str(Path(ARGS.php).resolve()),'-n',str(target/'tools/backup_database.php'),'--create'],cwd=target,env=env,capture_output=True,text=True)
+            self.assertNotEqual(result.returncode,0)
+            self.assertEqual(list((target/'temp').glob('electrocom-backup-*')),[])
+            self.assertNotIn('offline-sentinel-secret',result.stdout+result.stderr)
+            self.assertEqual(list((target/'api/backups').glob('*.partial')),[])
+
+    def test_system_logs_are_filtered_redacted_and_not_deletable(self):
+        self.content_fixture();self.sql("INSERT INTO system_logs (id,level,source,message,method_uri) VALUES (1,'error','QUEUE','token=secret failure','/api/x.php?token=secret'),(2,'info','AUTH','Session renewed','/api/refresh.php')")
+        status,text,_=self.request('/api/super_logs.php?level=error',user=2);self.assertEqual(status,200,text);rows=json.loads(text)['data']['rows'];self.assertEqual(len(rows),1);self.assertNotIn('secret',json.dumps(rows))
+        self.assertEqual(self.tool_post('super_logs.php',{'action':'clear'})[0],409)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM system_logs')[0][0],2)
+        self.assertEqual(self.request('/api/super_logs.php',user=3)[0],403)
+        for action in ['restore','delete','create']:self.assertEqual(self.tool_post('super_backup.php',{'action':action})[0],409)
+
     def pin_fixture(self):
         if ARGS.mysql_client:self.skipTest('PIN HTTP fixtures currently target SQLite; native reads are checked at deployment.')
         def hashed(value):

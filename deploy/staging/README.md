@@ -131,3 +131,5 @@ Financial tool upgrades require the additive CLI before restarting the app: `doc
 Account and coupon tool upgrades also require `docker compose run --rm --no-deps app php tools/migrate_account_access.php --apply` and `docker compose run --rm --no-deps app php tools/migrate_coupon_controls.php --apply` before switching the app container. See `docs/admin-account-coupon-tools.md` for access rules, retained histories and validation.
 
 Staff PIN sessions require `docker compose run --rm --no-deps app php tools/migrate_admin_pin.php --apply` before replacing the app container. Staff will sign in again and create their own personal PIN. See `docs/admin-pin-sessions.md` for the seven-hour absolute deadline, 30-minute lock and recovery rules.
+
+Content/system workflow upgrades require `docker compose run --rm --no-deps app php tools/migrate_admin_content.php --apply` before restarting the app. See `docs/admin-content-system-workflows.md`. Operator backup creation now uses `docker compose exec --user www-data app php tools/backup_database.php --create`; old browser restore/delete and implicit retention actions are retired.
