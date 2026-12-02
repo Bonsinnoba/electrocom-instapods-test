@@ -20,7 +20,7 @@ For rollback, restore the previous application image and restore the promotion r
 
 ## Admin redesign
 
-The admin shell now uses the storefront's neutral palette, compact typography, simpler cards/buttons/tables, grouped role-aware navigation, a sticky header and an accessible mobile drawer. Sign-in, store overview, preferences, store settings and promotion controls were rebuilt. Catalog, content, sales and other existing tools inherit the shared visual system. Existing business actions and backend permissions remain in place.
+The admin shell now uses the storefront's neutral palette, compact typography, simpler cards/buttons/tables, grouped role-aware navigation, a sticky header and an accessible mobile drawer. Sign-in, store overview, preferences, store settings and promotion controls were rebuilt. Catalog, content, sales and other existing tools inherit the shared visual system. Existing business actions and backend permissions remain in place. Live verification also exposed an older analytics query that assumed an optional order-channel column existed. Reporting now supports the baseline schema without altering tables during reads, and consistently counts paid orders (including processing) while excluding unpaid orders from revenue/product rankings.
 
 ## Checks for this change
 

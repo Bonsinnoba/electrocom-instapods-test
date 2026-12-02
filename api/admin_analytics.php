@@ -18,7 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         // Run via crontab: 0 1 * * 1 php /path/to/api/cron_generate_weekly_report.php
 
         // Analytics caching: Cache results for 10 minutes to reduce database load
-        $cacheFile = __DIR__ . '/data/analytics_cache.json';
+        $cacheFile = __DIR__ . '/data/analytics_cache_policy_v1.json';
         $cacheDir = dirname($cacheFile);
         if (!is_dir($cacheDir)) {
             @mkdir($cacheDir, 0755, true);
@@ -45,16 +45,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         require_once __DIR__ . '/../app/site_policy.php';
         $insightConfig = eh_fixed_site_settings();
 
+        // Older baseline installations have only online orders and no channel column.
+        // Keep reporting readable without mutating the schema during a GET request.
+        $orderColumns = $pdo->query('SHOW COLUMNS FROM orders')->fetchAll(PDO::FETCH_COLUMN);
+        $hasOrderType = in_array('order_type', $orderColumns, true);
+        $orderType = $hasOrderType ? "COALESCE(order_type, 'online')" : "'online'";
+        $qualifiedOrderType = $hasOrderType ? "COALESCE(o.order_type, 'online')" : "'online'";
         $data = [];
         $whereClause = "1=1";
         $params = [];
         // 1. Total Revenue Breakdown
         $revStmt = $pdo->prepare("
-            SELECT COALESCE(order_type, 'online') as type, SUM(total_amount) as total 
+            SELECT $orderType as type, SUM(total_amount) as total 
             FROM orders 
-            WHERE status IN ('delivered', 'shipped', 'completed') 
+            WHERE status IN ('delivered', 'shipped', 'completed', 'processing') 
             AND $whereClause
-            GROUP BY COALESCE(order_type, 'online')
+            GROUP BY $orderType
         ");
         $revStmt->execute($params);
         $revData = $revStmt->fetchAll(PDO::FETCH_KEY_PAIR);
@@ -104,7 +110,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $data['total_customers'] = (int)$usersStmt->fetchColumn();
 
         // 3. New Orders (Pending Online)
-        $ordersStmt = $pdo->prepare("SELECT COUNT(id) FROM orders WHERE status = 'pending' AND (order_type = 'online' OR order_type IS NULL) AND $whereClause");
+        $ordersStmt = $pdo->prepare("SELECT COUNT(id) FROM orders WHERE status = 'pending' AND ($orderType = 'online') AND $whereClause");
         $ordersStmt->execute($params);
         $data['pending_orders'] = (int)$ordersStmt->fetchColumn();
 
@@ -116,8 +122,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $chartStmt = $pdo->prepare("
             SELECT 
                 DATE(created_at) as date,
-                SUM(CASE WHEN order_type = 'online' OR order_type IS NULL THEN total_amount ELSE 0 END) as online_revenue,
-                SUM(CASE WHEN order_type = 'pos' THEN total_amount ELSE 0 END) as pos_revenue,
+                SUM(CASE WHEN $orderType = 'online' THEN total_amount ELSE 0 END) as online_revenue,
+                SUM(CASE WHEN $orderType = 'pos' THEN total_amount ELSE 0 END) as pos_revenue,
                 SUM(total_amount) as daily_revenue
             FROM orders 
             WHERE status IN ('delivered', 'shipped', 'completed', 'processing')
@@ -136,8 +142,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             FROM order_items oi
             JOIN products p ON oi.product_id = p.id
             JOIN orders o ON oi.order_id = o.id
-            WHERE o.status != 'cancelled'
-            GROUP BY oi.product_id
+            WHERE o.status IN ('processing', 'shipped', 'delivered', 'completed')
+            GROUP BY oi.product_id, p.name
             ORDER BY total_sold DESC
             LIMIT 5
         ");
@@ -177,9 +183,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $data['total_orders'] = (int)$totalOrdersStmt->fetchColumn();
 
         // d. Average Order Value
-        $data['avg_order_value'] = $data['total_orders'] > 0 ? round($data['total_revenue'] / $data['total_orders'], 2) : 0;
+        $paidOrders = (int)$pdo->query("SELECT COUNT(id) FROM orders WHERE status IN ('processing','shipped','delivered','completed')")->fetchColumn();
+        $data['avg_order_value'] = $paidOrders > 0 ? round($data['total_revenue'] / $paidOrders, 2) : 0;
 
-        // e. Business Health Status (configurable weighted model)
+        // e. Business Health Status (versioned definition)
         $shipWarnHours = max(1, (float)$insightConfig['insightsShipWarnHours']);
         $shipCriticalHours = max($shipWarnHours + 1, (float)$insightConfig['insightsShipCriticalHours']);
         $lowStockWarnCount = max(0, (int)$insightConfig['insightsLowStockWarnCount']);
@@ -250,7 +257,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             FROM order_items oi
             JOIN products p ON oi.product_id = p.id
             JOIN orders o ON oi.order_id = o.id
-            WHERE o.status != 'cancelled'
+            WHERE o.status IN ('processing', 'shipped', 'delivered', 'completed')
             GROUP BY p.category
             ORDER BY revenue DESC
             LIMIT 10
@@ -260,7 +267,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 
         // 10. Recent Activity
         $recentStmt = $pdo->prepare("
-            SELECT o.id, o.total_amount, o.status, o.created_at, o.order_type,
+            SELECT o.id, o.total_amount, o.status, o.created_at, $qualifiedOrderType AS order_type,
                    u.name as customer_name
             FROM orders o
             LEFT JOIN users u ON o.user_id = u.id

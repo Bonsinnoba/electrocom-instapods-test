@@ -101,6 +101,24 @@ class FreshDatabase(unittest.TestCase):
         self.assertEqual(second.returncode,0,second.stderr)
         self.assertEqual(self.sql('SELECT COUNT(*) FROM settings_policy_archive'),[(1,)])
 
+    def test_admin_analytics_handles_baseline_and_optional_channel_column(self):
+        self.sql("INSERT INTO orders (id,user_id,total_amount,status) VALUES (101,1,100,'processing'),(102,1,99,'pending')")
+        self.sql('INSERT INTO order_items (order_id,product_id,quantity,price_at_purchase) VALUES (101,1,1,100),(102,1,1,99)')
+        for channel in ['online','pos']:
+            if channel=='pos':
+                self.sql('ALTER TABLE orders ADD COLUMN order_type VARCHAR(20) NULL')
+                self.sql("UPDATE orders SET order_type='pos' WHERE id=101")
+                (self.site/'api/data/analytics_cache_policy_v1.json').unlink(missing_ok=True)
+            status,body,_=self.request('/api/admin_analytics.php',user=2,role='super')
+            self.assertEqual(status,200,body)
+            data=json.loads(body)['data']
+            self.assertEqual(float(data['total_revenue']),100)
+            self.assertEqual(float(data['revenue_'+channel]),100)
+            self.assertEqual(data['pending_orders'],1)
+            self.assertEqual(float(data['avg_order_value']),100)
+            self.assertEqual(int(data['top_products'][0]['total_sold']),1)
+        self.assertEqual(self.request('/api/admin_analytics.php',user=1,role='customer')[0],403)
+
     def test_promotion_settings_require_admin_and_preserve_omitted_values(self):
         path = '/api/flash_sale_banner_settings.php'
         for user, role in [(None, 'customer'), (1, 'customer')]:
