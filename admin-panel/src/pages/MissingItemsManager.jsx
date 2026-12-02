@@ -1,190 +1,362 @@
-import React, { useEffect, useCallback, useState } from 'react';
-import { AlertTriangle, RefreshCw, CheckCircle2, RotateCcw } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
+import { adminToolRequest } from "../services/api";
 import {
-  fetchMissingItemsReports,
-  resolveMissingItemsReport,
-  reopenMissingItemsReport,
-  requestCustomerMissingItemConfirmation,
-} from '../services/api';
-import { useNotifications } from '../context/NotificationContext';
-
+  ToolHeading,
+  ToolError,
+  ToolSearch,
+  ToolLoading,
+  ToolEmpty,
+  ToolDialog,
+  Field,
+  Badge,
+  Pagination,
+} from "../components/tools/ToolUI";
 export default function MissingItemsManager() {
-  const { addToast } = useNotifications();
-  const [status, setStatus] = useState('open');
-  const [limit, setLimit] = useState(100);
-  const [loading, setLoading] = useState(true);
-  const [actionLoading, setActionLoading] = useState(false);
-  const [rows, setRows] = useState([]);
-  const [summary, setSummary] = useState({ open: 0, resolved: 0 });
-
-  const user = JSON.parse(localStorage.getItem('ehub_user') || '{}');
-  const canResolve = ['super', 'store_manager'].includes(user.role);
-
+  const { user } = useAuth(),
+    navigate = useNavigate(),
+    manager = ["super", "store_manager"].includes(user?.role);
+  const [rows, setRows] = useState([]),
+    [loading, setLoading] = useState(true),
+    [error, setError] = useState(""),
+    [query, setQuery] = useState(""),
+    [status, setStatus] = useState("open"),
+    [page, setPage] = useState(1),
+    [selected, setSelected] = useState(null),
+    [draft, setDraft] = useState({}),
+    [busy, setBusy] = useState(false),
+    [editError, setEditError] = useState(""),
+    [outcome, setOutcome] = useState(null);
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await fetchMissingItemsReports(status, limit);
-    if (res.success) {
-      setRows(res.data || []);
-      setSummary(res.summary || { open: 0, resolved: 0 });
-    } else {
-      addToast(res.message || 'Failed to load missing-item reports', 'error');
+    try {
+      setRows(
+        (
+          await adminToolRequest(
+            "/admin_missing_items.php?status=all&limit=500",
+          )
+        ).data,
+      );
+      setError("");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
-  }, [status, limit, addToast]);
-
+  }, []);
   useEffect(() => {
     load();
   }, [load]);
-
-  const resolveOne = async (id) => {
-    if (!canResolve) return;
-    const note = window.prompt('Resolution note (optional):', 'Substitution approved and picker informed');
-    if (note === null) return;
-    setActionLoading(true);
-    const res = await resolveMissingItemsReport(id, String(note || '').trim());
-    if (res.success) {
-      addToast('Missing-item report resolved', 'success');
-      await load();
-    } else {
-      addToast(res.message || 'Failed to resolve report', 'error');
-    }
-    setActionLoading(false);
+  const open = (r) => {
+    setSelected(r);
+    setDraft({
+      action: "resolve_found",
+      note: "",
+      resolution: r.customer_action || "refund_item",
+      found_confirmed: false,
+      customer_contact_confirmed: false,
+      idempotency_key: crypto.randomUUID(),
+    });
+    setEditError("");
+    setOutcome(null);
   };
-
-  const requestCustomerConfirm = async (id) => {
-    if (!canResolve) return;
-    setActionLoading(true);
-    const res = await requestCustomerMissingItemConfirmation(id);
-    if (res.success) {
-      addToast('Customer notified by in-app, SMS and email', 'success');
-      await load();
-    } else {
-      addToast(res.message || 'Failed to request customer confirmation', 'error');
+  const save = async () => {
+    setBusy(true);
+    setEditError("");
+    try {
+      const r = await adminToolRequest("/admin_missing_items.php", {
+        id: selected.id,
+        ...draft,
+      });
+      setOutcome({ message: r.message, ...r.data });
+      load();
+    } catch (e) {
+      setEditError(e.message);
+    } finally {
+      setBusy(false);
     }
-    setActionLoading(false);
   };
-
-  const reopenOne = async (id) => {
-    if (!canResolve) return;
-    setActionLoading(true);
-    const res = await reopenMissingItemsReport(id);
-    if (res.success) {
-      addToast('Missing-item report reopened', 'success');
-      await load();
-    } else {
-      addToast(res.message || 'Failed to reopen report', 'error');
-    }
-    setActionLoading(false);
-  };
-
+  const filtered = rows.filter(
+    (r) =>
+      (!status || r.status === status) &&
+      [r.id, `ORD-${r.order_id}`, r.product_name, r.reason]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.toLowerCase()),
+  );
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <header>
-        <h1 style={{ fontSize: '32px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <AlertTriangle size={28} color="var(--warning)" /> Missing Items Queue
-        </h1>
-        <p style={{ color: 'var(--text-muted)' }}>Track products pickers could not find and close the loop quickly.</p>
-      </header>
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
-        <div className="card glass" style={{ padding: '18px' }}>
-          <div style={{ color: 'var(--text-muted)', fontSize: '12px' }}>Open reports</div>
-          <div style={{ fontSize: '28px', fontWeight: 800, color: 'var(--warning)' }}>{summary.open || 0}</div>
-        </div>
-        <div className="card glass" style={{ padding: '18px' }}>
-          <div style={{ color: 'var(--text-muted)', fontSize: '12px' }}>Resolved reports</div>
-          <div style={{ fontSize: '28px', fontWeight: 800, color: 'var(--success)' }}>{summary.resolved || 0}</div>
-        </div>
+    <div className="tool-workspace">
+      <ToolHeading
+        title="Missing-item resolution"
+        description="Keep dispatch blocked until goods are found or the customer's agreed resolution is recorded."
+        actions={
+          <button className="btn" onClick={load}>
+            Refresh reports
+          </button>
+        }
+      />
+      <ToolError message={error} retry={load} />
+      <div className="tool-toolbar">
+        <ToolSearch
+          value={query}
+          onChange={(v) => {
+            setQuery(v);
+            setPage(1);
+          }}
+          placeholder="Search report, order, or product"
+        />
+        <Field label="Report status">
+          <select
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="open">Open reports</option>
+            <option value="resolved">Resolved reports</option>
+            <option value="">All reports</option>
+          </select>
+        </Field>
       </div>
-
-      <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-        <select className="input-premium" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="open">Open</option>
-          <option value="resolved">Resolved</option>
-          <option value="all">All</option>
-        </select>
-        <select className="input-premium" value={limit} onChange={(e) => setLimit(Number(e.target.value))}>
-          <option value={50}>50 rows</option>
-          <option value={100}>100 rows</option>
-          <option value={250}>250 rows</option>
-        </select>
-        <button className="btn btn-secondary" onClick={load} disabled={loading} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
-        </button>
-      </div>
-
-      <div className="card glass" style={{ padding: 0, overflow: 'hidden' }}>
-        {loading ? (
-          <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading reports...</div>
+      <div className="tool-panel">
+        {loading && !rows.length ? (
+          <ToolLoading />
+        ) : !filtered.length ? (
+          <ToolEmpty title="No matching reports">
+            Missing items reported by pickers will appear here.
+          </ToolEmpty>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)', fontSize: '12px', textTransform: 'uppercase' }}>
-                  <th style={{ padding: '14px 16px' }}>Order</th>
-                  <th style={{ padding: '14px 16px' }}>Item</th>
-                  <th style={{ padding: '14px 16px' }}>Qty</th>
-                  <th style={{ padding: '14px 16px' }}>Reason</th>
-                  <th style={{ padding: '14px 16px' }}>Reported By</th>
-                  <th style={{ padding: '14px 16px' }}>Status</th>
-                  <th style={{ padding: '14px 16px' }}>Customer Action</th>
-                  <th style={{ padding: '14px 16px' }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.length === 0 ? (
-                  <tr><td colSpan={8} style={{ padding: '16px', color: 'var(--text-muted)' }}>No reports for this filter.</td></tr>
-                ) : rows.map((r) => (
-                  <tr key={r.id} style={{ borderBottom: '1px solid var(--border-light)', fontSize: '13px' }}>
-                    <td style={{ padding: '14px 16px', fontWeight: 700, color: 'var(--primary-blue)' }}>{`ORD-${r.order_id}`}</td>
-                    <td style={{ padding: '14px 16px' }}>{r.product_name}</td>
-                    <td style={{ padding: '14px 16px', fontWeight: 700 }}>{r.qty_missing}</td>
-                    <td style={{ padding: '14px 16px', maxWidth: '260px' }}>{r.reason || '—'}</td>
-                    <td style={{ padding: '14px 16px' }}>{r.reported_by_name || 'Staff'}</td>
-                    <td style={{ padding: '14px 16px' }}>
-                      <span style={{
-                        padding: '4px 8px',
-                        borderRadius: '999px',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        background: r.status === 'resolved' ? 'var(--success-bg)' : 'var(--warning-bg)',
-                        color: r.status === 'resolved' ? 'var(--success)' : 'var(--warning)',
-                      }}>
-                        {r.status}
-                      </span>
-                    </td>
-                    <td style={{ padding: '14px 16px' }}>
-                      <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                        {r.customer_action ? r.customer_action.replace('_', ' ') : '—'}
-                      </span>
-                    </td>
-                    <td style={{ padding: '14px 16px' }}>
-                      {canResolve ? (
-                        r.status === 'open' ? (
-                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                            <button className="btn btn-primary" onClick={() => requestCustomerConfirm(r.id)} disabled={actionLoading} style={{ padding: '6px 10px', fontSize: '11px' }}>
-                              Ask Customer In App
-                            </button>
-                            <button className="btn btn-secondary" onClick={() => resolveOne(r.id)} disabled={actionLoading} style={{ padding: '6px 10px', fontSize: '11px' }}>
-                              <CheckCircle2 size={12} /> Resolve Only
-                            </button>
-                          </div>
-                        ) : (
-                          <button className="btn btn-secondary" onClick={() => reopenOne(r.id)} disabled={actionLoading} style={{ padding: '6px 10px', fontSize: '11px' }}>
-                            <RotateCcw size={12} /> Reopen
-                          </button>
-                        )
-                      ) : (
-                        <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>View only</span>
-                      )}
-                    </td>
+          <>
+            <div className="tool-table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Report / order</th>
+                    <th>Missing item</th>
+                    <th>Reported by</th>
+                    <th>Customer choice</th>
+                    <th>Status</th>
+                    <th>Action</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {filtered.slice((page - 1) * 25, page * 25).map((r) => (
+                    <tr key={r.id}>
+                      <td>
+                        #{r.id}
+                        <small>
+                          ORD-{r.order_id} · {r.order_status}
+                        </small>
+                      </td>
+                      <td>
+                        {r.qty_missing} × {r.product_name}
+                        <small>{r.reason}</small>
+                      </td>
+                      <td>
+                        {r.reported_by_name}
+                        <small>{r.created_at}</small>
+                      </td>
+                      <td>
+                        {r.customer_action?.replaceAll("_", " ") ||
+                          "Not recorded"}
+                        <small>
+                          {r.confirmation_status || "No app request"}
+                        </small>
+                      </td>
+                      <td>
+                        <Badge
+                          tone={r.status === "open" ? "warning" : "success"}
+                        >
+                          {r.status}
+                        </Badge>
+                      </td>
+                      <td>
+                        <button className="btn" onClick={() => open(r)}>
+                          {manager && r.status === "open"
+                            ? "Review resolution"
+                            : "View report"}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Pagination
+              page={page}
+              total={filtered.length}
+              pageSize={25}
+              onChange={setPage}
+            />
+          </>
         )}
       </div>
+      {selected && (
+        <ToolDialog
+          title={`Missing-item report #${selected.id}`}
+          subtitle={`ORD-${selected.order_id} · ${selected.qty_missing} × ${selected.product_name}`}
+          busy={busy}
+          onClose={() => !busy && setSelected(null)}
+          footer={
+            <>
+              <span>Financial payouts require the refund workflow.</span>
+              <div>
+                <button
+                  className="btn"
+                  disabled={busy}
+                  onClick={() => setSelected(null)}
+                >
+                  Close
+                </button>
+                {manager && selected.status === "open" && !outcome && (
+                  <button
+                    className="btn btn-primary"
+                    disabled={
+                      busy ||
+                      draft.note.trim().length < 5 ||
+                      (draft.action === "resolve_found" &&
+                        !draft.found_confirmed) ||
+                      (draft.action === "apply_customer_resolution" &&
+                        selected.customer_action !== draft.resolution &&
+                        !draft.customer_contact_confirmed)
+                    }
+                    onClick={save}
+                  >
+                    {busy ? "Recording…" : "Record resolution action"}
+                  </button>
+                )}
+              </div>
+            </>
+          }
+        >
+          <ToolError message={editError} />
+          <p className="tool-note">
+            Picker report: {selected.reason}
+            <br />
+            Customer choice:{" "}
+            {selected.customer_action?.replaceAll("_", " ") || "Not recorded"}
+          </p>
+          {outcome ? (
+            <>
+              <p className="tool-note" role="status">
+                {outcome.message}
+              </p>
+              {outcome.refund_required && (
+                <button
+                  className="btn btn-primary"
+                  onClick={() => {
+                    setSelected(null);
+                    navigate(
+                      `/sales?tool=returns&orderId=${outcome.order_id}&refund=1`,
+                    );
+                  }}
+                >
+                  Review required refund
+                </button>
+              )}
+            </>
+          ) : manager && selected.status === "open" ? (
+            <>
+              <Field label="Resolution action">
+                <select
+                  value={draft.action}
+                  onChange={(e) =>
+                    setDraft({ ...draft, action: e.target.value })
+                  }
+                >
+                  <option value="resolve_found">
+                    Original goods found and picked
+                  </option>
+                  <option value="request_customer_confirmation">
+                    Ask customer to choose in the app
+                  </option>
+                  <option value="apply_customer_resolution">
+                    Record agreed missing-item resolution
+                  </option>
+                </select>
+              </Field>
+              {draft.action === "resolve_found" && (
+                <label className="tool-check">
+                  <input
+                    type="checkbox"
+                    checked={draft.found_confirmed}
+                    onChange={(e) =>
+                      setDraft({ ...draft, found_confirmed: e.target.checked })
+                    }
+                  />
+                  The original goods have been found and picked. No stock
+                  adjustment is needed.
+                </label>
+              )}
+              {draft.action === "request_customer_confirmation" && (
+                <p className="tool-note">
+                  Creates one app notification asking the customer to choose an
+                  item refund, available quantity, or full cancellation.
+                  Recording their choice keeps the report open until staff apply
+                  it.
+                </p>
+              )}
+              {draft.action === "apply_customer_resolution" && (
+                <>
+                  <Field label="Agreed resolution">
+                    <select
+                      value={draft.resolution}
+                      onChange={(e) =>
+                        setDraft({ ...draft, resolution: e.target.value })
+                      }
+                    >
+                      <option value="refund_item">
+                        Remove missing quantity; refund that value
+                      </option>
+                      <option value="accept_available">
+                        Send available quantity; refund missing quantity
+                      </option>
+                      <option value="cancel_order">
+                        Cancel remaining order; refund remaining paid value
+                      </option>
+                    </select>
+                  </Field>
+                  <label className="tool-check">
+                    <input
+                      type="checkbox"
+                      checked={draft.customer_contact_confirmed}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          customer_contact_confirmed: e.target.checked,
+                        })
+                      }
+                    />
+                    I confirmed this resolution directly with the customer and
+                    recorded the discussion below.
+                  </label>
+                  <p className="tool-note">
+                    Missing units are never added to stock. Refund entitlement
+                    is recorded without rewriting the original paid order. Cash
+                    or gateway payment is issued separately.
+                  </p>
+                </>
+              )}
+              <Field label="Resolution / customer discussion note">
+                <textarea
+                  maxLength={255}
+                  value={draft.note}
+                  onChange={(e) => setDraft({ ...draft, note: e.target.value })}
+                />
+              </Field>
+            </>
+          ) : (
+            <p className="tool-note">
+              {selected.resolution_note ||
+                "Your role has read-only access to this report."}
+              <br />
+              {selected.resolved_by_name} {selected.resolved_at}
+            </p>
+          )}
+        </ToolDialog>
+      )}
     </div>
   );
 }

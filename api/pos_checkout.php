@@ -1,202 +1,290 @@
 <?php
-require_once __DIR__ . '/../app/db.php';
-require_once __DIR__ . '/../app/security.php';
-
-header('Content-Type: application/json');
-
-/**
- * POS Checkout Handler
- * High-speed endpoint for physical store sales.
- * Refactored for Single Warehouse (Branching removed).
- */
-
-// 1. Authenticate Staff
+require_once __DIR__ . "/../app/db.php";
+require_once __DIR__ . "/../app/security.php";
+require_once __DIR__ . "/../app/admin_finance_tools.php";
+require_once __DIR__ . "/../app/inventory_utils.php";
+require_once __DIR__ . "/../app/brand_settings.php";
+header("Content-Type: application/json");
+$actor = requireRole(["super", "store_manager"], $pdo);
 try {
-    $cashierId = authenticate($pdo);
-    $stmt = $pdo->prepare("SELECT role, name FROM users WHERE id = ?");
-    $stmt->execute([$cashierId]);
-    $cashier = $stmt->fetch(PDO::FETCH_ASSOC);
-
-    if (!$cashier || !in_array($cashier['role'], ['super', 'store_manager'])) {
-        http_response_code(403);
-        echo json_encode(['success' => false, 'message' => 'Forbidden: Only authorized staff can perform POS sales.']);
-        exit;
+    if ($_SERVER["REQUEST_METHOD"] !== "POST") {
+        sendResponse(false, "Method not allowed", null, 405);
     }
-} catch (Exception $e) {
-    http_response_code(401);
-    echo json_encode(['success' => false, 'message' => 'Unauthorized: ' . $e->getMessage()]);
-    exit;
-}
-
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    http_response_code(405);
-    echo json_encode(['success' => false, 'message' => 'Method Not Allowed']);
-    exit;
-}
-
-// POS v9 financial safeguards. These are idempotent so deployment does not require
-// the migration runner to have executed before the endpoint can protect a sale.
-$pdo->exec("CREATE TABLE IF NOT EXISTS pos_ledger (
-  id BIGINT AUTO_INCREMENT PRIMARY KEY,
-  cashier_id INT NOT NULL,
-  shift_id BIGINT NULL,
-  order_id BIGINT NULL,
-  transaction_type ENUM('sale','refund','void','cash_in','cash_out') NOT NULL,
-  payment_method VARCHAR(40) NULL,
-  amount DECIMAL(12,2) NOT NULL DEFAULT 0,
-  reference_key VARCHAR(120) NULL,
-  note VARCHAR(500) NULL,
-  metadata JSON NULL,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_pos_ledger_reference (reference_key),
-  INDEX idx_pos_ledger_shift (shift_id, created_at),
-  INDEX idx_pos_ledger_order (order_id, created_at),
-  INDEX idx_pos_ledger_cashier (cashier_id, created_at)
-)");
-
-$rawData = file_get_contents('php://input');
-$data = json_decode($rawData, true);
-
-if (!$data || empty($data['items'])) {
-    http_response_code(400);
-    echo json_encode(['success' => false, 'message' => 'Invalid transaction data.']);
-    exit;
-}
-
-$items = $data['items'];
-usort($items, function($a, $b) { return (int)($a['id'] ?? 0) <=> (int)($b['id'] ?? 0); });
-$clientTotal = max(0, (float)($data['total_amount'] ?? 0));
-$discountAmount = max(0, (float)($data['discount_amount'] ?? 0));
-$paymentMethod = sanitizeInput($data['payment_method'] ?? 'cash');
-$customerEmail = sanitizeInput($data['customer_email'] ?? '');
-$customerId = !empty($data['customer_id']) ? (int)$data['customer_id'] : null;
-$shiftId = !empty($data['shift_id']) ? (int)$data['shift_id'] : null;
-$notes = sanitizeInput($data['notes'] ?? '');
-$idempotencyKey = sanitizeInput($data['idempotency_key'] ?? '');
-if (!$idempotencyKey) { $idempotencyKey = 'pos-' . bin2hex(random_bytes(16)); }
-
-try {
-    $pdo->beginTransaction();
-
-    // Idempotency: if this client retries after a lost response, return the original order.
-    $existing = $pdo->prepare("SELECT order_id, amount FROM pos_ledger WHERE reference_key = ? AND transaction_type = 'sale' LIMIT 1");
-    $existing->execute([$idempotencyKey]);
-    if ($existingRow = $existing->fetch(PDO::FETCH_ASSOC)) {
+    $data = json_decode(file_get_contents("php://input"), true);
+    if (!is_array($data)) {
+        throw new InvalidArgumentException("Invalid request.");
+    }
+    $action = $data["action"] ?? "sale";
+    if (!in_array($action, ["sale", "quote", "recover"], true)) {
+        throw new InvalidArgumentException("Invalid checkout action.");
+    }
+    $key = adminOperationKey($data);
+    $hash = hash("sha256", json_encode($data));
+    if ($action === "recover") {
+        $pdo->beginTransaction();
+        $st = $pdo->prepare("SELECT id FROM users WHERE id=? FOR UPDATE");
+        $st->execute([$actor]);
+        $st = $pdo->prepare(
+            'SELECT actor_id,response_json FROM admin_operations WHERE operation_key=? AND operation_type="pos-sale"',
+        );
+        $st->execute([$key]);
+        $operation = $st->fetch(PDO::FETCH_ASSOC);
+        if ($operation) {
+            if ((int) $operation["actor_id"] !== $actor) {
+                throw new InvalidArgumentException(
+                    "This sale belongs to another staff member.",
+                );
+            }
+            $reply = json_decode($operation["response_json"], true);
+        } else {
+            $reply = ["cancelled" => true];
+            adminOperationSave(
+                $pdo,
+                $actor,
+                "pos-sale",
+                $key,
+                hash("sha256", "cancelled"),
+                $reply,
+            );
+        }
         $pdo->commit();
-        echo json_encode(['success'=>true,'message'=>'Sale already recorded','order_id'=>(int)$existingRow['order_id'],'idempotent'=>true]);
-        exit;
+        sendResponse(
+            true,
+            isset($reply["order_id"])
+                ? "Sale was recorded."
+                : "No sale was recorded. This operation key is cancelled. Reconcile any collected payment before starting another sale.",
+            $reply,
+        );
     }
-
-    // 2. Identify/Link Customer
-    if (!$customerId && $customerEmail) {
-        $stmt = $pdo->prepare("SELECT id FROM users WHERE email = ?");
-        $stmt->execute([$customerEmail]);
-        $customerId = $stmt->fetchColumn() ?: null;
+    $items = $data["items"] ?? [];
+    if (!is_array($items) || !$items || count($items) > 100) {
+        throw new InvalidArgumentException("Select sale items.");
     }
-
-    // 3. Validate active shift when supplied.
-    if ($shiftId) {
-        $q = $pdo->prepare("SELECT id FROM pos_shifts WHERE id = ? AND cashier_id = ? AND status = 'open' LIMIT 1");
-        $q->execute([$shiftId, $cashierId]);
-        if (!$q->fetchColumn()) throw new Exception('The selected cash session is no longer open. Refresh POS and reopen the session.');
+    $quantities = [];
+    foreach ($items as $line) {
+        $id = adminWholeNumber($line["id"] ?? 0, "Product ID", 1);
+        $qty = adminWholeNumber($line["quantity"] ?? 0, "Quantity", 1);
+        $quantities[$id] = ($quantities[$id] ?? 0) + $qty;
     }
-
-    // 4. Calculate an authoritative subtotal from current product prices before creating the order.
-    $serverSubtotal = 0.0;
-    foreach ($items as $item) {
-        $pId = (int)($item['id'] ?? 0); $qty = (int)($item['quantity'] ?? 0);
-        if ($pId <= 0 || $qty <= 0) throw new Exception('Invalid product line.');
-        $ps = $pdo->prepare("SELECT price, discount_percent, sale_ends_at FROM products WHERE id = ? FOR UPDATE");
-        $ps->execute([$pId]); $pd = $ps->fetch(PDO::FETCH_ASSOC);
-        if (!$pd) throw new Exception("Product ID {$pId} not found.");
-        require_once __DIR__ . '/../app/order_utils.php';
-        $effective = function_exists('getEffectivePrice') ? getEffectivePrice($pd) : (float)$pd['price'];
-        $serverSubtotal += $effective * $qty;
+    ksort($quantities);
+    $discount = adminMoney($data["discount_amount"] ?? 0, "Discount", true);
+    $note = trim((string) ($data["notes"] ?? ""));
+    if (strlen($note) > 500 || ($discount > 0 && strlen($note) < 5)) {
+        throw new InvalidArgumentException(
+            "Provide a reason for a manual discount (5–500 characters).",
+        );
     }
-    $discountAmount = min($serverSubtotal, $discountAmount);
-    $totalAmount = max(0, round($serverSubtotal - $discountAmount, 2));
-    if (abs($clientTotal - $totalAmount) > 0.02) throw new Exception('Cart total changed. Please refresh the sale and try again.');
-
-    // 5. Create POS Order
-    require_once __DIR__ . '/../app/order_utils.php';
-    ensure_delivered_at_column($pdo);
-    $stmt = $pdo->prepare("
-        INSERT INTO orders (
-            user_id, total_amount, status, payment_method, 
-            order_type, cashier_id, customer_email, delivered_at
-        ) VALUES (?, ?, 'delivered', ?, 'pos', ?, ?, NOW())
-    ");
-    $stmt->execute([$customerId, $totalAmount, $paymentMethod, $cashierId, $customerEmail]);
-    $orderId = $pdo->lastInsertId();
-
-    // 4. Process Items & Deduct Stock
-    require_once __DIR__ . '/../app/inventory_utils.php';
-    $insertItem = $pdo->prepare("INSERT INTO order_items (order_id, product_id, quantity, price_at_purchase) VALUES (?, ?, ?, ?)");
-    $updateStock = $pdo->prepare("UPDATE products SET stock_quantity = stock_quantity - ? WHERE id = ?");
-
-    foreach ($items as $item) {
-        $pId = (int)$item['id'];
-        $qty = (int)$item['quantity'];
-
-        // Lock row
-        $lockStmt = $pdo->prepare("SELECT name, stock_quantity FROM products WHERE id = ? FOR UPDATE");
-        $lockStmt->execute([$pId]);
-        $prod = $lockStmt->fetch(PDO::FETCH_ASSOC);
-
-        if (!$prod) throw new Exception("Product ID {$pId} not found.");
-
-        // Check availability
-        $available = getAvailableStock($pId, $pdo);
-        if ($available < $qty) {
-            throw new Exception("Insufficient stock for '{$prod['name']}'. Requested: {$qty}, Available: {$available}.");
+    $pdo->beginTransaction();
+    $st = $pdo->prepare("SELECT id FROM users WHERE id=? FOR UPDATE");
+    $st->execute([$actor]);
+    if (
+        $action === "sale" &&
+        ($reply = adminOperationReplay($pdo, $actor, "pos-sale", $key, $hash))
+    ) {
+        $pdo->rollBack();
+        sendResponse(true, "Sale already recorded.", $reply);
+    }
+    $shiftId = adminWholeNumber($data["shift_id"] ?? 0, "Shift ID", 1);
+    $st = $pdo->prepare(
+        "SELECT id FROM pos_shifts WHERE id=? AND cashier_id=? AND status='open' FOR UPDATE",
+    );
+    $st->execute([$shiftId, $actor]);
+    if (!$st->fetchColumn()) {
+        throw new InvalidArgumentException(
+            "Open a cash shift before checkout.",
+        );
+    }
+    $lines = [];
+    $subtotal = 0;
+    foreach ($quantities as $id => $qty) {
+        $st = $pdo->prepare("SELECT * FROM products WHERE id=? FOR UPDATE");
+        $st->execute([$id]);
+        $p = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$p || $p["status"] !== "active") {
+            throw new InvalidArgumentException(
+                "A product is no longer available for sale. Refresh the catalog.",
+            );
         }
-
-        // Price logic
-        $priceStmt = $pdo->prepare("SELECT price, discount_percent, sale_ends_at FROM products WHERE id = ?");
-        $priceStmt->execute([$pId]);
-        $priceData = $priceStmt->fetch(PDO::FETCH_ASSOC);
-
-        require_once __DIR__ . '/../app/order_utils.php'; 
-        $price = function_exists('getEffectivePrice') ? getEffectivePrice($priceData) : (float)$priceData['price'];
-
-        $insertItem->execute([$orderId, $pId, $qty, $price]);
-        $updateStock->execute([$qty, $pId]);
-
-        // Low stock alerts
-        if (($prod['stock_quantity'] - $qty) <= 10) {
-            $notifTitle = "Low Stock: " . $prod['name'];
-            $notifMsg = "Physical sale (ORD-{$orderId}) reduced stock to " . ($prod['stock_quantity'] - $qty);
-            $pdo->prepare("INSERT INTO notifications (user_id, title, message, type) SELECT id, ?, ?, 'system' FROM users WHERE role IN ('store_manager', 'super')")
-                ->execute([$notifTitle, $notifMsg]);
+        if (getAvailableStock($id, $pdo) < $qty) {
+            throw new InvalidArgumentException(
+                "Insufficient available stock for " . $p["name"] . ".",
+            );
+        }
+        $price = (float) $p["price"];
+        if (
+            (int) $p["discount_percent"] > 0 &&
+            (empty($p["sale_ends_at"]) ||
+                strtotime($p["sale_ends_at"] . " UTC") > time())
+        ) {
+            $price *= 1 - (int) $p["discount_percent"] / 100;
+        }
+        $unit = (int) round($price * 100);
+        $subtotal += $unit * $qty;
+        $lines[] = [
+            "id" => $id,
+            "name" => $p["name"],
+            "quantity" => $qty,
+            "unit_cents" => $unit,
+        ];
+    }
+    if ($discount > $subtotal) {
+        throw new InvalidArgumentException(
+            "Discount exceeds the sale subtotal.",
+        );
+    }
+    $settings = eh_merged_super_settings();
+    $vat = (float) ($settings["vatRate"] ?? 0);
+    $tax = (int) round((($subtotal - $discount) * $vat) / 100);
+    $total = $subtotal - $discount + $tax;
+    if ($total > 9999999900) {
+        throw new InvalidArgumentException(
+            "Sale exceeds the supported amount.",
+        );
+    }
+    if ($total <= 0) {
+        throw new InvalidArgumentException(
+            "The sale total must be greater than zero.",
+        );
+    }
+    $quote = [
+        "lines" => $lines,
+        "subtotal_cents" => $subtotal,
+        "discount_cents" => $discount,
+        "tax_cents" => $tax,
+        "total_cents" => $total,
+    ];
+    if ($action === "quote") {
+        $pdo->rollBack();
+        sendResponse(true, "Sale reviewed.", $quote);
+    }
+    if (
+        adminWholeNumber(
+            $data["expected_total_cents"] ?? 0,
+            "Reviewed total",
+            1,
+        ) !== $total
+    ) {
+        throw new InvalidArgumentException(
+            "The sale total changed. Review the updated prices before taking payment.",
+        );
+    }
+    $method = $data["payment_method"] ?? "";
+    if (!in_array($method, ["cash", "card_terminal", "momo_terminal"], true)) {
+        throw new InvalidArgumentException(
+            "Choose a supported payment method.",
+        );
+    }
+    $received = null;
+    $reference = trim((string) ($data["payment_reference"] ?? ""));
+    if ($method === "cash") {
+        $received = adminMoney($data["cash_received"] ?? null, "Cash received");
+        if ($received < $total) {
+            throw new InvalidArgumentException(
+                "Cash received is below the sale total.",
+            );
+        }
+    } elseif (
+        ($data["payment_confirmed"] ?? false) !== true ||
+        strlen($reference) < 6 ||
+        strlen($reference) > 100
+    ) {
+        throw new InvalidArgumentException(
+            "Confirm terminal payment and enter its transaction reference.",
+        );
+    }
+    if ($method !== "cash") {
+        $st = $pdo->prepare(
+            "SELECT order_id FROM pos_terminal_payments WHERE payment_method=? AND payment_reference=? FOR UPDATE",
+        );
+        $st->execute([$method, $reference]);
+        if ($st->fetchColumn()) {
+            throw new InvalidArgumentException(
+                "This terminal transaction reference is already recorded. Check recent sales.",
+            );
         }
     }
-
-    // 5. Loyalty Points
+    $customerId = empty($data["customer_id"])
+        ? null
+        : adminWholeNumber($data["customer_id"], "Customer ID", 1);
     if ($customerId) {
-        $points = floor($totalAmount / 10);
-        if ($points > 0) {
-            // Lock user row to prevent race conditions with concurrent point updates
-            $lockStmt = $pdo->prepare("SELECT loyalty_points FROM users WHERE id = ? FOR UPDATE");
-            $lockStmt->execute([$customerId]);
-            
-            $pdo->prepare("UPDATE users SET loyalty_points = loyalty_points + ? WHERE id = ?")->execute([$points, $customerId]);
+        $st = $pdo->prepare(
+            "SELECT id FROM users WHERE id=? AND role='customer'",
+        );
+        $st->execute([$customerId]);
+        if (!$st->fetchColumn()) {
+            throw new InvalidArgumentException("Customer account not found.");
         }
     }
-
-    $ledger = $pdo->prepare("INSERT INTO pos_ledger (cashier_id, shift_id, order_id, transaction_type, payment_method, amount, reference_key, note, metadata) VALUES (?, ?, ?, 'sale', ?, ?, ?, ?, ?)");
-    $ledger->execute([$cashierId, $shiftId, $orderId, $paymentMethod, $totalAmount, $idempotencyKey, $notes ?: null, json_encode(['subtotal'=>$serverSubtotal,'discount'=>$discountAmount,'customer_id'=>$customerId,'cash_received'=>$data['cash_received'] ?? null])]);
-
-    $pdo->commit();
-    logger('ok', 'POS', "Physical sale completed: ORD-{$orderId} by {$cashier['name']}");
-
-    echo json_encode([
-        'success' => true,
-        'message' => 'Sale completed successfully',
-        'order_id' => $orderId
+    $email = trim((string) ($data["customer_email"] ?? ""));
+    if ($email !== "" && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        throw new InvalidArgumentException("Invalid customer email.");
+    }
+    $pdo->prepare(
+        "INSERT INTO orders(user_id,total_amount,status,payment_method,payment_reference,order_type,cashier_id,customer_email,delivered_at,discount_amount) VALUES (?,?,'delivered',?,?,'pos',?,?,NOW(),?)",
+    )->execute([
+        $customerId,
+        $total / 100,
+        $method,
+        $reference ?: null,
+        $actor,
+        $email,
+        $discount / 100,
     ]);
+    $orderId = (int) $pdo->lastInsertId();
+    if ($method !== "cash") {
+        $pdo->prepare(
+            "INSERT INTO pos_terminal_payments(payment_method,payment_reference,order_id) VALUES (?,?,?)",
+        )->execute([$method, $reference, $orderId]);
+    }
 
-} catch (Exception $e) {
-    if ($pdo->inTransaction()) $pdo->rollBack();
-    http_response_code(500);
-    echo json_encode(['success' => false, 'message' => 'Transaction failed. ' . $e->getMessage()]);
+    foreach ($lines as $line) {
+        $pdo->prepare(
+            "INSERT INTO order_items(order_id,product_id,quantity,price_at_purchase) VALUES (?,?,?,?)",
+        )->execute([
+            $orderId,
+            $line["id"],
+            $line["quantity"],
+            $line["unit_cents"] / 100,
+        ]);
+        $pdo->prepare(
+            "UPDATE products SET stock_quantity=stock_quantity-?,version=COALESCE(version,0)+1 WHERE id=?",
+        )->execute([$line["quantity"], $line["id"]]);
+    }
+    if ($customerId) {
+        $pdo->prepare(
+            "UPDATE users SET loyalty_points=loyalty_points+? WHERE id=?",
+        )->execute([(int) floor($total / 1000), $customerId]);
+    }
+    $pdo->prepare(
+        "INSERT INTO pos_ledger(cashier_id,shift_id,order_id,transaction_type,payment_method,amount,reference_key,note,metadata) VALUES (?,?,?,'sale',?,?,?,?,?)",
+    )->execute([
+        $actor,
+        $shiftId,
+        $orderId,
+        $method,
+        $total / 100,
+        "sale-" . $key,
+        $note,
+        json_encode($quote + ["cash_received_cents" => $received]),
+    ]);
+    $reply = $quote + [
+        "order_id" => $orderId,
+        "change_cents" => $received === null ? 0 : $received - $total,
+    ];
+    adminOperationSave($pdo, $actor, "pos-sale", $key, $hash, $reply);
+    $pdo->commit();
+    sendResponse(true, "Sale recorded.", $reply);
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    error_log("POS tool: " . $e->getMessage());
+    sendResponse(
+        false,
+        $e instanceof InvalidArgumentException
+            ? $e->getMessage()
+            : "Unable to complete checkout. Retry the same reviewed sale to check its outcome.",
+        null,
+        $e instanceof InvalidArgumentException ? 409 : 500,
+    );
 }

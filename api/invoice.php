@@ -18,21 +18,21 @@ try {
     $roleStmt = $pdo->prepare("SELECT role FROM users WHERE id = ?");
     $roleStmt->execute([$userId]);
     $userRole = $roleStmt->fetchColumn();
-    $isAdmin = in_array($userRole, ['store_manager', 'super']);
+    $isAdmin = in_array($userRole, ['store_manager', 'super', 'accountant']);
 
     if ($isAdmin) {
         $stmt = $pdo->prepare("
-            SELECT o.*, u.name as customer_name, u.email as customer_email, u.phone as customer_phone
+            SELECT o.*, COALESCE(u.name,'Walk-in customer') as customer_name, COALESCE(NULLIF(o.customer_email,''),u.email,'') as customer_email, u.phone as customer_phone
             FROM orders o
-            JOIN users u ON o.user_id = u.id
+            LEFT JOIN users u ON o.user_id = u.id
             WHERE o.id = ?
         ");
         $stmt->execute([$orderId]);
     } else {
         $stmt = $pdo->prepare("
-            SELECT o.*, u.name as customer_name, u.email as customer_email, u.phone as customer_phone
+            SELECT o.*, COALESCE(u.name,'Walk-in customer') as customer_name, COALESCE(NULLIF(o.customer_email,''),u.email,'') as customer_email, u.phone as customer_phone
             FROM orders o
-            JOIN users u ON o.user_id = u.id
+            LEFT JOIN users u ON o.user_id = u.id
             WHERE o.id = ? AND o.user_id = ?
         ");
         $stmt->execute([$orderId, $userId]);

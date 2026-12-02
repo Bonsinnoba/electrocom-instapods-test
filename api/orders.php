@@ -263,13 +263,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'DELETE') {
             exit;
         }
 
-        // Check if order can be cancelled (only pending or processing)
-        if (!in_array($order['status'], ['pending', 'processing'])) {
-            $pdo->rollBack();
-            http_response_code(400);
-            echo json_encode(['success' => false, 'message' => 'Order can only be cancelled while in pending or processing status']);
-            exit;
-        }
+        // Paid cancellations must use the recorded staff resolution/refund workflow.
+        if($order['status']==='processing'){$pdo->rollBack();sendResponse(false,'Paid cancellations need staff review. Contact support so stock and any refund are recorded correctly.',null,409);}
+        if($order['status']!=='pending'){$pdo->rollBack();sendResponse(false,'Only unpaid pending orders can be cancelled here.',null,400);}
 
         // Update order status to cancelled
         $updateStmt = $pdo->prepare("UPDATE orders SET status = 'cancelled' WHERE id = ?");
@@ -280,13 +276,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'DELETE') {
         $logStmt->execute([$orderId]);
 
         restoreCancelledOrderStock($pdo, (int)$orderId, $order['status']);
-
-        // If payment was made, initiate refund
-        if ($order['payment_reference'] && $order['status'] === 'processing') {
-            // TODO: Integrate with Paystack refund API
-            // For now, just log that a refund should be processed
-            error_log("Refund needed for order {$orderId} with reference {$order['payment_reference']}");
-        }
 
         $pdo->commit();
 

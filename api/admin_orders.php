@@ -57,6 +57,8 @@ if ($method === 'GET') {
         $orderCols = $pdo->query("SHOW COLUMNS FROM orders")->fetchAll(PDO::FETCH_COLUMN);
         $hasDeliveryMethod = in_array('delivery_method', $orderCols, true);
         $deliverySelect = $hasDeliveryMethod ? "o.delivery_method" : "'pickup'";
+        $channelSelect=in_array('order_type',$orderCols,true)?'o.order_type':"'online'";
+        $emailSelect=in_array('customer_email',$orderCols,true)?"COALESCE(NULLIF(o.customer_email,''),u.email,'')":"COALESCE(u.email,'')";
 
         $stmt = $pdo->prepare("
             SELECT 
@@ -65,8 +67,10 @@ if ($method === 'GET') {
                 o.status, 
                 {$deliverySelect} as delivery_method,
                 o.created_at as date,
-                u.name as customer,
-                u.email,
+                COALESCE(u.name,'Walk-in customer') as customer,
+                {$channelSelect} as order_type,
+
+                {$emailSelect} as email,
                 u.region as user_region,
                 o.shipping_address as address,
                 CASE
@@ -74,7 +78,7 @@ if ($method === 'GET') {
                     ELSE 'Delivery'
                 END as type
             FROM orders o
-            JOIN users u ON o.user_id = u.id
+            LEFT JOIN users u ON o.user_id = u.id
             $filterSql
             ORDER BY o.created_at DESC
         ");
@@ -95,7 +99,8 @@ if ($method === 'GET') {
                     p.aisle,
                     p.rack,
                     p.bin,
-                    oi.quantity as qty,
+                    oi.quantity as ordered_qty,
+                    oi.quantity - COALESCE((SELECT SUM(r.quantity) FROM order_returns r WHERE r.order_id=oi.order_id AND r.product_id=oi.product_id AND r.source_report_id IS NOT NULL AND r.restock=0 AND r.status IN ('processed','inspected')),0) as qty,
                     oi.price_at_purchase as price
                 FROM order_items oi
                 JOIN products p ON oi.product_id = p.id
@@ -201,6 +206,7 @@ if ($method === 'GET') {
             try{$change=assertPickerTransition($order['status'],$currentStage,$stage,$openMissing);}catch(InvalidArgumentException $e){$pdo->rollBack();sendResponse(false,$e->getMessage(),null,409);}
             if(!$change){$pdo->rollBack();sendResponse(true,'Step already recorded.',['status'=>$order['status'],'stage'=>$stage]);}
 
+            if($stage==='dispatched'){$st=$pdo->prepare("SELECT COALESCE(SUM(quantity),0) FROM order_items WHERE order_id=?");$st->execute([$id]);$total=(int)$st->fetchColumn();$st=$pdo->prepare("SELECT COALESCE(SUM(quantity),0) FROM order_returns WHERE order_id=? AND source_report_id IS NOT NULL AND restock=0 AND status IN ('processed','inspected')");$st->execute([$id]);if($total<=(int)$st->fetchColumn()){$pdo->rollBack();sendResponse(false,'No items remain to dispatch. Resolve this order as a cancellation.',null,409);}}
             $isPickupOrder = ($order['delivery_method'] ?? 'pickup') === 'pickup';
 
             $statusMap = [

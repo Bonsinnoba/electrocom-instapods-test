@@ -61,6 +61,8 @@ class Regression(unittest.TestCase):
         shutil.copy2(ROOT / 'index.php', cls.site / 'index.php')
         shutil.copy2(ROOT / 'tests/fixtures/bootstrap.php', cls.site / 'app/db.php')
         (cls.site / 'app/brand_settings.php').write_text("<?php function eh_merged_super_settings() { return array_replace(['vatRate'=>0, 'allowDoorToDoorDelivery'=>true], json_decode(@file_get_contents(dirname(__DIR__) . '/test-settings.json'), true) ?: []); } function eh_brand_site_name() { return 'Offline'; }")
+        with (cls.site / 'app/brand_settings.php').open('a') as brand_fixture:
+            brand_fixture.write(" function eh_brand_invoice_block(){return ['name'=>'Offline','email'=>'offline@example.invalid','phone_line'=>'','address'=>'','footer_note'=>''];}")
         (cls.site / 'app/cache.php').write_text('<?php function eh_cache_delete($key, $group = null) {}')
         (cls.site / 'app/cors_middleware.php').write_text('<?php')
         (cls.site / 'api/email/EmailEngine.php').write_text('<?php class EmailEngine {}')
@@ -114,6 +116,8 @@ class Regression(unittest.TestCase):
 
     def setUp(self):
         (self.site / 'test-settings.json').write_text('{}')
+        (self.site / 'refund-mode.txt').write_text('success')
+        (self.site / 'refund-calls.log').write_text('')
         if ARGS.mysql_client:
             self.mysql(f'DROP DATABASE `{self.database}`; CREATE DATABASE `{self.database}`', database=False)
             self.mysql((ROOT / 'tests/fixtures/schema_mysql.sql').read_text())
@@ -176,6 +180,8 @@ class Regression(unittest.TestCase):
         self.sql("UPDATE products SET category='Sensors',product_code='SKU-' || id,colors='[]',gallery='[]',included='[]',specs='{}'")
         self.sql('CREATE TABLE product_variants (id INTEGER PRIMARY KEY,product_id INTEGER,sku TEXT,attributes TEXT,price_modifier NUMERIC,stock_quantity INTEGER,image_url TEXT)')
         self.sql("CREATE TABLE order_missing_items (id INTEGER PRIMARY KEY,order_id INTEGER,product_id INTEGER,product_name TEXT,qty_missing INTEGER,reason TEXT,reported_by INTEGER,status TEXT DEFAULT 'open')")
+        self.sql("CREATE TABLE order_returns (id INTEGER PRIMARY KEY,order_id INTEGER,product_id INTEGER,quantity INTEGER,reason TEXT,status TEXT DEFAULT 'processed',processed_by INTEGER,resolution_note TEXT,resolved_at TEXT,restock INTEGER DEFAULT 1,source_report_id INTEGER UNIQUE,created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+
 
     def tool_post(self,path,body,user=2):
         status,text,_=self.request('/api/'+path,'POST',body,user=user,role={2:'super',3:'store_manager',4:'marketing',5:'accountant',6:'picker'}.get(user,'customer'))
@@ -249,6 +255,7 @@ class Regression(unittest.TestCase):
         step=lambda stage:self.tool_post('admin_orders.php',{'action':'picker_update','id':'ORD-30','stage':stage},6)
         self.assertEqual(step('received')[0],409)
         self.sql("UPDATE orders SET status='processing' WHERE id=30")
+        self.sql('INSERT INTO order_items(order_id,product_id,quantity,price_at_purchase) VALUES(30,1,2,100)')
         self.assertEqual(step('picked')[0],409)
         self.assertEqual(step('received')[0],200)
         self.assertEqual(step('received')[0],200)
@@ -306,6 +313,227 @@ class Regression(unittest.TestCase):
         self.assertEqual([c['id'] for c in json.loads(text)['data']],[1])
         self.assertEqual(self.request('/api/admin_catalog.php',user=1)[0],403)
         self.assertEqual(self.request('/api/admin_orders.php',user=4,role='marketing')[0],403)
+
+    def finance_fixture(self):
+        self.admin_tool_fixture()
+        for col in ["order_type TEXT DEFAULT 'online'",'cashier_id INTEGER','customer_email TEXT']:
+            self.sql('ALTER TABLE orders ADD COLUMN '+col)
+        for col in ['created_at TEXT DEFAULT NULL','resolved_at TEXT','resolved_by INTEGER','resolution_note TEXT','customer_action TEXT','customer_notified_at TEXT']:
+            self.sql('ALTER TABLE order_missing_items ADD COLUMN '+col)
+        self.sql('CREATE TABLE missing_item_confirmations (id INTEGER PRIMARY KEY,report_id INTEGER,order_id INTEGER,user_id INTEGER,proposed_options TEXT,status TEXT,customer_choice TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,confirmed_at TEXT)')
+        self.sql('CREATE TABLE admin_operations (operation_key TEXT,operation_type TEXT,actor_id INTEGER,payload_hash TEXT,response_json TEXT,PRIMARY KEY(operation_key,operation_type))')
+        self.sql("CREATE TABLE pos_shifts (id INTEGER PRIMARY KEY,cashier_id INTEGER,opened_at TEXT,opening_cash NUMERIC,closed_at TEXT,closing_cash NUMERIC,status TEXT)")
+        self.sql('CREATE TABLE pos_ledger (id INTEGER PRIMARY KEY,cashier_id INTEGER,shift_id INTEGER,order_id INTEGER,transaction_type TEXT,payment_method TEXT,amount NUMERIC,reference_key TEXT UNIQUE,note TEXT,metadata TEXT)')
+        self.sql('CREATE TABLE refunds (id INTEGER PRIMARY KEY,order_id INTEGER,return_id INTEGER,amount NUMERIC,method TEXT,status TEXT,approved_by INTEGER,note TEXT,request_key TEXT UNIQUE,request_hash TEXT,gateway_request_ref TEXT UNIQUE,gateway_ref TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,processed_at TEXT)')
+        self.sql('CREATE TABLE pos_terminal_payments (payment_method TEXT,payment_reference TEXT,order_id INTEGER,PRIMARY KEY(payment_method,payment_reference))')
+        self.sql("INSERT INTO orders(id,user_id,total_amount,status,delivery_method,delivered_at,payment_method,payment_reference) VALUES (10,1,150,'delivered','pickup',CURRENT_TIMESTAMP,'paystack','original-payment'),(20,1,200,'processing','pickup',NULL,'paystack','second-payment')")
+        self.sql('INSERT INTO order_items(order_id,product_id,quantity,price_at_purchase) VALUES (10,1,2,100),(20,1,2,100)')
+
+    def finance_post(self,path,body,user=2):
+        body={'idempotency_key':uuid.uuid4().hex,**body}
+        return self.tool_post(path,body,user)
+
+    def received_return(self,**changes):
+        body={'action':'create','order_id':10,'reason':'Item physically received','received_confirmed':True,'restock':False,'items':[{'product_id':1,'quantity':1}],**changes}
+        status,result=self.finance_post('admin_returns.php',body)
+        self.assertEqual(status,200,result)
+        return result['data']['return_ids'][0]
+
+    def test_finance_return_receipt_quarantine_and_replay(self):
+        self.finance_fixture()
+        body={'action':'create','order_id':10,'reason':'Checked resellable item','received_confirmed':True,'restock':True,'items':[{'product_id':1,'quantity':1}],'idempotency_key':uuid.uuid4().hex}
+        self.assertEqual(self.tool_post('admin_returns.php',body)[0],200)
+        self.assertEqual(self.tool_post('admin_returns.php',body)[0],200)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],11)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM order_returns')[0][0],1)
+        self.received_return()
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],11)
+        self.assertEqual(self.finance_post('admin_returns.php',{**body,'items':[{'product_id':1,'quantity':1}],'idempotency_key':uuid.uuid4().hex})[0],409)
+
+    def test_finance_return_requires_delivered_eligible_goods_and_whole_quantities(self):
+        self.finance_fixture()
+        base={'action':'create','order_id':10,'reason':'Test physical return','received_confirmed':True,'items':[{'product_id':1,'quantity':1}]}
+        for changes in [{'order_id':20},{'received_confirmed':False},{'items':[{'product_id':1,'quantity':1.5}]},{'items':[{'product_id':2,'quantity':1}]}]:
+            self.assertEqual(self.finance_post('admin_returns.php',{**base,**changes})[0],409,changes)
+        self.sql("UPDATE orders SET delivered_at='2000-01-01' WHERE id=10")
+        self.assertEqual(self.finance_post('admin_returns.php',base)[0],409)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM order_returns')[0][0],0)
+
+    def test_finance_pending_approval_restocks_once_and_rejection_has_no_inventory_effect(self):
+        self.finance_fixture()
+        self.sql("INSERT INTO order_returns(id,order_id,product_id,quantity,status,restock) VALUES (1,10,1,1,'pending',0),(2,10,1,1,'pending',0)")
+        approve={'action':'approve','return_id':1,'reason':'Goods received in good condition','received_confirmed':True,'restock':True}
+        self.assertEqual(self.finance_post('admin_returns.php',approve)[0],200)
+        self.assertEqual(self.finance_post('admin_returns.php',approve)[0],409)
+        self.assertEqual(self.finance_post('admin_returns.php',{'action':'reject','return_id':2,'reason':'Wrong item provided'})[0],200)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],11)
+
+    def test_finance_refund_ceiling_uses_paid_discount_and_pending_balance(self):
+        self.finance_fixture();self.received_return()
+        status,text,_=self.request('/api/admin_refund.php?order_id=10',user=2,role='super')
+        self.assertEqual(status,200,text);self.assertEqual(json.loads(text)['data']['refundable'],75)
+        self.assertEqual(self.finance_post('admin_refund.php',{'order_id':10,'amount':76,'method':'paystack','note':'Refund approved return'})[0],409)
+        body={'order_id':10,'amount':75,'method':'paystack','note':'Refund approved return','idempotency_key':uuid.uuid4().hex}
+        status,result=self.tool_post('admin_refund.php',body);self.assertEqual(status,200,result);self.assertEqual(result['data']['status'],'pending')
+        self.assertEqual(self.tool_post('admin_refund.php',body)[0],200)
+        self.assertEqual((self.site/'refund-calls.log').read_text().count('call'),1)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM refunds')[0][0],1)
+        self.assertEqual(self.finance_post('admin_refund.php',{**body,'idempotency_key':uuid.uuid4().hex})[0],409)
+
+    def test_finance_gateway_status_check_uses_exact_refund_without_another_payout(self):
+        self.finance_fixture();self.received_return()
+        status,result=self.finance_post('admin_refund.php',{'order_id':10,'amount':75,'method':'paystack','note':'Approved return payout'})
+        self.assertEqual(status,200,result);rid=result['data']['refund_id']
+        status,result=self.tool_post('admin_refund.php',{'action':'reconcile','refund_id':rid})
+        self.assertEqual(status,200,result);self.assertEqual(result['data']['status'],'processed')
+        self.assertEqual((self.site/'refund-calls.log').read_text().count('call'),1)
+        self.assertEqual(self.sql('SELECT status FROM refunds WHERE id=?',(rid,))[0][0],'processed')
+
+    def test_finance_uncertain_gateway_refund_reserves_balance_without_resending(self):
+        self.finance_fixture();self.received_return();(self.site/'refund-mode.txt').write_text('uncertain')
+        body={'order_id':10,'amount':75,'method':'paystack','note':'Approved return refund','idempotency_key':uuid.uuid4().hex}
+        status,result=self.tool_post('admin_refund.php',body);self.assertEqual(status,200,result);self.assertEqual(result['data']['status'],'pending')
+        self.assertEqual(self.tool_post('admin_refund.php',body)[0],200)
+        self.assertEqual((self.site/'refund-calls.log').read_text().count('call'),1)
+        self.assertEqual(self.finance_post('admin_refund.php',{'order_id':10,'amount':1,'method':'store_credit','note':'Invalid loyalty conversion'})[0],409)
+
+    def test_finance_cash_refund_requires_shift_drawer_and_idempotent_ledger(self):
+        self.finance_fixture();self.received_return()
+        body={'order_id':10,'amount':75,'method':'cash','note':'Physical cash payout','idempotency_key':uuid.uuid4().hex}
+        self.assertEqual(self.tool_post('admin_refund.php',body)[0],409)
+        self.sql("INSERT INTO pos_shifts(id,cashier_id,status,opening_cash) VALUES (1,2,'open',50)")
+        self.assertEqual(self.tool_post('admin_refund.php',body)[0],409)
+        self.sql('UPDATE pos_shifts SET opening_cash=100 WHERE id=1')
+        self.assertEqual(self.tool_post('admin_refund.php',body)[0],200)
+        self.assertEqual(self.tool_post('admin_refund.php',body)[0],200)
+        self.assertEqual(self.sql("SELECT COUNT(*),SUM(amount) FROM pos_ledger WHERE transaction_type='refund'")[0],(1,75))
+
+    def test_finance_pos_quote_checks_stock_prices_tax_and_shift(self):
+        self.finance_fixture()
+        base={'action':'quote','items':[{'id':1,'quantity':1,'price':1}],'discount_amount':10,'notes':'Manager agreed discount','shift_id':1}
+        self.assertEqual(self.finance_post('pos_checkout.php',base)[0],409)
+        self.sql("INSERT INTO pos_shifts(id,cashier_id,status,opening_cash) VALUES (1,2,'open',100)")
+        (self.site/'test-settings.json').write_text(json.dumps({'vatRate':10}))
+        status,result=self.finance_post('pos_checkout.php',base);self.assertEqual(status,200,result);self.assertEqual(result['data']['total_cents'],9900)
+        self.sql("UPDATE products SET status='inactive' WHERE id=1")
+        self.assertEqual(self.finance_post('pos_checkout.php',base)[0],409)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM orders WHERE order_type='pos'")[0][0],0)
+
+    def test_finance_pos_sale_replays_once_and_rejects_forged_total_cash_and_reference(self):
+        self.finance_fixture();self.sql("INSERT INTO pos_shifts(id,cashier_id,status,opening_cash) VALUES (1,2,'open',100)")
+        base={'action':'sale','items':[{'id':1,'quantity':1}],'discount_amount':0,'notes':'Counter sale','shift_id':1,'payment_method':'cash','cash_received':100,'expected_total_cents':10000,'idempotency_key':uuid.uuid4().hex}
+        for change in [{'cash_received':90},{'expected_total_cents':1},{'payment_method':'card_terminal','payment_reference':'','payment_confirmed':True},{'items':[{'id':1,'quantity':0.5}]}]:
+            self.assertEqual(self.tool_post('pos_checkout.php',{**base,**change})[0],409,change)
+        status,result=self.tool_post('pos_checkout.php',base);self.assertEqual(status,200,result)
+        self.assertEqual(self.tool_post('pos_checkout.php',base)[0],200)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],9)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM orders WHERE order_type='pos'")[0][0],1)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM pos_ledger WHERE transaction_type='sale'")[0][0],1)
+        self.assertEqual(self.tool_post('pos_checkout.php',{**base,'cash_received':200})[0],409)
+
+    def test_finance_terminal_reference_cannot_record_two_sales(self):
+        self.finance_fixture();self.sql("INSERT INTO pos_shifts(id,cashier_id,status,opening_cash) VALUES (1,2,'open',100)")
+        sale={'action':'sale','items':[{'id':1,'quantity':1}],'discount_amount':0,'notes':'Paid on card terminal','shift_id':1,'payment_method':'card_terminal','payment_reference':'TERMINAL-123','payment_confirmed':True,'expected_total_cents':10000}
+        status,result=self.finance_post('pos_checkout.php',sale);self.assertEqual(status,200,result)
+        self.assertEqual(self.finance_post('pos_checkout.php',sale)[0],409)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM orders WHERE order_type='pos'")[0][0],1)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],9)
+
+    def test_finance_explicit_gateway_rejection_is_audited_without_marking_payment_complete(self):
+        self.finance_fixture();self.received_return();(self.site/'refund-mode.txt').write_text('reject')
+        status,result=self.finance_post('admin_refund.php',{'order_id':10,'amount':75,'method':'paystack','note':'Approved return payout'})
+        self.assertEqual(status,200,result);self.assertEqual(result['data']['status'],'failed')
+        self.assertEqual(self.sql('SELECT status FROM refunds')[0][0],'failed')
+        status,text,_=self.request('/api/admin_refund.php?order_id=10',user=2,role='super')
+        self.assertEqual(json.loads(text)['data']['refundable'],75)
+
+    def test_finance_walk_in_invoice_is_available_to_staff_and_not_unrelated_customers(self):
+        self.finance_fixture();self.sql("INSERT INTO pos_shifts(id,cashier_id,status,opening_cash) VALUES (1,2,'open',100)")
+        status,result=self.finance_post('pos_checkout.php',{'action':'sale','items':[{'id':1,'quantity':1}],'discount_amount':0,'notes':'Walk in cash sale','shift_id':1,'payment_method':'cash','cash_received':100,'expected_total_cents':10000})
+        self.assertEqual(status,200,result);id=result['data']['order_id']
+        for actor,role in [(2,'super'),(5,'accountant')]:
+            status,text,_=self.request('/api/invoice.php?order_id='+str(id),user=actor,role=role)
+            self.assertEqual(status,200,text);self.assertIn('Walk-in customer',text)
+        self.assertEqual(self.request('/api/invoice.php?order_id='+str(id),user=1)[0],404)
+
+    def test_finance_pos_recovery_finds_recorded_sale_or_blocks_late_unrecorded_attempt(self):
+        self.finance_fixture();self.sql("INSERT INTO pos_shifts(id,cashier_id,status,opening_cash) VALUES (1,2,'open',100)")
+        key=uuid.uuid4().hex
+        status,result=self.tool_post('pos_checkout.php',{'action':'recover','idempotency_key':key})
+        self.assertEqual(status,200,result);self.assertTrue(result['data']['cancelled'])
+        body={'action':'sale','items':[{'id':1,'quantity':1}],'discount_amount':0,'notes':'Counter sale','shift_id':1,'payment_method':'cash','cash_received':100,'expected_total_cents':10000,'idempotency_key':key}
+        self.assertEqual(self.tool_post('pos_checkout.php',body)[0],409)
+        body['idempotency_key']=uuid.uuid4().hex
+        status,result=self.tool_post('pos_checkout.php',body);self.assertEqual(status,200,result)
+        sale=result['data']['order_id']
+        status,result=self.tool_post('pos_checkout.php',{'action':'recover','idempotency_key':body['idempotency_key']});self.assertEqual(status,200,result)
+        self.assertEqual(result['data']['order_id'],sale)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM orders WHERE order_type='pos'")[0][0],1)
+
+    def test_finance_shift_cash_movement_close_and_retries(self):
+        self.finance_fixture()
+        opening={'action':'open','opening_cash':100,'idempotency_key':uuid.uuid4().hex}
+        status,result=self.tool_post('pos_shift.php',opening);self.assertEqual(status,200,result);shift=result['data']['shift_id']
+        self.assertEqual(self.tool_post('pos_shift.php',opening)[0],200)
+        movement={'action':'cash_movement','movement_type':'out','shift_id':shift,'amount':20,'reason':'Bank cash transfer','idempotency_key':uuid.uuid4().hex}
+        self.assertEqual(self.tool_post('pos_ledger.php',movement)[0],200)
+        self.assertEqual(self.tool_post('pos_ledger.php',movement)[0],200)
+        status,result=self.finance_post('pos_shift.php',{'action':'close','shift_id':shift,'closing_cash':75});self.assertEqual(status,200,result)
+        self.assertEqual((result['data']['expected_cash'],result['data']['variance']),(80,-5))
+        self.assertEqual(self.finance_post('pos_ledger.php',{**movement,'idempotency_key':uuid.uuid4().hex})[0],409)
+        self.assertEqual(self.finance_post('pos_void.php',{'order_id':10})[0],409)
+
+    def test_finance_missing_choice_never_changes_payment_or_unblocks_dispatch(self):
+        self.finance_fixture();self.sql("INSERT INTO order_missing_items(id,order_id,product_id,product_name,qty_missing,reported_by,status) VALUES (1,20,1,'A',1,6,'open')")
+        status,result=self.finance_post('admin_missing_items.php',{'id':1,'action':'request_customer_confirmation','note':'Ask customer about missing item'});self.assertEqual(status,200,result)
+        cid=self.sql('SELECT id FROM missing_item_confirmations')[0][0]
+        status,result=self.tool_post('missing_item_confirmation.php',{'id':cid,'choice':'accept_available'},1);self.assertEqual(status,200,result)
+        self.assertEqual(self.sql('SELECT status,customer_action FROM order_missing_items WHERE id=1')[0],('open','accept_available'))
+        self.assertEqual(self.sql('SELECT total_amount,status FROM orders WHERE id=20')[0],(200,'processing'))
+        self.assertEqual(self.sql('SELECT quantity FROM order_items WHERE order_id=20')[0][0],2)
+        status,result=self.finance_post('admin_missing_items.php',{'id':1,'action':'apply_customer_resolution','resolution':'accept_available','note':'Customer confirmed available quantity'});self.assertEqual(status,200,result)
+        self.assertEqual(self.sql('SELECT quantity,restock FROM order_returns WHERE order_id=20')[0],(1,0))
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],10)
+        status,text,_=self.request('/api/admin_orders.php',user=2,role='super');self.assertEqual(status,200,text)
+        order=next(o for o in json.loads(text)['data'] if o['id']=='ORD-20');self.assertEqual(order['items'][0]['qty'],1)
+
+    def test_finance_customer_return_request_is_owned_and_idempotent(self):
+        self.finance_fixture()
+        body={'order_id':10,'reason':'Customer return request','items':[{'product_id':1,'quantity':1}]}
+        self.assertEqual(self.tool_post('customer_return_request.php',body,1)[0],200)
+        self.assertEqual(self.tool_post('customer_return_request.php',body,1)[0],200)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM order_returns')[0][0],1)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM notifications WHERE title='Return request received'")[0][0],2)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],10)
+        self.assertEqual(self.tool_post('customer_return_request.php',body,3)[0],409)
+
+    def test_paystack_refund_webhook_matches_exact_reference_and_preserves_final_status(self):
+        self.finance_fixture();self.received_return()
+        self.sql("CREATE TABLE webhook_events (id INTEGER PRIMARY KEY,event_type TEXT,event_id TEXT UNIQUE,payload TEXT,status TEXT,error_message TEXT,attempts INTEGER DEFAULT 0,processed_at TEXT)")
+        self.sql("INSERT INTO refunds(id,order_id,amount,method,status,approved_by,gateway_request_ref) VALUES (7,10,75,'paystack','pending',2,'ec-refund-exact')")
+        def event(reference,amount=7500,name='refund.processed'):
+            body={'event':name,'data':{'id':9001,'reference':reference,'amount':amount,'currency':'GHS'}}
+            signature=hmac.new(b'offline',json.dumps(body).encode(),hashlib.sha512).hexdigest()
+            return self.request('/api/paystack_webhook.php','POST',body,user=None,headers={'X-Paystack-Signature':signature})
+        self.assertEqual(event('original-payment')[0],200)
+        self.assertEqual(self.sql('SELECT status FROM refunds WHERE id=7')[0][0],'pending')
+        self.assertEqual(event('ec-refund-exact',7400)[0],200)
+        self.assertEqual(self.sql('SELECT status FROM refunds WHERE id=7')[0][0],'pending')
+        self.assertEqual(event('ec-refund-exact')[0],200)
+        self.assertEqual(self.sql('SELECT status FROM refunds WHERE id=7')[0][0],'processed')
+        event('ec-refund-exact',7500,'refund.failed')
+        self.assertEqual(self.sql('SELECT status FROM refunds WHERE id=7')[0][0],'processed')
+
+    def test_finance_tools_reject_unprivileged_writes(self):
+        self.finance_fixture()
+        for endpoint in ['admin_returns.php','admin_refund.php','pos_checkout.php','pos_shift.php','pos_ledger.php','pos_email_receipt.php']:
+            self.assertEqual(self.finance_post(endpoint,{'action':'open'},4)[0],403,endpoint)
+        self.assertEqual(self.finance_post('admin_missing_items.php',{'id':1,'action':'resolve_found'},6)[0],403)
+
+    def test_paystack_webhook_signature_uses_sha512_and_timestamped_secret(self):
+        script="""require $argv[1];$body='{"event":"refund.processed"}';$now=1760000000;$legacy=hash_hmac('sha512',$body,'api-secret');$modern='t='.$now.',v1=whk_test:'.hash_hmac('sha512',$now.'.'.$body,'whsec_test');echo json_encode([validPaystackWebhook($body,'',$legacy,'api-secret','',$now),validPaystackWebhook($body,'',hash_hmac('sha256',$body,'api-secret'),'api-secret','',$now),validPaystackWebhook($body,$modern,'','api-secret','whsec_test',$now),validPaystackWebhook($body,$modern,'','api-secret','whsec_test',$now+301)]);"""
+        result=subprocess.run(self.php+['-r',script,str(ROOT/'app/paystack_webhook_security.php')],capture_output=True,text=True,check=True)
+        self.assertEqual(json.loads(result.stdout),[True,False,True,False])
 
     def test_admin_coupon_quote_and_order_use_same_percent(self):
         self.add_coupon()
@@ -538,12 +766,13 @@ class Regression(unittest.TestCase):
         status, body, _ = self.request('/api/cleanup_analytics_history.php', 'POST', {}, user=2, role='super')
         self.assertEqual(status, 401, body)
 
-    def test_paid_cancellation_restores_stock_only_once(self):
+    def test_paid_cancellation_cannot_bypass_staff_refund_workflow(self):
         order = self.checkout(payment_reference='offline-paid')
         url = '/api/orders.php?order_id=' + str(order['order_id'])
-        self.assertEqual(self.request(url, 'DELETE')[0], 200)
-        self.assertEqual(self.request(url, 'DELETE')[0], 400)
-        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0], 10)
+        self.assertEqual(self.request(url, 'DELETE')[0], 409)
+        self.assertEqual(self.request(url, 'DELETE')[0], 409)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0], 9)
+        self.assertEqual(self.sql('SELECT status FROM orders WHERE id=?',(order['order_id'],))[0][0],'processing')
 
     def test_repeated_verification_does_not_deduct_twice(self):
         order = self.checkout()

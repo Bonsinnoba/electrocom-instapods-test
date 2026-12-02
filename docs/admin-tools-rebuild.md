@@ -29,4 +29,4 @@ Run `php tools/migrate_admin_tools.php --apply` with the new application image b
 
 ## Remaining rebuild phases
 
-Returns/refunds, missing-item resolution, abandoned carts, POS/shifts, customer management, coupons, broadcasts/content, pickup locations, and staff/system tools retain their existing workflows. Their shared shell is redesigned, but they still need individual functional rebuilds and contract reviews. Variant selection/pricing/stock through checkout also needs a separate end-to-end review; preserving admin variant IDs does not complete that integration.
+Returns/refunds, missing-item resolution, and POS/shifts are covered by the subsequent financial-tools rebuild (see admin-financial-tools-rebuild.md). Abandoned carts, customer management, coupons, broadcasts/content, pickup locations, and staff/system tools retain their existing workflows. Their shared shell is redesigned, but they still need individual functional rebuilds and contract reviews. Variant selection/pricing/stock through checkout also needs a separate end-to-end review; preserving admin variant IDs does not complete that integration.

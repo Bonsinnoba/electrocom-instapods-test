@@ -1,6 +1,5 @@
 <?php
 require_once __DIR__ . '/../app/db.php';
-require_once __DIR__ . '/../app/config.php';
 require_once __DIR__ . '/../app/notifications.php';
 require_once __DIR__ . '/../app/security.php';
 require_once __DIR__ . '/../app/brand_settings.php';
@@ -12,25 +11,19 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
-$headers = getallheaders();
-$authHeader = isset($headers['Authorization']) ? $headers['Authorization'] : '';
-if (empty($authHeader)) {
-    http_response_code(401);
-    echo json_encode(['success' => false, 'message' => 'Unauthorized']);
-    exit;
-}
-
+requireRole(['super','store_manager'],$pdo);
+checkRateLimit($pdo,10,3600,'pos_receipt');
 $input = json_decode(file_get_contents('php://input'), true);
 $orderId = $input['order_id'] ?? '';
 $email = $input['email'] ?? '';
 
-if (!$orderId || !$email) {
+if (!ctype_digit((string)$orderId) || (int)$orderId<=0 || !is_string($email) || !filter_var($email,FILTER_VALIDATE_EMAIL)) {
     echo json_encode(['success' => false, 'error' => 'Missing order ID or email']);
     exit;
 }
 
 try {
-    $stmt = $pdo->prepare("SELECT * FROM orders WHERE id = ?");
+    $stmt = $pdo->prepare("SELECT * FROM orders WHERE id = ? AND order_type = 'pos'");
     $stmt->execute([$orderId]);
     $order = $stmt->fetch();
 
@@ -68,6 +61,7 @@ try {
     $html .= "<tbody>";
     
     foreach ($items as $item) {
+        $item['name']=htmlspecialchars($item['name'],ENT_QUOTES,'UTF-8');
         $lineTotal = $item['quantity'] * $item['price_at_purchase'];
         $html .= "<tr style='border-bottom: 1px solid #eee;'>";
         $html .= "<td style='padding: 10px 5px;'>{$item['name']}</td>";
@@ -87,7 +81,7 @@ try {
     $html .= "</table>";
     
     $html .= "<div style='text-align: center; margin-top: 40px; font-size: 12px; color: #999;'>";
-    $html .= "<p>Items may be returned within 14 days with original receipt.</p>";
+    $html .= "<p>Counter purchases are eligible for return within 48 hours of sale, subject to inspection.</p>";
     $html .= "</div>";
     $html .= "</div>";
 

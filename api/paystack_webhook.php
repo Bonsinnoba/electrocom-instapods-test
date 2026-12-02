@@ -31,7 +31,8 @@ if (!$secretKey) {
 $input = file_get_contents("php://input");
 $paystackSignature = $_SERVER['HTTP_X_PAYSTACK_SIGNATURE'] ?? '';
 
-if ($paystackSignature !== hash_hmac('sha256', $input, $secretKey)) {
+require_once __DIR__.'/../app/paystack_webhook_security.php';
+if (!validPaystackWebhook($input,$_SERVER['HTTP_PAYSTACK_SIGNATURE']??'',$paystackSignature,$secretKey,(string)(getenv('PAYSTACK_WEBHOOK_SECRET')?:''))) {
     logger('warning', 'WEBHOOK', "Invalid Paystack signature received.");
     http_response_code(401);
     exit;
@@ -45,7 +46,7 @@ if (!$event || !isset($event['event'])) {
 }
 
 $eventType = $event['event'];
-$eventId = $event['id'] ?? '';
+$eventId = (string)($event['id'] ?? hash('sha256',$input));
 
 // 3. Store webhook in DLQ table first (idempotency by event_id)
 try {
@@ -165,32 +166,29 @@ try {
         $refundRow = null;
 
         if ($paystackRefundId !== '') {
-            $stmt = $pdo->prepare('SELECT id, order_id, status FROM refunds WHERE gateway_ref = ? LIMIT 1');
+            $stmt = $pdo->prepare('SELECT id, order_id, status, amount FROM refunds WHERE gateway_ref = ? LIMIT 1');
             $stmt->execute([$paystackRefundId]);
             $refundRow = $stmt->fetch(PDO::FETCH_ASSOC);
         }
 
-        if (!$refundRow && $paystackTxRef !== '') {
-            // Fallback: match via the order's payment_reference
-            $stmt = $pdo->prepare('
-                SELECT r.id, r.order_id, r.status
-                FROM refunds r
-                JOIN orders o ON o.id = r.order_id
-                WHERE o.payment_reference = ?
-                  AND r.status = "processed"
-                ORDER BY r.created_at DESC
-                LIMIT 1
-            ');
-            $stmt->execute([$paystackTxRef]);
-            $refundRow = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$refundRow && !empty($data['reference'])) {
+            $stmt=$pdo->prepare("SELECT id,order_id,status,amount FROM refunds WHERE gateway_request_ref=? AND method='paystack' LIMIT 1");
+            $stmt->execute([(string)$data['reference']]);$refundRow=$stmt->fetch(PDO::FETCH_ASSOC);
         }
 
         if (!$refundRow) {
             throw new Exception("No matching refund row for event '{$event['event']}' (gateway_ref={$paystackRefundId}, tx_ref={$paystackTxRef}).");
         }
 
+        $pdo->beginTransaction();
+        $lock=$pdo->prepare('SELECT id FROM orders WHERE id=? FOR UPDATE');$lock->execute([$refundRow['order_id']]);
+        $lock=$pdo->prepare('SELECT id,order_id,status,amount FROM refunds WHERE id=? FOR UPDATE');$lock->execute([$refundRow['id']]);$refundRow=$lock->fetch(PDO::FETCH_ASSOC);
+        if($amountGhs!==null && abs((float)$refundRow['amount']-$amountGhs)>0.001)throw new Exception('Refund event amount does not match the recorded request.');
+        if(isset($data['currency']) && strtoupper($data['currency'])!=='GHS')throw new Exception('Refund currency mismatch.');
+        if(in_array($refundRow['status'],['processed','failed'],true) && $newStatus!==$refundRow['status'])throw new Exception('A completed refund requires manual reconciliation before a status reversal.');
         // Only update if the status is actually changing (avoid redundant writes).
         if ($refundRow['status'] === $newStatus) {
+            $pdo->commit();
             logger('ok', 'WEBHOOK_REFUND', "Refund #{$refundRow['id']} already in status '{$newStatus}' — skipping.");
         } else {
             $processedAt = $newStatus === 'processed' ? date('Y-m-d H:i:s') : null;
@@ -202,6 +200,7 @@ try {
                 WHERE id = ?
             ');
             $upd->execute([$newStatus, $processedAt, $refundRow['id']]);
+            $pdo->commit();
 
             $logMsg = "Refund #{$refundRow['id']} on ORD-{$refundRow['order_id']} → status '{$newStatus}'";
             if ($amountGhs !== null) {

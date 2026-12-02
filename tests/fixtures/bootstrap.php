@@ -55,12 +55,18 @@ define('CURLOPT_RETURNTRANSFER', 2);
 define('CURLOPT_HTTPHEADER', 3);
 define('CURLOPT_TIMEOUT', 4);
 define('CURLOPT_CONNECTTIMEOUT', 5);
-function curl_init($url = null) { return new stdClass(); }
+function curl_init($url = null) { return (object)['url'=>$url]; }
 function curl_setopt(...$args) { return true; }
 function curl_exec($handle) {
     global $pdo;
+    if(($handle->url??'')==='https://api.paystack.co/refund/9001')return json_encode(['status'=>true,'data'=>['id'=>9001,'currency'=>'GHS','amount'=>7500,'status'=>'processed']]);
+    if(($handle->url??'')==='https://api.paystack.co/refund'){file_put_contents(dirname(__DIR__).'/refund-calls.log',"call\n",FILE_APPEND);$mode=@file_get_contents(dirname(__DIR__).'/refund-mode.txt');return $mode==='uncertain'?'':json_encode($mode==='reject'?['status'=>false,'message'=>'Rejected']:['status'=>true,'data'=>['id'=>9001,'status'=>'pending']]);}
     $payment = $pdo->query('SELECT * FROM test_gateway')->fetch();
     return json_encode(['status' => true, 'data' => ['status' => 'success', 'amount' => (int)$payment['amount'], 'currency' => $payment['currency']]]);
 }
 function curl_error($handle) { return ''; }
 function curl_close($handle) {}
+
+foreach(['CURLOPT_POST'=>20,'CURLOPT_POSTFIELDS'=>21,'CURLINFO_HTTP_CODE'=>22] as $name=>$value)if(!defined($name))define($name,$value);
+function curl_setopt_array($handle,$options){return true;}
+function curl_getinfo($handle,$option){return @file_get_contents(dirname(__DIR__).'/refund-mode.txt')==='reject'?400:200;}

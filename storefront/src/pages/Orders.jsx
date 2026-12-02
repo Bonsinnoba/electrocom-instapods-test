@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Package, Truck, CheckCircle, Clock, ExternalLink, Calendar, Hash, MapPin, Loader, FileText, RotateCcw, X, XCircle } from 'lucide-react';
 import { formatDateTime } from '../utils/dateFormatter';
 import { useUser } from '../hooks/useUser';
@@ -451,7 +452,7 @@ export default function Orders() {
             <RotateCcw size={14} /> Request Return
           </button>
         )}
-        {(order.status === 'pending' || order.status === 'processing') && (
+        {order.status === 'pending' && (
           <button
             onClick={() => openCancelModal(order)}
             className="btn-secondary"
@@ -473,6 +474,7 @@ export default function Orders() {
             <XCircle size={14} /> Cancel Order
           </button>
         )}
+        {order.status === 'processing' && <Link to="/support" className="btn-secondary" style={{fontSize:'13px',padding:'10px 20px',textAlign:'center'}}>Contact support to cancel a paid order</Link>}
         <button
           onClick={() => openTracking(order.id)}
           className="btn-secondary"
@@ -724,7 +726,7 @@ export default function Orders() {
             </div>
 
             <p style={{ marginBottom: '20px', fontSize: '14px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-              Are you sure you want to cancel this order? This action cannot be undone. If you have already paid, a refund will be processed.
+              Cancel this unpaid order? If you have made a payment, contact support first so it can be reviewed.
             </p>
 
             <div style={{ display: 'flex', gap: '12px' }}>
