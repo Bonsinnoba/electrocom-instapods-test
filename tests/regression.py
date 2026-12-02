@@ -322,6 +322,29 @@ class Regression(unittest.TestCase):
         self.assertEqual(snapshot['promotion_settings']['include_promotion_items'],0)
         self.assertEqual(self.sql("SELECT setting_value FROM site_settings WHERE setting_key='primaryColor'")[0][0],'#ff0000')
 
+    def test_overview_analytics_supports_missing_and_present_order_channels(self):
+        self.sql('CREATE TABLE order_returns (id INTEGER PRIMARY KEY)')
+        self.sql('CREATE TABLE refunds (id INTEGER PRIMARY KEY,order_id INTEGER,amount NUMERIC,method TEXT,status TEXT,created_at TEXT,note TEXT,approved_by INTEGER)')
+        self.sql("INSERT INTO orders (id,user_id,total_amount,status) VALUES (101,1,100,'processing'),(102,1,99,'pending')")
+        self.sql('INSERT INTO order_items (order_id,product_id,quantity,price_at_purchase) VALUES (101,1,1,100),(102,1,1,99)')
+        cache=self.site/'api/data/analytics_cache_policy_v1.json'
+        cache.unlink(missing_ok=True)
+        for channel in ['online','pos']:
+            if channel=='pos':
+                self.sql('ALTER TABLE orders ADD COLUMN order_type VARCHAR(20) NULL')
+                self.sql("UPDATE orders SET order_type='pos' WHERE id=101")
+                cache.unlink(missing_ok=True)
+            status,body,_=self.request('/api/admin_analytics.php',user=2,role='super')
+            self.assertEqual(status,200,body)
+            data=json.loads(body)['data']
+            self.assertEqual(float(data['total_revenue']),100)
+            self.assertEqual(float(data['revenue_'+channel]),100)
+            self.assertEqual(data['pending_orders'],1)
+            self.assertEqual(float(data['avg_order_value']),100)
+            self.assertEqual(int(data['top_products'][0]['total_sold']),1)
+            self.assertEqual(float(data['sales_by_category'][0]['revenue']),100)
+        self.assertEqual(self.request('/api/admin_analytics.php',user=1,role='customer')[0],403)
+
     def test_versioned_brand_asset_serves_only_the_pinned_image(self):
         conn=http.client.HTTPConnection('127.0.0.1',self.port,timeout=10)
         conn.request('GET','/api/brand_asset.php?path=../app/.env')

@@ -56,9 +56,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $params = [];
         // 1. Total Revenue Breakdown
         $revStmt = $pdo->prepare("
-            SELECT $orderType as type, SUM(total_amount) as total 
-            FROM orders 
-            WHERE status IN ('delivered', 'shipped', 'completed', 'processing') 
+            SELECT $orderType as type, SUM(total_amount) as total
+            FROM orders
+            WHERE status IN ('delivered', 'shipped', 'completed', 'processing')
             AND $whereClause
             GROUP BY $orderType
         ");
@@ -68,30 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $data['revenue_pos'] = (float)($revData['pos'] ?? 0);
         $data['total_revenue'] = $data['revenue_online'] + $data['revenue_pos'];
 
-        // Self-heal/ensure tables exist
-        $pdo->exec("CREATE TABLE IF NOT EXISTS order_returns (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            order_id INT NOT NULL,
-            product_id INT NOT NULL,
-            quantity INT NOT NULL DEFAULT 1,
-            reason TEXT,
-            status ENUM('pending', 'processed', 'inspected', 'rejected') DEFAULT 'processed',
-            processed_by INT NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )");
-        $pdo->exec("CREATE TABLE IF NOT EXISTS refunds (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            order_id INT NOT NULL,
-            return_id INT DEFAULT NULL,
-            amount DECIMAL(10,2) NOT NULL,
-            method VARCHAR(50) NOT NULL,
-            gateway_ref VARCHAR(150) DEFAULT NULL,
-            status ENUM('pending','processed','failed') DEFAULT 'pending',
-            approved_by INT NOT NULL,
-            note TEXT DEFAULT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            processed_at DATETIME DEFAULT NULL
-        )");
+        // Reporting reads the installed schema; table creation belongs to migrations.
 
         // 1b. Refunds and Net Revenue
         $refundStmt = $pdo->query("SELECT COALESCE(SUM(amount), 0) FROM refunds WHERE status = 'processed'");
@@ -101,7 +78,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         // 1c. Returns Counts
         $returnsCountStmt = $pdo->query("SELECT COUNT(*) FROM order_returns");
         $data['total_returns_count'] = (int)$returnsCountStmt->fetchColumn();
-        
+
         $refundsCountStmt = $pdo->query("SELECT COUNT(*) FROM refunds");
         $data['total_refunds_count'] = (int)$refundsCountStmt->fetchColumn();
 
@@ -120,12 +97,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 
         // 5. Revenue by Day & Type (Last 30 Days) - Pivoted
         $chartStmt = $pdo->prepare("
-            SELECT 
+            SELECT
                 DATE(created_at) as date,
                 SUM(CASE WHEN $orderType = 'online' THEN total_amount ELSE 0 END) as online_revenue,
                 SUM(CASE WHEN $orderType = 'pos' THEN total_amount ELSE 0 END) as pos_revenue,
                 SUM(total_amount) as daily_revenue
-            FROM orders 
+            FROM orders
             WHERE status IN ('delivered', 'shipped', 'completed', 'processing')
               AND created_at >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
               AND $whereClause
@@ -152,7 +129,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 
         // 7. Inventory Status Breakdown
         $invStmt = $pdo->query("
-            SELECT 
+            SELECT
                 SUM(CASE WHEN stock_quantity > 10 THEN 1 ELSE 0 END) as optimal,
                 SUM(CASE WHEN stock_quantity > 0 AND stock_quantity <= 10 THEN 1 ELSE 0 END) as low,
                 SUM(CASE WHEN stock_quantity = 0 THEN 1 ELSE 0 END) as out_of_stock
@@ -172,8 +149,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 
         // b. Fulfillment Efficiency (Avg time to ship in hours)
         $effStmt = $pdo->query("
-            SELECT AVG(TIMESTAMPDIFF(HOUR, created_at, updated_at)) 
-            FROM orders 
+            SELECT AVG(TIMESTAMPDIFF(HOUR, created_at, updated_at))
+            FROM orders
             WHERE status IN ('shipped', 'delivered')
         ");
         $data['strategic_insights']['ship_efficiency'] = round((float)$effStmt->fetchColumn(), 1) ?: 0;
@@ -291,10 +268,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $data['recent_refunds'] = $recentRefundsStmt->fetchAll(PDO::FETCH_ASSOC);
 
         $response = json_encode(['success' => true, 'data' => $data]);
-        
+
         // Save to cache
         file_put_contents($cacheFile, $response, LOCK_EX);
-        
+
         echo $response;
     } catch (Exception $e) {
         error_log("Analytics fetch error: " . $e->getMessage());

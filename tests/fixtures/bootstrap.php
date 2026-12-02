@@ -18,7 +18,9 @@ class OfflinePDO extends PDO
     {
         if ($this->mysql) return $sql;
         $sql = preg_replace('/\s+FOR UPDATE/i', '', $sql);
-        $sql = preg_replace("/DATE_SUB\((?:UTC_TIMESTAMP\(\)|NOW\(\)), INTERVAL (\?|\d+) (MINUTE|DAY)\)/i", "datetime('now', '-' || $1 || ' $2')", $sql);
+        if (preg_match('/^SHOW COLUMNS FROM orders$/i', trim($sql))) return "SELECT name AS Field FROM pragma_table_info('orders')";
+        $sql = preg_replace('/TIMESTAMPDIFF\(HOUR,\s*(\w+),\s*(\w+)\)/i', '((julianday($2)-julianday($1))*24)', $sql);
+        $sql = preg_replace("/DATE_SUB\((?:UTC_TIMESTAMP\(\)|NOW\(\)|CURDATE\(\)), INTERVAL (\?|\d+) (MINUTE|DAY)\)/i", "datetime('now', '-' || $1 || ' $2')", $sql);
         return str_ireplace(['UTC_TIMESTAMP()', 'NOW()'], ["datetime('now')", "datetime('now')"], $sql);
     }
 

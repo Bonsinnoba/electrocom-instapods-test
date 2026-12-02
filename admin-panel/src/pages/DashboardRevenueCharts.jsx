@@ -28,7 +28,7 @@ export default function DashboardRevenueCharts({
           <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Revenue trends across selected period</p>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          {[7, 30, 90, 365].map((days) => (
+          {[7, 30].map((days) => (
             <button
               key={days}
               type="button"
