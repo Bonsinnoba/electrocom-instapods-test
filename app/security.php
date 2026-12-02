@@ -628,13 +628,13 @@ if (!function_exists('authenticate')) {
                 return null;
             }
 
-            if (($user['status'] ?? '') === 'Suspended') {
+            if (in_array(($user['status'] ?? ''), ['Suspended','Deleted','Purged'], true)) {
                 if (function_exists('logApp')) logApp('warn', 'AUTH', "AUTH BLOCKED: User ID $userId is suspended.");
                 clearSession();
                 if ($dieOnError) {
                     header('Content-Type: application/json');
                     http_response_code(403);
-                    echo json_encode(['success' => false, 'message' => 'Your account has been suspended. Please contact support.']);
+                    echo json_encode(['success' => false, 'message' => 'Your account is not active. Please contact support.']);
                     exit;
                 }
                 return null;
@@ -678,10 +678,10 @@ if (!function_exists('getUserRole')) {
         $stmt->execute([$userId]);
         $row = $stmt->fetch();
         if (!$row) return null;
-        if ($row['status'] === 'Suspended') {
+        if (in_array($row['status'], ['Suspended','Deleted','Purged'], true)) {
             header('Content-Type: application/json');
             http_response_code(403);
-            echo json_encode(['success' => false, 'message' => 'Your account has been suspended.']);
+            echo json_encode(['success' => false, 'message' => 'Your account is not active.']);
             exit;
         }
         return $row['role'];
@@ -1358,7 +1358,7 @@ if (!function_exists('verifyRefreshToken')) {
         }
         
         // Check if user account is active
-        if ($record['status'] === 'Suspended' || $record['status'] === 'Deleted') {
+        if (in_array($record['status'], ['Suspended','Deleted','Purged'], true)) {
             return null;
         }
         

@@ -598,3 +598,33 @@
     grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
   }
 }
+
+.tool-account-detail > h3 {
+  margin: 24px 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.tool-account-detail > p {
+  margin: 8px 0;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+.tool-account-detail > .tool-stat-strip {
+  margin-bottom: 18px;
+}
+.tool-account-review {
+  display: grid;
+  gap: 18px;
+}
+.tool-coupon-targets {
+  padding: 16px;
+  max-height: 300px;
+  overflow: auto;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.tool-coupon-targets h3 {
+  font-size: 13px;
+  font-weight: 600;
+}

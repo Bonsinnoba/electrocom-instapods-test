@@ -1,5 +1,5 @@
 -- Synthetic test schema only; never apply to the application database.
-CREATE TABLE users (id INTEGER AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) DEFAULT 'Test', email VARCHAR(255) DEFAULT '', phone VARCHAR(255) DEFAULT '', role VARCHAR(255) DEFAULT 'customer', status VARCHAR(255) DEFAULT 'Active', region VARCHAR(255) DEFAULT 'Greater Accra', loyalty_points INTEGER DEFAULT 0, email_notif INTEGER DEFAULT 0, sms_tracking INTEGER DEFAULT 0, level INTEGER DEFAULT 1, level_name VARCHAR(255) DEFAULT 'Starter', created_at DATETIME DEFAULT CURRENT_TIMESTAMP, avatar_text VARCHAR(255), profile_image VARCHAR(255));
+CREATE TABLE users (id INTEGER AUTO_INCREMENT PRIMARY KEY, admin_version INTEGER DEFAULT 0,address TEXT,name VARCHAR(255) DEFAULT 'Test', email VARCHAR(255) DEFAULT '', phone VARCHAR(255) DEFAULT '', role VARCHAR(255) DEFAULT 'customer', status VARCHAR(255) DEFAULT 'Active', region VARCHAR(255) DEFAULT 'Greater Accra', loyalty_points INTEGER DEFAULT 0, email_notif INTEGER DEFAULT 0, sms_tracking INTEGER DEFAULT 0, level INTEGER DEFAULT 1, level_name VARCHAR(255) DEFAULT 'Starter', created_at DATETIME DEFAULT CURRENT_TIMESTAMP, avatar_text VARCHAR(255), profile_image VARCHAR(255));
 INSERT INTO users (id, role) VALUES (1, 'customer'), (2, 'super'), (3, 'store_manager'), (4, 'marketing'), (5, 'accountant'), (6, 'picker');
 CREATE TABLE products (id INTEGER AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255), status VARCHAR(30) DEFAULT 'active', category VARCHAR(100) DEFAULT '', price DECIMAL(10,2), stock_quantity INTEGER, discount_percent INTEGER DEFAULT 0, sale_ends_at DATETIME);
 INSERT INTO products (id, name, price, stock_quantity) VALUES (1, 'A', 100, 10), (2, 'B', 90, 10);
@@ -10,7 +10,7 @@ CREATE TABLE order_items (id INTEGER AUTO_INCREMENT PRIMARY KEY, order_id INTEGE
 CREATE TABLE order_status_logs (id INTEGER AUTO_INCREMENT PRIMARY KEY, order_id INTEGER, status_key VARCHAR(255), message VARCHAR(255), created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE order_idempotency (id INTEGER AUTO_INCREMENT PRIMARY KEY, user_id INTEGER, idempotency_key VARCHAR(255), status VARCHAR(255), order_id INTEGER, payment_reference VARCHAR(255), response_json VARCHAR(255), UNIQUE(user_id, idempotency_key));
 CREATE TABLE notifications (id INTEGER AUTO_INCREMENT PRIMARY KEY, user_id INTEGER, title VARCHAR(255), message VARCHAR(255), type VARCHAR(255), created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
-CREATE TABLE coupons (id INTEGER AUTO_INCREMENT PRIMARY KEY, code VARCHAR(255) UNIQUE, discount_type VARCHAR(20) DEFAULT 'fixed', discount_value DECIMAL(10,2) DEFAULT 0, min_spend DECIMAL(10,2) DEFAULT 0, max_uses INTEGER NULL, valid_until DATETIME NULL, is_active INTEGER DEFAULT 1, current_uses INTEGER DEFAULT 0, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE coupons (id INTEGER AUTO_INCREMENT PRIMARY KEY,admin_version INTEGER DEFAULT 0, code VARCHAR(255) UNIQUE, discount_type VARCHAR(20) DEFAULT 'fixed', discount_value DECIMAL(10,2) DEFAULT 0, min_spend DECIMAL(10,2) DEFAULT 0, max_uses INTEGER NULL, valid_until DATETIME NULL, is_active INTEGER DEFAULT 1, current_uses INTEGER DEFAULT 0, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE coupon_products (id INTEGER AUTO_INCREMENT PRIMARY KEY, coupon_id INTEGER, product_id INTEGER);
 CREATE TABLE coupon_categories (id INTEGER AUTO_INCREMENT PRIMARY KEY, coupon_id INTEGER, category VARCHAR(100));
 CREATE TABLE abandoned_carts (id INTEGER AUTO_INCREMENT PRIMARY KEY, user_id INTEGER, status VARCHAR(255), cart_data VARCHAR(255));
@@ -22,3 +22,7 @@ CREATE TABLE access_restrictions (id INTEGER AUTO_INCREMENT PRIMARY KEY);
 INSERT INTO access_restrictions VALUES (1);
 CREATE TABLE test_gateway (amount INTEGER, currency VARCHAR(255));
 INSERT INTO test_gateway VALUES (10000, 'GHS');
+
+CREATE TABLE account_access_audit (id INTEGER AUTO_INCREMENT PRIMARY KEY,actor_id INTEGER,target_id INTEGER,action VARCHAR(40),previous_value VARCHAR(50),new_value VARCHAR(50),reason VARCHAR(500),created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+
+CREATE TABLE coupon_change_audit (id INTEGER AUTO_INCREMENT PRIMARY KEY,actor_id INTEGER,coupon_id INTEGER,reason VARCHAR(500),before_json TEXT,after_json TEXT,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);

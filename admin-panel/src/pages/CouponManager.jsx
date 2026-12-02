@@ -1,251 +1,525 @@
-import React, { useState, useEffect } from 'react';
-import { Tag, Plus, Search, Edit2, Trash2, X, CheckCircle, Copy } from 'lucide-react';
-import { useNotifications } from '../context/NotificationContext';
-import { useConfirm } from '../context/ConfirmContext';
-
-import { fetchCoupons as fetchCouponsApi, saveCoupon, deleteCoupon as deleteCouponApi } from '../services/api';
-
+import React, { useCallback, useEffect, useState } from "react";
+import { useAuth } from "../context/AuthContext";
+import { adminToolRequest } from "../services/api";
+import { formatPrice } from "../utils/formatPrice";
+import {
+  ToolHeading,
+  ToolSearch,
+  ToolError,
+  ToolLoading,
+  ToolEmpty,
+  ToolDialog,
+  Field,
+  Badge,
+  Pagination,
+} from "../components/tools/ToolUI";
+const initial = {
+  id: null,
+  code: "",
+  discount_type: "percent",
+  discount_value: "",
+  min_spend: "0",
+  max_uses: "",
+  valid_until: "",
+  is_active: 0,
+  product_ids: [],
+  categories: [],
+  scope: "all",
+  reason: "",
+};
 export default function CouponManager() {
-  const [coupons, setCoupons] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const { addToast } = useNotifications();
-  const { confirm } = useConfirm();
-  
-  const [formData, setFormData] = useState({
-    id: null,
-    code: '',
-    discount_type: 'percent',
-    discount_value: '',
-    min_spend: '0.00',
-    max_uses: '',
-    valid_until: '',
-    is_active: 1
-  });
-
-  const fetchCoupons = async () => {
+  const { user } = useAuth();
+  const allowed = ["super", "store_manager", "marketing"].includes(user?.role);
+  const [rows, setRows] = useState([]),
+    [products, setProducts] = useState([]),
+    [categories, setCategories] = useState([]),
+    [loading, setLoading] = useState(true),
+    [error, setError] = useState(""),
+    [search, setSearch] = useState(""),
+    [status, setStatus] = useState("all"),
+    [page, setPage] = useState(1),
+    [form, setForm] = useState(null),
+    [busy, setBusy] = useState(false),
+    [editorError, setEditorError] = useState(""),
+    [targetSearch, setTargetSearch] = useState(""),
+    [reviewed, setReviewed] = useState(false),
+    [notice, setNotice] = useState("");
+  const load = useCallback(async () => {
+    if (!allowed) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError("");
     try {
-      const data = await fetchCouponsApi();
-      if (data.success) {
-        setCoupons(data.data);
-      } else {
-         addToast(data.error || 'Failed to fetch coupons', 'error');
-      }
-    } catch (error) {
-      console.error(error);
-      addToast('Error fetching coupons', 'error');
+      const [coupons, catalog, cats] = await Promise.all([
+        adminToolRequest("/coupons.php"),
+        adminToolRequest("/admin_catalog.php"),
+        adminToolRequest("/admin_categories.php"),
+      ]);
+      setRows(coupons.data);
+      setProducts(catalog.data);
+      setCategories(cats.data);
+    } catch (e) {
+      setError(e.message);
     } finally {
       setLoading(false);
     }
-  };
-
+  }, [allowed]);
   useEffect(() => {
-    fetchCoupons();
-  }, []);
-
-  const handleOpenModal = (coupon = null) => {
-    if (coupon) {
-      setFormData({
-        id: coupon.id,
-        code: coupon.code,
-        discount_type: coupon.discount_type,
-        discount_value: coupon.discount_value,
-        min_spend: coupon.min_spend,
-        max_uses: coupon.max_uses === null ? '' : coupon.max_uses,
-        valid_until: coupon.valid_until ? coupon.valid_until.replace(' ', 'T').slice(0, 16) : '',
-        is_active: parseInt(coupon.is_active)
-      });
-    } else {
-      setFormData({
-        id: null, code: '', discount_type: 'percent', discount_value: '',
-        min_spend: '0.00', max_uses: '', valid_until: '', is_active: 1
-      });
-    }
-    setIsModalOpen(true);
+    load();
+  }, [load]);
+  useEffect(() => setPage(1), [search, status]);
+  const open = (c) => {
+    setForm(
+      c
+        ? {
+            ...initial,
+            ...c,
+            product_ids: c.products.map((p) => Number(p.product_id)),
+            categories: c.categories || [],
+            scope:
+              c.products.length || c.categories?.length ? "selected" : "all",
+            valid_until: c.valid_until?.replace(" ", "T").slice(0, 16) || "",
+            max_uses: c.max_uses ?? "",
+            is_active: Number(c.is_active),
+            expected_version: Number(c.admin_version),
+            reason: "",
+          }
+        : { ...initial },
+    );
+    setTargetSearch("");
+    setReviewed(false);
+    setEditorError("");
   };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    try {
-      const dbFormatValidUntil = formData.valid_until ? formData.valid_until.replace('T', ' ') + ':00' : null;
-
-      const data = await saveCoupon({ ...formData, valid_until: dbFormatValidUntil });
-      if (data.success) {
-        addToast(`Coupon ${formData.id ? 'updated' : 'created'} successfully`, 'success');
-        setIsModalOpen(false);
-        fetchCoupons();
-      } else {
-        addToast(data.error || 'Failed to save coupon', 'error');
-      }
-    } catch (error) {
-       addToast('Error connecting to server', 'error');
-    }
+  const change = (key, value) => {
+    setForm((f) => ({ ...f, [key]: value }));
+    setReviewed(false);
   };
-
-  const handleDelete = async (id) => {
-    if (!(await confirm("Are you sure you want to delete this coupon?"))) return;
-    try {
-      const data = await deleteCouponApi(id);
-      if (data.success) {
-        addToast('Coupon deleted', 'success');
-        fetchCoupons();
-      } else {
-        addToast(data.error || 'Failed to delete coupon', 'error');
-      }
-    } catch (error) {
-      addToast('Error deleting coupon', 'error');
-    }
-  };
-
-  const filteredCoupons = coupons.filter(c => 
-    c.code.toLowerCase().includes(searchTerm.toLowerCase())
+  const toggle = (key, value) =>
+    change(
+      key,
+      form[key].includes(value)
+        ? form[key].filter((x) => x !== value)
+        : [...form[key], value],
+    );
+  const state = (c) =>
+    !Number(c.is_active)
+      ? "Disabled"
+      : c.valid_until &&
+          Date.parse(c.valid_until.replace(" ", "T") + "Z") <= Date.now()
+        ? "Expired"
+        : c.max_uses !== null && Number(c.current_uses) >= Number(c.max_uses)
+          ? "Exhausted"
+          : "Active";
+  const filtered = rows.filter(
+    (c) =>
+      c.code.toLowerCase().includes(search.toLowerCase()) &&
+      (status === "all" || state(c) === status),
   );
-
+  const save = async () => {
+    setBusy(true);
+    setEditorError("");
+    try {
+      await adminToolRequest("/coupons.php", {
+        ...form,
+        valid_until: form.valid_until
+          ? form.valid_until.replace("T", " ") + ":00"
+          : null,
+        product_ids: form.scope === "all" ? [] : form.product_ids,
+        categories: form.scope === "all" ? [] : form.categories,
+      });
+      setForm(null);
+      setNotice("Coupon saved. Existing usage and order history retained.");
+      await load();
+    } catch (e) {
+      setEditorError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!allowed)
+    return (
+      <ToolEmpty title="Access restricted">
+        Coupon controls require a promotions role.
+      </ToolEmpty>
+    );
   return (
-    <div className="animate-fade-in" style={{ padding: '0 0 32px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
+    <div className="tool-workspace">
+      <ToolHeading
+        eyebrow="Promotions"
+        title="Coupon controls"
+        description="Set clear eligibility, redemption limits and expiry. Checkout calculates the discount on the server."
+        actions={
+          <>
+            <button className="btn" onClick={load} disabled={loading}>
+              Refresh coupons
+            </button>
+            <button
+              className="btn btn-primary"
+              onClick={() => open(null)}
+              disabled={loading || !!error}
+            >
+              Create coupon
+            </button>
+          </>
+        }
+      />
+      <ToolError message={error} retry={load} />
+      {notice && (
+        <div className="tool-note" role="status">
+          {notice}
+        </div>
+      )}
+      <div className="tool-stat-strip">
         <div>
-           <h1 style={{ fontSize: '32px', fontWeight: 800, margin: '0 0 8px 0', display: 'flex', alignItems: 'center', gap: '12px' }}>
-             <Tag size={32} color="var(--primary-blue)" /> Discount Coupons
-           </h1>
-           <p style={{ margin: 0, color: 'var(--text-muted)' }}>Manage promo codes and discounts</p>
+          <small>Coupons</small>
+          <strong>{rows.length}</strong>
         </div>
-        <button className="btn-primary" onClick={() => handleOpenModal()} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Plus size={18} /> Create Coupon
-        </button>
+        <div>
+          <small>Currently active</small>
+          <strong>{rows.filter((c) => state(c) === "Active").length}</strong>
+        </div>
+        <div>
+          <small>Recorded redemptions</small>
+          <strong>
+            {rows.reduce((a, c) => a + Number(c.current_uses || 0), 0)}
+          </strong>
+        </div>
       </div>
-
-      <div style={{ padding: '24px', background: 'var(--bg-main)', borderRadius: '16px', border: '1px solid var(--border-light)', marginBottom: '24px' }}>
-         <div style={{ position: 'relative', maxWidth: '400px' }}>
-            <Search size={18} style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-            <input 
-              type="text" 
-              placeholder="Search coupons..." 
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              style={{ width: '100%', padding: '12px 16px 12px 42px', borderRadius: '12px', border: '1px solid var(--border-light)', background: 'var(--bg-surface)', outline: 'none', color: 'var(--text-main)', fontSize: '14px' }}
-            />
-         </div>
+      <div className="tool-toolbar">
+        <ToolSearch
+          label="Search coupons"
+          value={search}
+          onChange={setSearch}
+          placeholder="Search coupon code"
+        />
+        <select
+          aria-label="Coupon status filter"
+          value={status}
+          onChange={(e) => setStatus(e.target.value)}
+        >
+          {["all", "Active", "Disabled", "Expired", "Exhausted"].map((s) => (
+            <option key={s} value={s}>
+              {s === "all" ? "All statuses" : s}
+            </option>
+          ))}
+        </select>
       </div>
-
-      <div style={{ background: 'var(--bg-main)', borderRadius: '16px', overflow: 'hidden', border: '1px solid var(--border-light)' }}>
-         <div style={{ overflowX: 'auto' }}>
-            <table style={{ minWidth: '100%', borderCollapse: 'collapse', textAlign: 'left', whiteSpace: 'nowrap' }}>
-               <thead>
-                  <tr style={{ background: 'var(--bg-surface-secondary)', borderBottom: '1px solid var(--border-light)' }}>
-                     <th style={{ padding: '16px 20px', fontSize: '13px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Promo Code</th>
-                     <th style={{ padding: '16px 20px', fontSize: '13px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Discount</th>
-                     <th style={{ padding: '16px 20px', fontSize: '13px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Status</th>
-                     <th style={{ padding: '16px 20px', fontSize: '13px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Uses</th>
-                     <th style={{ padding: '16px 20px', fontSize: '13px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Valid Until</th>
-                     <th style={{ padding: '16px 20px', fontSize: '13px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', textAlign: 'right' }}>Actions</th>
+      {loading ? (
+        <ToolLoading />
+      ) : filtered.length ? (
+        <div className="tool-panel">
+          <div className="tool-table-scroll">
+            <table className="tool-table">
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Discount</th>
+                  <th>Eligibility</th>
+                  <th>Redemptions</th>
+                  <th>Status / expiry</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.slice((page - 1) * 20, page * 20).map((c) => (
+                  <tr key={c.id}>
+                    <td>
+                      <strong>{c.code}</strong>
+                      <small>Min. spend {formatPrice(c.min_spend)}</small>
+                    </td>
+                    <td>
+                      {c.discount_type === "percent"
+                        ? Number(c.discount_value) + "%"
+                        : formatPrice(c.discount_value)}
+                    </td>
+                    <td>
+                      {c.products.length || c.categories.length
+                        ? `${c.products.length} products / ${c.categories.length} categories`
+                        : "All products"}
+                    </td>
+                    <td>
+                      {c.current_uses} / {c.max_uses ?? "Unlimited"}
+                    </td>
+                    <td>
+                      <Badge
+                        tone={state(c) === "Active" ? "success" : "neutral"}
+                      >
+                        {state(c)}
+                      </Badge>
+                      <small>
+                        {c.valid_until ? c.valid_until + " UTC" : "No expiry"}
+                      </small>
+                    </td>
+                    <td>
+                      <button className="btn" onClick={() => open(c)}>
+                        Review coupon
+                      </button>
+                    </td>
                   </tr>
-               </thead>
-               <tbody>
-                  {filteredCoupons.map((coupon) => (
-                      <tr key={coupon.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
-                         <td style={{ padding: '16px 20px' }}>
-                             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '4px 10px', background: 'rgba(59, 130, 246, 0.1)', color: 'var(--primary-blue)', borderRadius: '8px', fontWeight: 700, fontSize: '14px', letterSpacing: '1px' }}>
-                                 {coupon.code}
-                                 <Copy size={12} style={{ cursor: 'pointer', opacity: 0.7 }} onClick={() => {
-                                     navigator.clipboard.writeText(coupon.code);
-                                     addToast('Copied to clipboard', 'info');
-                                 }} />
-                             </div>
-                         </td>
-                         <td style={{ padding: '16px 20px', fontWeight: 600 }}>
-                            {coupon.discount_type === 'percent' ? `${parseFloat(coupon.discount_value)}% OFF` : `GH₵ ${parseFloat(coupon.discount_value).toFixed(2)} OFF`}
-                         </td>
-                         <td style={{ padding: '16px 20px' }}>
-                             {parseInt(coupon.is_active) === 1 && (!coupon.valid_until || new Date(coupon.valid_until) > new Date()) ? (
-                                <span style={{ padding: '4px 10px', background: 'var(--success-bg)', color: 'var(--success)', borderRadius: '100px', fontSize: '12px', fontWeight: 700 }}>Active</span>
-                             ) : (
-                                <span style={{ padding: '4px 10px', background: 'var(--danger-bg)', color: 'var(--danger)', borderRadius: '100px', fontSize: '12px', fontWeight: 700 }}>Inactive/Expired</span>
-                             )}
-                         </td>
-                         <td style={{ padding: '16px 20px', color: 'var(--text-muted)', fontSize: '13px' }}>
-                            {coupon.current_uses} / {coupon.max_uses === null ? '∞' : coupon.max_uses}
-                         </td>
-                         <td style={{ padding: '16px 20px', color: 'var(--text-muted)', fontSize: '13px' }}>
-                            {coupon.valid_until ? new Date(coupon.valid_until).toLocaleString() : 'Permanent'}
-                         </td>
-                         <td style={{ padding: '16px 20px', textAlign: 'right', display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-                             <button className="btn-outline" onClick={() => handleOpenModal(coupon)} style={{ padding: '6px' }} title="Edit"><Edit2 size={16} /></button>
-                             <button className="btn-outline" onClick={() => handleDelete(coupon.id)} style={{ padding: '6px', color: 'var(--danger)', borderColor: 'var(--danger)' }} title="Delete"><Trash2 size={16} /></button>
-                         </td>
-                      </tr>
-                  ))}
-                  {filteredCoupons.length === 0 && !loading && (
-                      <tr>
-                         <td colSpan="6" style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                            No discount codes found.
-                         </td>
-                      </tr>
-                  )}
-               </tbody>
+                ))}
+              </tbody>
             </table>
-         </div>
-      </div>
-
-      {isModalOpen && (
-        <div className="modal-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => setIsModalOpen(false)}>
-          <div className="modal-content glass animate-scale-in" onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: '500px', background: 'var(--bg-main)', borderRadius: '24px', padding: '32px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-              <h2 style={{ fontSize: '24px', fontWeight: 800, margin: 0 }}>{formData.id ? 'Edit Coupon' : 'Create Coupon'}</h2>
-              <button onClick={() => setIsModalOpen(false)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}><X size={24} /></button>
-            </div>
-            
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-               <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '20px' }}>
-                 <div>
-                   <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}>Code *</label>
-                   <input required type="text" value={formData.code} onChange={e => setFormData({...formData, code: e.target.value.toUpperCase()})} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid var(--border-light)', outline: 'none', fontSize: '14px', background: 'var(--bg-surface)', color: 'var(--text-main)', textTransform: 'uppercase' }} placeholder="SUMMER2024" />
-                 </div>
-                 
-                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-                   <div>
-                     <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}>Discount Type</label>
-                     <select value={formData.discount_type} onChange={e => setFormData({...formData, discount_type: e.target.value})} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid var(--border-light)', outline: 'none', fontSize: '14px', background: 'var(--bg-surface)', color: 'var(--text-main)', appearance: 'auto' }}>
-                       <option value="percent">Percentage (%)</option>
-                       <option value="fixed">Fixed Amount</option>
-                     </select>
-                   </div>
-                   <div>
-                     <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}>Discount Value *</label>
-                     <input required type="number" step="0.01" value={formData.discount_value} onChange={e => setFormData({...formData, discount_value: e.target.value})} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid var(--border-light)', outline: 'none', fontSize: '14px', background: 'var(--bg-surface)', color: 'var(--text-main)' }} placeholder="e.g. 15" />
-                   </div>
-                 </div>
-
-                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-                   <div>
-                     <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}>Min Spend (Optional)</label>
-                     <input type="number" step="0.01" value={formData.min_spend} onChange={e => setFormData({...formData, min_spend: e.target.value})} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid var(--border-light)', outline: 'none', fontSize: '14px', background: 'var(--bg-surface)', color: 'var(--text-main)' }} placeholder="0.00" />
-                   </div>
-                   <div>
-                     <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}>Max Uses (Optional)</label>
-                     <input type="number" value={formData.max_uses} onChange={e => setFormData({...formData, max_uses: e.target.value})} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid var(--border-light)', outline: 'none', fontSize: '14px', background: 'var(--bg-surface)', color: 'var(--text-main)' }} placeholder="Unlimited" />
-                   </div>
-                 </div>
-
-                 <div>
-                   <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}>Valid Until (Optional)</label>
-                   <input type="datetime-local" value={formData.valid_until} onChange={e => setFormData({...formData, valid_until: e.target.value})} style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1px solid var(--border-light)', outline: 'none', fontSize: '14px', background: 'var(--bg-surface)', color: 'var(--text-main)', colorScheme: 'dark' }} />
-                 </div>
-                 
-                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '8px' }}>
-                   <input type="checkbox" id="couponActive" checked={formData.is_active === 1} onChange={e => setFormData({...formData, is_active: e.target.checked ? 1 : 0})} style={{ width: '18px', height: '18px', accentColor: 'var(--primary-blue)' }} />
-                   <label htmlFor="couponActive" style={{ fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}>Coupon is Active</label>
-                 </div>
-               </div>
-               
-               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '16px', borderTop: '1px solid var(--border-light)', paddingTop: '24px' }}>
-                 <button type="button" onClick={() => setIsModalOpen(false)} className="btn-secondary">Cancel</button>
-                 <button type="submit" className="btn-primary">Save Coupon</button>
-               </div>
-            </form>
           </div>
+          <Pagination
+            page={page}
+            total={filtered.length}
+            pageSize={20}
+            onChange={setPage}
+          />
         </div>
+      ) : (
+        !error && (
+          <ToolEmpty title="No matching coupons">
+            Create a coupon or change the filters.
+          </ToolEmpty>
+        )
+      )}
+      <div className="tool-note">
+        Disable a coupon to retire it. Existing orders and redemption counts are
+        retained. A code that has been redeemed cannot be renamed.
+      </div>
+      {form && (
+        <ToolDialog
+          title={form.id ? "Review " + form.code : "Create coupon"}
+          subtitle="Review the discount and eligible products before saving."
+          wide
+          busy={busy}
+          onClose={() => {
+            if (!busy) setForm(null);
+          }}
+          footer={
+            <>
+              <button
+                className="btn"
+                onClick={() => setForm(null)}
+                disabled={busy}
+              >
+                Cancel
+              </button>
+              <button
+                className="btn btn-primary"
+                onClick={save}
+                disabled={busy || !reviewed || form.reason.trim().length < 8}
+              >
+                {busy ? "Saving coupon..." : "Save reviewed coupon"}
+              </button>
+            </>
+          }
+        >
+          <div className="tool-account-review">
+            <ToolError message={editorError} />
+            <div className="tool-form-grid">
+              <Field
+                label="Coupon code"
+                hint="3-40 letters, numbers, underscores or hyphens."
+              >
+                <input
+                  value={form.code}
+                  maxLength={40}
+                  disabled={busy || Number(form.current_uses) > 0}
+                  onChange={(e) => change("code", e.target.value.toUpperCase())}
+                />
+              </Field>
+              <Field label="Coupon status">
+                <select
+                  value={form.is_active}
+                  onChange={(e) => change("is_active", Number(e.target.value))}
+                  disabled={busy}
+                >
+                  <option value={0}>Disabled</option>
+                  <option value={1}>Active</option>
+                </select>
+              </Field>
+              <Field label="Discount type">
+                <select
+                  value={form.discount_type}
+                  onChange={(e) => change("discount_type", e.target.value)}
+                  disabled={busy}
+                >
+                  <option value="percent">Percentage</option>
+                  <option value="fixed">Fixed amount (GHS)</option>
+                </select>
+              </Field>
+              <Field
+                label={
+                  form.discount_type === "percent"
+                    ? "Discount percentage"
+                    : "Discount amount (GHS)"
+                }
+              >
+                <input
+                  type="number"
+                  min="0.01"
+                  max={form.discount_type === "percent" ? 100 : 99999999}
+                  step="0.01"
+                  value={form.discount_value}
+                  disabled={busy}
+                  onChange={(e) => change("discount_value", e.target.value)}
+                />
+              </Field>
+              <Field
+                label="Minimum cart spend (GHS)"
+                hint="Measured before the coupon against the current cart subtotal."
+              >
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={form.min_spend}
+                  disabled={busy}
+                  onChange={(e) => change("min_spend", e.target.value)}
+                />
+              </Field>
+              <Field
+                label="Maximum redemptions"
+                hint={
+                  "Leave blank for unlimited. Already redeemed: " +
+                  Number(form.current_uses || 0)
+                }
+              >
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={form.max_uses}
+                  disabled={busy}
+                  onChange={(e) => change("max_uses", e.target.value)}
+                />
+              </Field>
+              <Field
+                label="Expiry (UTC)"
+                hint="Leave blank for no expiry. Enter UTC time."
+              >
+                <input
+                  type="datetime-local"
+                  value={form.valid_until}
+                  disabled={busy}
+                  onChange={(e) => change("valid_until", e.target.value)}
+                />
+              </Field>
+              <Field label="Eligible products">
+                <select
+                  value={form.scope}
+                  disabled={busy}
+                  onChange={(e) => change("scope", e.target.value)}
+                >
+                  <option value="all">All products</option>
+                  <option value="selected">
+                    Selected products or categories
+                  </option>
+                </select>
+              </Field>
+            </div>
+            {form.scope === "selected" && (
+              <>
+                <div className="tool-note">
+                  An item qualifies when it matches a selected product OR a
+                  selected category. At least one target is required. Sale
+                  prices are applied before this coupon.
+                </div>
+                <ToolSearch
+                  value={targetSearch}
+                  onChange={setTargetSearch}
+                  label="Search coupon targets"
+                  placeholder="Find product or category"
+                />
+                <div className="tool-form-grid">
+                  <div className="tool-panel tool-coupon-targets">
+                    <h3>Products ({form.product_ids.length} selected)</h3>
+                    {products
+                      .filter(
+                        (p) =>
+                          form.product_ids.includes(Number(p.id)) ||
+                          p.name
+                            .toLowerCase()
+                            .includes(targetSearch.toLowerCase()),
+                      )
+                      .slice(0, 100)
+                      .map((p) => (
+                        <label key={p.id} className="tool-check">
+                          <input
+                            type="checkbox"
+                            disabled={busy}
+                            checked={form.product_ids.includes(Number(p.id))}
+                            onChange={() => toggle("product_ids", Number(p.id))}
+                          />
+                          {p.name}
+                          {p.status !== "active" ? " (" + p.status + ")" : ""}
+                        </label>
+                      ))}
+                    {products.length > 100 && (
+                      <small>
+                        Search to narrow the list. Up to 100 matches shown.
+                      </small>
+                    )}
+                  </div>
+                  <div className="tool-panel tool-coupon-targets">
+                    <h3>Categories ({form.categories.length} selected)</h3>
+                    {[
+                      ...new Set([
+                        ...form.categories,
+                        ...categories.map((c) => c.name),
+                      ]),
+                    ]
+                      .filter(
+                        (c) =>
+                          form.categories.includes(c) ||
+                          c.toLowerCase().includes(targetSearch.toLowerCase()),
+                      )
+                      .map((c) => (
+                        <label key={c} className="tool-check">
+                          <input
+                            type="checkbox"
+                            disabled={busy}
+                            checked={form.categories.includes(c)}
+                            onChange={() => toggle("categories", c)}
+                          />
+                          {c}
+                        </label>
+                      ))}
+                  </div>
+                </div>
+              </>
+            )}
+            <div className="tool-note">
+              {form.is_active ? "Active" : "Disabled"} coupon:{" "}
+              {form.discount_type === "percent"
+                ? form.discount_value + "%"
+                : formatPrice(form.discount_value || 0)}{" "}
+              off{" "}
+              {form.scope === "all"
+                ? "all products"
+                : form.product_ids.length +
+                  " selected products and " +
+                  form.categories.length +
+                  " categories"}
+              . Fixed discounts are capped at the eligible item subtotal.{" "}
+              {form.valid_until
+                ? "Expires " + form.valid_until.replace("T", " ") + " UTC."
+                : "No expiry."}
+            </div>
+            <Field label="Reason for coupon change">
+              <textarea
+                maxLength={500}
+                value={form.reason}
+                disabled={busy}
+                onChange={(e) => change("reason", e.target.value)}
+              />
+            </Field>
+            <label className="tool-check">
+              <input
+                type="checkbox"
+                checked={reviewed}
+                disabled={busy}
+                onChange={(e) => setReviewed(e.target.checked)}
+              />
+              I reviewed the discount, eligibility, redemption limit and active
+              status.
+            </label>
+          </div>
+        </ToolDialog>
       )}
     </div>
   );

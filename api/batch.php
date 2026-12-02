@@ -168,7 +168,7 @@ if (in_array('users', $requestedResources)) {
     try {
         $userId = authenticate($pdo, false);
         if ($userId) {
-            $stmt = $pdo->query("SELECT id, name, email, phone, role, level, level_name, created_at FROM users ORDER BY created_at DESC");
+            $stmt = $pdo->query("SELECT id, name, email, phone, role, level, level_name, created_at FROM users WHERE role = 'customer' ORDER BY created_at DESC");
             $users = $stmt->fetchAll();
             $response['data']['users'] = $users;
         } else {
@@ -248,7 +248,7 @@ if (in_array('staff_users', $requestedResources)) {
     try {
         $userId = authenticate($pdo, false);
         if ($userId) {
-            $stmt = $pdo->query("SELECT id, name, email, phone, role, level, level_name, avatar_text, profile_image, created_at FROM users WHERE role IN ('admin', 'staff', 'picker', 'store_manager', 'super') ORDER BY name ASC");
+            $stmt = $pdo->query("SELECT id, name, role, avatar_text, profile_image FROM users WHERE role IN ('admin', 'staff', 'picker', 'store_manager', 'super') ORDER BY name ASC");
             $staff = $stmt->fetchAll();
             $response['data']['staff_users'] = $staff;
         } else {

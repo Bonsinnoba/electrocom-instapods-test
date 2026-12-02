@@ -576,9 +576,57 @@ class Regression(unittest.TestCase):
                 status, text, _ = self.request('/api/orders.php', 'POST', {'items': [{'id': 1, 'quantity': 1}], 'delivery_method': 'pickup', 'pickup_location_id': 1, 'coupon_code': 'ADMIN10'})
                 self.assertEqual(status, 400, text)
 
+    def coupon_payload(self, **changes):
+        payload={'id':1,'code':'ADMIN10','discount_type':'percent','discount_value':10,'min_spend':0,'is_active':1,'scope':'all','expected_version':0,'reason':'Reviewed discount eligibility'}
+        payload.update(changes)
+        return payload
+
+    def test_coupon_controls_validate_values_and_scope(self):
+        self.add_coupon()
+        for changes in [{'discount_value':101},{'discount_type':'unknown'},{'discount_value':-1},{'discount_value':'10.123'},{'min_spend':-1},{'max_uses':1.5},{'max_uses':0},{'valid_until':'2026-02-30 12:00:00'},{'code':'A B'},{'is_active':8},{'reason':'short'},{'product_ids':[999],'scope':'selected'},{'scope':'selected'},{'product_ids':[1],'scope':'all'}]:
+            status,result=self.tool_post('coupons.php',self.coupon_payload(**changes))
+            self.assertEqual(status,400,(changes,result))
+        self.assertEqual(self.sql('SELECT admin_version FROM coupons')[0][0],0)
+
+    def test_coupon_targeting_is_preserved_and_concurrent_edits_fail(self):
+        self.admin_tool_fixture();self.add_coupon()
+        self.sql('INSERT INTO coupon_products (coupon_id,product_id) VALUES (1,1)')
+        self.sql("INSERT INTO coupon_categories (coupon_id,category) VALUES (1,'Sensors')")
+        status,result=self.tool_post('coupons.php',self.coupon_payload(scope='selected',discount_value=15))
+        self.assertEqual(status,200,result)
+        self.assertEqual(self.sql('SELECT product_id FROM coupon_products')[0][0],1)
+        self.assertEqual(self.sql('SELECT category FROM coupon_categories')[0][0],'Sensors')
+        self.assertEqual(self.tool_post('coupons.php',self.coupon_payload(scope='selected',discount_value=20))[0],409)
+        self.assertEqual(self.sql('SELECT discount_value,admin_version FROM coupons')[0],(15,1))
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM coupon_change_audit')[0][0],1)
+
+    def test_coupon_disable_preserves_usage_and_rejects_deletion(self):
+        self.add_coupon();self.sql('UPDATE coupons SET current_uses=5 WHERE id=1')
+        self.assertEqual(self.tool_post('coupons.php',self.coupon_payload(max_uses=4))[0],400)
+        self.assertEqual(self.tool_post('coupons.php',self.coupon_payload(code='RENAMED'))[0],400)
+        status,result=self.tool_post('coupons.php',self.coupon_payload(is_active=0,max_uses=5))
+        self.assertEqual(status,200,result)
+        self.assertEqual(self.sql('SELECT current_uses,is_active FROM coupons')[0],(5,0))
+        self.assertEqual(self.request('/api/coupons.php?id=1','DELETE',user=2)[0],409)
+        self.assertEqual(self.coupon_quote()[0],400)
+
+    def test_coupon_create_duplicate_and_audit_failure_are_atomic(self):
+        body=self.coupon_payload();del body['id'];del body['expected_version']
+        status,result=self.tool_post('coupons.php',body,user=4)
+        self.assertEqual(status,200,result)
+        self.assertEqual(self.tool_post('coupons.php',body,user=4)[0],409)
+        self.sql('DROP TABLE coupon_change_audit')
+        self.assertEqual(self.tool_post('coupons.php',self.coupon_payload(discount_value=20))[0],500)
+        self.assertEqual(self.sql('SELECT discount_value,admin_version FROM coupons')[0],(10,0))
+        for actor in [1,5,6]:self.assertEqual(self.tool_post('coupons.php',body,user=actor)[0],403)
+
+    def test_coupon_quote_rejects_inactive_products(self):
+        self.add_coupon();self.sql("UPDATE products SET status='inactive' WHERE id=1")
+        self.assertEqual(self.coupon_quote()[0],400)
+
     def test_coupon_admin_edit_is_committed(self):
         self.add_coupon()
-        status, text, _ = self.request('/api/coupons.php', 'POST', {'id': 1, 'code': 'ADMIN10', 'discount_type': 'fixed', 'discount_value': 25, 'is_active': 1, 'product_ids': [1]}, user=2, role='super')
+        status, text, _ = self.request('/api/coupons.php', 'POST', {'id': 1, 'code': 'ADMIN10', 'discount_type': 'fixed', 'discount_value': 25, 'is_active': 1, 'product_ids': [1], 'expected_version':0,'scope':'selected','reason':'Reviewed revised offer'}, user=2, role='super')
         self.assertEqual(status, 200, text)
         self.assertEqual(self.coupon_quote()[1]['data']['discountAmount'], 25)
         self.assertEqual(self.sql('SELECT product_id FROM coupon_products WHERE coupon_id=1')[0][0], 1)
@@ -636,10 +684,80 @@ class Regression(unittest.TestCase):
         status, body, _ = self.request('/api/batch.php', 'POST', {'resources': ['users', 'staff_users', 'admin_messages', 'backups']})
         self.assertEqual(status, 403, body)
 
+    def account_change(self, **changes):
+        payload={'action':'set_status','id':1,'expected_version':0,'status':'Suspended','reason':'Reviewed account access request','confirm_email':''}
+        payload.update(changes)
+        return payload
+
+    def test_account_directory_enforces_scope_and_paid_metrics(self):
+        self.sql("INSERT INTO orders (user_id,total_amount,status) VALUES (1,100,'pending'),(1,40,'cancelled'),(1,25,'processing'),(1,30,'delivered')")
+        for actor in [2,3,5]:
+            status,text,_=self.request('/api/admin_customers.php',user=actor)
+            self.assertEqual(status,200,text)
+            rows=json.loads(text)['data'];self.assertEqual([r['id'] for r in rows],[1])
+            self.assertEqual(float(rows[0]['paid_order_value']),55)
+        for actor in [1,4,6]:
+            self.assertEqual(self.request('/api/admin_customers.php',user=actor)[0],403)
+        self.assertEqual(self.request('/api/admin_customers.php?scope=all',user=3)[0],403)
+        self.assertEqual(self.request('/api/admin_customers.php?id=2',user=3)[0],404)
+        self.assertEqual(len(json.loads(self.request('/api/admin_customers.php?scope=all',user=2)[1])['data']),6)
+
+    def test_manager_cannot_promote_or_suspend_staff(self):
+        for body in [self.account_change(action='set_role',role='store_manager'),self.account_change(id=2),self.account_change(id=4),self.account_change(id=3)]:
+            status,result=self.tool_post('admin_customers.php',body,user=3)
+            self.assertEqual(status,403,result)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM users WHERE status='Suspended'")[0][0],0)
+
+    def test_account_changes_are_reviewed_versioned_and_revoke_sessions(self):
+        self.sql("INSERT INTO refresh_tokens (user_id,token_hash) VALUES (1,'fixture-session')")
+        status,result=self.tool_post('admin_customers.php',self.account_change(),user=3)
+        self.assertEqual(status,200,result)
+        self.assertEqual(self.sql('SELECT status,admin_version FROM users WHERE id=1')[0],('Suspended',1))
+        self.assertEqual(self.sql('SELECT is_revoked FROM refresh_tokens')[0][0],1)
+        self.assertEqual(self.sql('SELECT actor_id,target_id,new_value FROM account_access_audit')[0],(3,1,'Suspended'))
+        self.assertEqual(self.tool_post('admin_customers.php',self.account_change(status='Active'),user=3)[0],409)
+        self.assertEqual(self.tool_post('admin_customers.php',self.account_change(status='Active',expected_version=1),user=3)[0],200)
+
+    def test_account_change_audit_failure_rolls_back(self):
+        self.sql('DROP TABLE account_access_audit')
+        status,result=self.tool_post('admin_customers.php',self.account_change())
+        self.assertEqual(status,500,result)
+        self.assertEqual(self.sql('SELECT status,admin_version FROM users WHERE id=1')[0],('Active',0))
+
+    def test_account_changes_reject_unreviewed_and_retired_actions(self):
+        self.sql("UPDATE users SET email='customer@example.invalid' WHERE id=1")
+        for body in [self.account_change(),self.account_change(reason=''),self.account_change(expected_version=None),self.account_change(status='Purged'),self.account_change(action='toggle_status'),self.account_change(action='delete'),self.account_change(action='set_role',role='administrator')]:
+            status,result=self.tool_post('admin_customers.php',body)
+            self.assertEqual(status,400,result)
+        self.assertEqual(self.sql('SELECT admin_version FROM users WHERE id=1')[0][0],0)
+
+    def test_super_role_changes_keep_self_and_closed_accounts_protected(self):
+        self.assertEqual(self.tool_post('admin_customers.php',self.account_change(id=2))[0],403)
+        self.assertEqual(self.tool_post('admin_customers.php',self.account_change(action='set_role',role='marketing'))[0],200)
+        self.assertEqual(self.sql('SELECT role,admin_version FROM users WHERE id=1')[0],('marketing',1))
+        self.sql("UPDATE users SET status='Purged' WHERE id=1")
+        self.assertEqual(self.tool_post('admin_customers.php',self.account_change(expected_version=1,status='Active'))[0],409)
+
+    def test_closed_accounts_cannot_use_access_or_refresh_tokens(self):
+        for state in ['Suspended','Deleted','Purged']:
+            self.sql('UPDATE users SET status=? WHERE id=1',(state,))
+            self.assertEqual(self.request('/api/orders.php',user=1)[0],403)
+
+    def test_marketing_cannot_read_private_batch_customer_data(self):
+        for actor in [4,6]:
+            self.assertEqual(self.request('/api/batch.php','POST',{'resources':['users']},user=actor)[0],403)
+
+    def test_public_cms_all_flag_does_not_expose_drafts(self):
+        self.sql('CREATE TABLE cms_pages (id INTEGER PRIMARY KEY,slug VARCHAR(50),title VARCHAR(50),is_published INTEGER,updated_at TIMESTAMP)')
+        self.sql("INSERT INTO cms_pages (id,slug,title,is_published) VALUES (1,'draft','Secret draft',0),(2,'public','Published',1)")
+        status,text,_=self.request('/api/cms.php?all=1',user=None)
+        self.assertEqual(status,200,text)
+        self.assertEqual([p['slug'] for p in json.loads(text)['data']],['public'])
+
     def test_manager_can_read_customers(self):
         status, body, _ = self.request('/api/batch.php', 'POST', {'resources': ['users']}, user=3, role='store_manager')
         self.assertEqual(status, 200, body)
-        self.assertEqual(len(json.loads(body)['data']['users']), 6)
+        self.assertEqual(len(json.loads(body)['data']['users']), 1)
 
     def test_security_reset_scripts_reject_http_without_mutation(self):
         for name, table in [('clear_rate_limits', 'api_rate_limits'), ('clear_access_restrictions', 'access_restrictions')]:

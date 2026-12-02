@@ -127,3 +127,5 @@ The CLI-only migration archives the existing settings and promotion row under `a
 `APP_DEBUG`, `API_RATE_LIMIT` and `REQUIRE_EMAIL_VERIFICATION` are deployment-owned. Configure message delivery before enabling email verification. A backup-frequency field or an admin-2FA checkbox is no longer displayed; neither was an implemented scheduler/protection. Set up those capabilities through operations rather than treating the removed controls as working features.
 
 Financial tool upgrades require the additive CLI before restarting the app: `docker compose run --rm --no-deps app php tools/migrate_admin_finance_tools.php --apply`. See `docs/admin-financial-tools-rebuild.md` for refund recovery and cash reconciliation behaviour.
+
+Account and coupon tool upgrades also require `docker compose run --rm --no-deps app php tools/migrate_account_access.php --apply` and `docker compose run --rm --no-deps app php tools/migrate_coupon_controls.php --apply` before switching the app container. See `docs/admin-account-coupon-tools.md` for access rules, retained histories and validation.

@@ -44,7 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         } else {
             // Get all summary (usually for admin)
             $query = "SELECT id, slug, title, is_published, updated_at FROM cms_pages";
-            if (!$isAdmin && !$all) {
+            if (!$isAdmin) {
                 $query .= " WHERE is_published = 1";
             }
             $query .= " ORDER BY title ASC";

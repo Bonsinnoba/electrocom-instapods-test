@@ -24,13 +24,13 @@ function quoteCheckoutCoupon(PDO $pdo, string $code, array $items): array
     $statement->execute([$coupon['id']]);
     $categories = array_map(static fn($category) => strtolower(trim($category)), $statement->fetchAll(PDO::FETCH_COLUMN));
     $restricted = $productIds !== [] || $categories !== [];
-    $productStatement = $pdo->prepare('SELECT id, category, price, discount_percent, sale_ends_at FROM products WHERE id = ?');
+    $productStatement = $pdo->prepare('SELECT id, status, category, price, discount_percent, sale_ends_at FROM products WHERE id = ?');
     $subtotal = 0.0;
     $applicableTotal = 0.0;
     foreach ($items as $item) {
         $productStatement->execute([$item['id']]);
         $product = $productStatement->fetch(PDO::FETCH_ASSOC);
-        if (!$product) throw new InvalidArgumentException('A selected product is unavailable.');
+        if (!$product || ($product['status'] ?? '') !== 'active') throw new InvalidArgumentException('A selected product is unavailable.');
         $lineTotal = getEffectivePrice($product) * $item['quantity'];
         $subtotal += $lineTotal;
         if (!$restricted || in_array($item['id'], $productIds, true)

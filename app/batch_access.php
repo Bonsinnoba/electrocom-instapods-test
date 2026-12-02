@@ -3,7 +3,7 @@
 function requireBatchResourceAccess(array $resources, PDO $pdo): void
 {
     $policy = [
-        'users' => RBAC_ALL_ADMINS,
+        'users' => ['super','store_manager','accountant'],
         'logs' => ['super'],
         'admin_messages' => array_merge(RBAC_ALL_ADMINS, ['pos_cashier']),
         'staff_users' => array_merge(RBAC_ALL_ADMINS, ['pos_cashier']),
