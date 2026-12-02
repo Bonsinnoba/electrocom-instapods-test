@@ -288,6 +288,7 @@
   margin: 7px 0 0;
 }
 .tool-dialog-body {
+  scrollbar-gutter: stable;
   padding: 24px;
   overflow: auto;
   min-height: 0;

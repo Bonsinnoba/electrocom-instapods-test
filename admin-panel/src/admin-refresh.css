@@ -49,7 +49,7 @@
 .admin-refresh .admin-nav-search {position:relative;display:flex;align-items:center;margin:0 16px 15px;}
 .admin-refresh .admin-nav-search>svg {position:absolute;left:10px;color:var(--text-muted);pointer-events:none;}
 .admin-refresh .admin-nav-search input {width:100%;min-height:34px!important;padding:8px 9px 8px 31px!important;font-size:11px!important;background:var(--bg-surface-secondary)!important;}
-.admin-refresh .sidebar-nav {flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 12px 12px;scrollbar-width:thin;}
+.admin-refresh .sidebar-nav {flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 12px 12px;scrollbar-width:thin;scrollbar-gutter:stable;}
 .admin-refresh .sidebar-group {margin:0 0 18px;}
 .admin-refresh .sidebar-section-label {padding:8px 10px 6px;margin:0;color:var(--text-muted);font-size:9px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;}
 .admin-refresh .sidebar-nav-link {display:flex;align-items:center;gap:10px;min-height:37px;padding:9px 10px;margin:2px 0;border-radius:5px;color:var(--text-muted);font-size:12px;font-weight:450;text-decoration:none;border:0;line-height:1.4;}

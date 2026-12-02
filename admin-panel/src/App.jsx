@@ -235,8 +235,9 @@ function AppContent() {
     return saved === 'true';
   });
 
-  // Apply dark mode
+  // Apply the theme to the viewport and every nested scroll container.
   useEffect(() => {
+    document.documentElement.classList.toggle('dark-mode', isDarkMode);
     if (isDarkMode) {
       document.body.classList.add('dark-mode');
     } else {

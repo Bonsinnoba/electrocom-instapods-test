@@ -129,32 +129,31 @@ textarea:focus-visible {
     }
 }
 
-/* Scrollbar styling */
-*::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-    display: block !important;
+/* Native scrollbars share the current theme, including the viewport. */
+:root {
+    color-scheme: light;
+    --scrollbar-track: #edf1f5;
+    --scrollbar-thumb: #9aa8b7;
+    --scrollbar-thumb-hover: #6e8194;
+    scrollbar-gutter: stable;
 }
-
-*::-webkit-scrollbar-track {
-    background: transparent;
+:root.dark-mode {
+    color-scheme: dark;
+    --scrollbar-track: #14202d;
+    --scrollbar-thumb: #52657a;
+    --scrollbar-thumb-hover: #7890a6;
 }
-
-*::-webkit-scrollbar-thumb {
-    background: rgba(0, 0, 0, 0.1);
-    border-radius: 10px;
+* {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
-
-.dark-mode *::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.1);
-}
-
-*::-webkit-scrollbar-thumb:hover {
-    background: rgba(0, 0, 0, 0.2);
-}
-
-.dark-mode *::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.2);
+/* Fallback for browsers without the standard scrollbar properties. */
+@supports not (scrollbar-width: thin) {
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: var(--scrollbar-track); }
+    ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border: 2px solid var(--scrollbar-track); border-radius: 8px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
+    ::-webkit-scrollbar-button { display: none; }
 }
 
 .glass {
@@ -263,12 +262,9 @@ textarea:focus-visible {
     gap: 10px;
     overflow-y: auto;
     overflow-x: hidden;
-    scrollbar-width: none;
+    scrollbar-width: thin;
 }
 
-.sidebar-nav::-webkit-scrollbar {
-    display: none;
-}
 
 .sidebar-group {
     display: flex;
