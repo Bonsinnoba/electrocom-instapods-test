@@ -72,6 +72,8 @@ try {
     $newHash = hashPassword($newPassword);
     $update = $pdo->prepare("UPDATE users SET password_hash = ? WHERE id = ?");
     $update->execute([$newHash, $userId]);
+    $pdo->prepare('UPDATE admin_pin_sessions SET revoked_at=NOW() WHERE user_id=?')->execute([$userId]);
+    revokeAllUserRefreshTokens($pdo,$userId);
 
     logger('info', 'AUTH', "User #{$userId} changed their password successfully.");
 

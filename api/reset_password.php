@@ -46,6 +46,8 @@ try {
     $newHash = hashPassword($newPassword);
     $stmt = $pdo->prepare("UPDATE users SET password_hash = ?, login_attempts = 0, lockout_until = NULL, is_verified = 1, verification_code = NULL WHERE email = ?");
     $stmt->execute([$newHash, $email]);
+    $pdo->prepare('UPDATE admin_pin_sessions SET revoked_at=NOW() WHERE user_id IN (SELECT id FROM users WHERE email=?)')->execute([$email]);
+    $pdo->prepare('UPDATE refresh_tokens SET is_revoked=1,revoked_at=NOW() WHERE user_id IN (SELECT id FROM users WHERE email=?)')->execute([$email]);
 
     // Delete used token
     $stmt = $pdo->prepare("DELETE FROM password_resets WHERE email = ?");

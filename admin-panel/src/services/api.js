@@ -93,6 +93,11 @@ const authFetch = async (url, options = {}, token = null) => {
             }
         });
 
+        if (response.status === 423) {
+            const data = await response.json();
+            window.dispatchEvent(new CustomEvent('admin_pin_required', { detail: data }));
+            return data;
+        }
         // Passive interceptor for 401/403
         if (response.status === 401 || response.status === 403) {
             window.dispatchEvent(new Event('auth_unauthorized'));

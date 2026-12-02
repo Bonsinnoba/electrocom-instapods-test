@@ -31,39 +31,20 @@ if (!empty($dlToken)) {
         if (isset($activeTokens[$dlToken])) {
             $isValid = true;
             $userId = $activeTokens[$dlToken]['user_id'];
-            $userRole = $activeTokens[$dlToken]['role'];
+            $stmt=$pdo->prepare('SELECT role,status FROM users WHERE id=?');$stmt->execute([$userId]);$liveUser=$stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$liveUser || $liveUser['status']!=='Active') { http_response_code(403);exit; }
+            $userRole=$liveUser['role'];
+            require_once __DIR__.'/../app/admin_pin_sessions.php';
+            readAdminPinSession($pdo,(int)$userId,$activeTokens[$dlToken]['admin_sid'] ?? null);
+
             unset($activeTokens[$dlToken]); // Consume one-time token
         }
         file_put_contents($tokenFile, json_encode($activeTokens, JSON_PRETTY_PRINT));
     }
 } elseif (!empty($token)) {
-    // Legacy support for backward compatibility
-    try {
-        $parts = explode('.', $token);
-        if (count($parts) === 3) {
-            $config = $GLOBALS['config'] ?? require __DIR__ . '/../app/config.php';
-            $secret = $config['JWT_SECRET'] ?? '';
-            $headerAndPayload = $parts[0] . '.' . $parts[1];
-            
-            $expectedSig = hash_hmac('sha256', $headerAndPayload, $secret, true);
-            $encodedSig = str_replace(['+', '/', '='], ['-', '_', ''], base64_encode($expectedSig));
-
-            if (hash_equals($encodedSig, $parts[2])) {
-                $payload = json_decode(base64_decode(str_replace(['-', '_'], ['+', '/'], $parts[1])), true);
-                if (isset($payload['exp']) && $payload['exp'] >= time()) {
-                    $userId = $payload['user_id'] ?? null;
-                    if ($userId) {
-                        $stmt = $pdo->prepare("SELECT role FROM users WHERE id = ?");
-                        $stmt->execute([$userId]);
-                        $userRole = $stmt->fetchColumn();
-                        if ($userRole) {
-                            $isValid = true;
-                        }
-                    }
-                }
-            }
-        }
-    } catch (Exception $e) {}
+    $userId=authenticate($pdo);
+    $userRole=getUserRole($userId,$pdo);
+    $isValid=true;
 }
 
 if (!$isValid) {

@@ -25,6 +25,7 @@ $refreshToken = $_COOKIE[$cookieName] ?? $_COOKIE['ehub_refresh_token'] ?? null;
 if ($refreshToken) {
     try {
         revokeRefreshToken($pdo, $refreshToken);
+        $pdo->prepare('UPDATE admin_pin_sessions SET revoked_at=NOW() WHERE refresh_hash=?')->execute([hash('sha256',$refreshToken)]);
     } catch (Exception $e) {
         error_log("Refresh token revocation error: " . $e->getMessage());
         // Continue with logout even if revocation fails

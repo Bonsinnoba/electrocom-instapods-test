@@ -26,3 +26,18 @@ INSERT INTO test_gateway VALUES (10000, 'GHS');
 CREATE TABLE account_access_audit (id INTEGER AUTO_INCREMENT PRIMARY KEY,actor_id INTEGER,target_id INTEGER,action VARCHAR(40),previous_value VARCHAR(50),new_value VARCHAR(50),reason VARCHAR(500),created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
 
 CREATE TABLE coupon_change_audit (id INTEGER AUTO_INCREMENT PRIMARY KEY,actor_id INTEGER,coupon_id INTEGER,reason VARCHAR(500),before_json TEXT,after_json TEXT,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+
+CREATE TABLE admin_pin_credentials (user_id INTEGER PRIMARY KEY,pin_hash VARCHAR(255),version INTEGER DEFAULT 1,failed_attempts INTEGER DEFAULT 0,blocked_until DATETIME,updated_at DATETIME);
+CREATE TABLE admin_pin_attempts (user_id INTEGER PRIMARY KEY,failed_attempts INTEGER DEFAULT 0,blocked_until DATETIME);
+CREATE TABLE admin_pin_sessions (id VARCHAR(64) PRIMARY KEY,user_id INTEGER,refresh_hash VARCHAR(64) UNIQUE,created_at DATETIME,expires_at DATETIME,last_activity_at DATETIME,locked_at DATETIME,revoked_at DATETIME,pin_version INTEGER DEFAULT 0);
+CREATE TABLE admin_pin_audit (id INTEGER AUTO_INCREMENT PRIMARY KEY,user_id INTEGER,session_id VARCHAR(64),action VARCHAR(40),created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+INSERT INTO admin_pin_credentials (user_id,pin_hash,updated_at) VALUES (2,'fixture-placeholder',UTC_TIMESTAMP());
+INSERT INTO admin_pin_sessions (id,user_id,refresh_hash,created_at,expires_at,last_activity_at,pin_version) VALUES ('fixture-session-2',2,'fixture-refresh-2',UTC_TIMESTAMP(),DATE_ADD(UTC_TIMESTAMP(),INTERVAL 7 HOUR),UTC_TIMESTAMP(),1);
+INSERT INTO admin_pin_credentials (user_id,pin_hash,updated_at) VALUES (3,'fixture-placeholder',UTC_TIMESTAMP());
+INSERT INTO admin_pin_sessions (id,user_id,refresh_hash,created_at,expires_at,last_activity_at,pin_version) VALUES ('fixture-session-3',3,'fixture-refresh-3',UTC_TIMESTAMP(),DATE_ADD(UTC_TIMESTAMP(),INTERVAL 7 HOUR),UTC_TIMESTAMP(),1);
+INSERT INTO admin_pin_credentials (user_id,pin_hash,updated_at) VALUES (4,'fixture-placeholder',UTC_TIMESTAMP());
+INSERT INTO admin_pin_sessions (id,user_id,refresh_hash,created_at,expires_at,last_activity_at,pin_version) VALUES ('fixture-session-4',4,'fixture-refresh-4',UTC_TIMESTAMP(),DATE_ADD(UTC_TIMESTAMP(),INTERVAL 7 HOUR),UTC_TIMESTAMP(),1);
+INSERT INTO admin_pin_credentials (user_id,pin_hash,updated_at) VALUES (5,'fixture-placeholder',UTC_TIMESTAMP());
+INSERT INTO admin_pin_sessions (id,user_id,refresh_hash,created_at,expires_at,last_activity_at,pin_version) VALUES ('fixture-session-5',5,'fixture-refresh-5',UTC_TIMESTAMP(),DATE_ADD(UTC_TIMESTAMP(),INTERVAL 7 HOUR),UTC_TIMESTAMP(),1);
+INSERT INTO admin_pin_credentials (user_id,pin_hash,updated_at) VALUES (6,'fixture-placeholder',UTC_TIMESTAMP());
+INSERT INTO admin_pin_sessions (id,user_id,refresh_hash,created_at,expires_at,last_activity_at,pin_version) VALUES ('fixture-session-6',6,'fixture-refresh-6',UTC_TIMESTAMP(),DATE_ADD(UTC_TIMESTAMP(),INTERVAL 7 HOUR),UTC_TIMESTAMP(),1);

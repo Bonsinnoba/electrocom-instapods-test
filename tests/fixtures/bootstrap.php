@@ -36,7 +36,7 @@ class OfflinePDO extends PDO
     }
 }
 
-$config = ['JWT_SECRET' => str_repeat('test-only-', 8), 'APP_ENV' => 'production', 'DB_AUTO_REPAIR' => false, 'PAYSTACK_SECRET' => 'offline'];
+$config = ['JWT_SECRET' => str_repeat('test-only-', 8), 'APP_ENV' => 'production', 'DB_AUTO_REPAIR' => false, 'PAYSTACK_SECRET' => 'offline', 'PASSWORD_PEPPER' => 'fixture-pepper'];
 $GLOBALS['config'] = $config;
 $pdo = new OfflinePDO();
 if (!function_exists('isDebugEnabled')) { function isDebugEnabled(): bool { return false; } }

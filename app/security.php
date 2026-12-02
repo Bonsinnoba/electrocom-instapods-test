@@ -439,6 +439,7 @@ if (!function_exists('verifyReauthentication')) {
 if (!function_exists('authenticate')) {
     function authenticate(?PDO $pdo = null, bool $dieOnError = true)
     {
+        $pdo = $pdo ?? ($GLOBALS['pdo'] ?? null);
         // EMERGENCY DEBUG LOG - Log raw request data to catch hidden session drops
         // Only enabled in development mode to prevent exposing sensitive tokens in production
         if (function_exists('isDebugEnabled') && isDebugEnabled()) {
@@ -641,6 +642,14 @@ if (!function_exists('authenticate')) {
             }
         }
 
+        if ($userId && $pdo && isset($user) && ($user['role'] !== 'customer' || !empty($payload['admin_sid']))) {
+            require_once __DIR__ . '/admin_pin_sessions.php';
+            if (adminInterfaceRole($user['role']) || !empty($payload['admin_sid'])) {
+                $pinEndpoint = realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === realpath(dirname(__DIR__) . '/api/admin_pin.php');
+                $session = readAdminPinSession($pdo,(int)$userId,$payload['admin_sid'] ?? null,$pinEndpoint);
+                $GLOBALS['admin_pin_session'] = $session;
+            }
+        }
         return $userId;
     }
 }
@@ -1400,7 +1409,7 @@ if (!function_exists('revokeAllUserRefreshTokens')) {
  * Used for API requests, stored in memory only
  */
 if (!function_exists('generateAccessToken')) {
-    function generateAccessToken(int $userId, string $role = 'customer')
+    function generateAccessToken(int $userId, string $role = 'customer', ?string $adminSid = null)
     {
         $config = $GLOBALS['config'] ?? require_once 'config.php';
         $secret = $config['JWT_SECRET'];
@@ -1411,6 +1420,7 @@ if (!function_exists('generateAccessToken')) {
             'role' => $role,
             'exp' => time() + (60 * 15), // 15 minutes
             'iat' => time(),
+            'admin_sid' => $adminSid,
             'type' => 'access'
         ]);
         $b64Header = str_replace(['+', '/', '='], ['-', '_', ''], base64_encode($header));

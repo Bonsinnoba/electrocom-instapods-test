@@ -628,3 +628,86 @@
   font-size: 13px;
   font-weight: 600;
 }
+
+body.admin-pin-locked > :not(.admin-pin-gate) {
+  visibility: hidden !important;
+}
+.admin-pin-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  background: #0e1b27;
+  color: #e8eff5;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: 24px;
+}
+.admin-pin-gate > section {
+  width: min(100%, 460px);
+  margin: auto;
+  padding: 30px;
+  border: 1px solid #314657;
+  border-radius: 12px;
+  background: #152432;
+  display: grid;
+  gap: 18px;
+}
+.admin-pin-gate h1 {
+  font-size: 25px;
+  margin: 0;
+}
+.admin-pin-gate p,
+.admin-pin-gate small {
+  color: #b5c5d2;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.admin-pin-gate .admin-eyebrow {
+  color: #9ec4df;
+}
+.admin-pin-form {
+  display: grid;
+  gap: 18px;
+}
+.admin-pin-form label {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+.admin-pin-form input {
+  padding: 12px;
+  border: 1px solid var(--border-light, #476074);
+  border-radius: 6px;
+  background: var(--bg-surface, #0e1b27);
+  color: var(--text-main, #e8eff5);
+  width: 100%;
+}
+.admin-pin-gate input {
+  background: #0e1b27;
+  color: #e8eff5;
+  border-color: #476074;
+}
+.admin-pin-links {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.admin-pin-gate .btn {
+  color: #e8eff5;
+}
+/* The lock screen keeps its own contrast regardless of the underlying theme. */
+body.admin-pin-locked {
+  overflow: hidden !important;
+  background: #0e1b27 !important;
+}
+.admin-pin-gate {
+  --bg-surface: #0e1b27;
+  --text-main: #e8eff5;
+  --text-muted: #b5c5d2;
+  --border-light: #476074;
+}
+.admin-pin-gate h1,
+.admin-pin-gate label {
+  color: #e8eff5;
+}

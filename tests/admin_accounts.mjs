@@ -26,6 +26,7 @@ try{
    if(q.method()==='OPTIONS')return r.fulfill({status:204,headers});
    let response={success:true,data:[]},status=200;const name=u.pathname.split('/').pop();
    if(name==='brand_asset.php')return r.fulfill({body:await readFile(resolve(root,'api/assets/brand/electrocom-logo.png')),contentType:'image/png',headers});
+   if(name==='admin_pin.php')response.data={state:'unlocked',expires_at:Date.now()+25200000,lock_at:Date.now()+1800000,server_time:Date.now()};
    if(name==='login.php'){authenticated=true;response.data={access_token:token(),user:user()};}
    if(name==='refresh.php'){status=authenticated?200:401;response={success:authenticated,data:authenticated?{access_token:token(),user:user()}:null};}
    if(name==='check_user_status.php')response.data={user:user()};

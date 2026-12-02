@@ -11,7 +11,7 @@ function eh_fixed_site_settings(): array
         'buttonPrimaryHover'=>'#285472', 'buttonSecondaryHover'=>'#475569',
         'buttonAccentHover'=>'#956126', 'linkHover'=>'#285472', 'cardHover'=>'#f4f6f8',
         'defaultItemsPerPage'=>12, 'homepageSectionTitle'=>'Product catalog', 'homepageFeaturedCategory'=>'',
-        'maxLoginAttempts'=>5, 'sessionTimeout'=>120, 'lockoutDuration'=>60,
+        'maxLoginAttempts'=>5, 'sessionTimeout'=>420, 'lockoutDuration'=>60,
         'passwordMinLength'=>8, 'loginRateLimit'=>10, 'registrationRateLimit'=>4,
         // Preserve verification as the default; only deployment configuration can change it.
         'requireEmailVerification'=>filter_var($verification === false ? 'true' : $verification, FILTER_VALIDATE_BOOLEAN),

@@ -51,6 +51,7 @@ try {
     // Add new token (valid for 90 seconds)
     $activeTokens[$token] = [
         'user_id' => $userId,
+        'admin_sid' => $GLOBALS['admin_pin_session']['id'] ?? null,
         'role' => $userRole,
         'expires_at' => $now + 90
     ];

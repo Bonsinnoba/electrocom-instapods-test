@@ -235,6 +235,7 @@ try {
     $pdo->prepare(
         "INSERT INTO account_access_audit (actor_id,target_id,action,previous_value,new_value,reason) VALUES (?,?,?,?,?,?)",
     )->execute([$actor, $id, $action, $target[$column], $value, $reason]);
+    $pdo->prepare('UPDATE admin_pin_sessions SET revoked_at=NOW() WHERE user_id=?')->execute([$id]);
     $pdo->commit();
     accountReply(
         true,

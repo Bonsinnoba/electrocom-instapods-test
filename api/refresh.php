@@ -44,7 +44,7 @@ try {
     }
     
     // Get user info to generate new access token
-    $stmt = $pdo->prepare("SELECT id, role, status FROM users WHERE id = ?");
+    $stmt = $pdo->prepare("SELECT id, name, email, role, status FROM users WHERE id = ?");
     $stmt->execute([$userId]);
     $user = $stmt->fetch(PDO::FETCH_ASSOC);
     
@@ -55,14 +55,21 @@ try {
     }
     
     // Check if user account is active
-    if ($user['status'] === 'Suspended' || $user['status'] === 'Deleted') {
+    if (in_array($user['status'],['Suspended','Deleted','Purged'],true)) {
         http_response_code(403);
         echo json_encode(['success' => false, 'message' => 'Account is suspended or deleted']);
         exit;
     }
     
+    require_once __DIR__ . '/../app/admin_pin_sessions.php';
+    $adminSession = null;$adminSid = null;
+    if (adminInterfaceRole($user['role'])) {
+        $stmt=$pdo->prepare('SELECT id FROM admin_pin_sessions WHERE refresh_hash=? AND user_id=?');
+        $stmt->execute([hash('sha256',$refreshToken),$userId]);$adminSid=$stmt->fetchColumn();
+        $adminSession=readAdminPinSession($pdo,$userId,$adminSid?:null,true);
+    }
     // Generate new access token (15 minutes)
-    $newAccessToken = generateAccessToken($user['id'], $user['role']);
+    $newAccessToken = generateAccessToken($user['id'], $user['role'], $adminSid);
     
     // Optional: Rotate refresh token (generate new one, revoke old)
     // This is a security best practice - if a refresh token is stolen, it can only be used once
@@ -78,8 +85,15 @@ try {
     
     // Store new refresh token and revoke old one
     try {
+        $pdo->beginTransaction();
+        if ($adminSid) {
+            $lock=$pdo->prepare('SELECT refresh_hash,revoked_at,expires_at FROM admin_pin_sessions WHERE id=? FOR UPDATE');$lock->execute([$adminSid]);$fresh=$lock->fetch(PDO::FETCH_ASSOC);
+            if (!$fresh || $fresh['revoked_at'] || !hash_equals($fresh['refresh_hash'],hash('sha256',$refreshToken)) || strtotime($fresh['expires_at'].' UTC')<=time()) { $pdo->rollBack();adminSessionError('ADMIN_SESSION_EXPIRED','Session renewal changed. Sign in again.',401); }
+        }
         storeRefreshToken($pdo, $user['id'], $newRefreshToken, $deviceFingerprint, $ipAddress, $userAgent);
         revokeRefreshToken($pdo, $refreshToken);
+        if ($adminSid) $pdo->prepare('UPDATE admin_pin_sessions SET refresh_hash=? WHERE id=? AND refresh_hash=?')->execute([hash('sha256',$newRefreshToken),$adminSid,hash('sha256',$refreshToken)]);
+        $pdo->commit();
         
         // Set new refresh token cookie under the app-specific name
         $isProd = ($config['APP_ENV'] ?? 'production') === 'production';
@@ -92,12 +106,13 @@ try {
             'httponly' => true,
             'samesite' => $isProd ? 'Strict' : 'Lax'
         ];
-        setcookie($cookieName, $newRefreshToken, $cookieOptions + ['expires' => time() + (60 * 60 * 24 * 7)]); // 7 days
+        setcookie($cookieName, $newRefreshToken, $cookieOptions + ['expires' => $adminSession ? strtotime($adminSession['expires_at'].' UTC') : time() + (60 * 60 * 24 * 7)]); // 7 days
         // Clear the old shared cookie now that this session has migrated to the app-specific one
         setcookie('ehub_refresh_token', '', $cookieOptions + ['expires' => time() - 3600]);
     } catch (Exception $e) {
         error_log("Failed to rotate refresh token: " . $e->getMessage());
-        // Continue anyway - still return new access token
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        http_response_code(503);echo json_encode(['success'=>false,'message'=>'Unable to renew session. Please retry.']);exit;
     }
     
     logger('ok', 'AUTH', "Token refreshed for user ID: {$userId}");
@@ -106,7 +121,9 @@ try {
         'success' => true,
         'message' => 'Token refreshed successfully',
         'data' => [
-            'access_token' => $newAccessToken
+            'access_token' => $newAccessToken,
+            'user' => $user,
+            'admin_session' => $adminSession ? adminPinSessionView($adminSession) : null
         ]
     ]);
     

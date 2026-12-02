@@ -30,7 +30,7 @@ SECRET = b'test-only-' * 8
 def token(user=1, role='customer'):
     encode = lambda value: base64.urlsafe_b64encode(value).rstrip(b'=')
     body = b'.'.join(encode(json.dumps(v).encode()) for v in (
-        {'alg': 'HS256', 'typ': 'JWT'}, {'user_id': user, 'role': role, 'exp': int(time.time()) + 600}))
+        {'alg': 'HS256', 'typ': 'JWT'}, {'user_id': user, 'role': role, 'admin_sid': 'fixture-session-'+str(user) if user and user>=2 else None, 'exp': int(time.time()) + 600}))
     return (body + b'.' + encode(hmac.new(SECRET, body, hashlib.sha256).digest())).decode()
 
 
@@ -683,6 +683,108 @@ class Regression(unittest.TestCase):
     def test_customers_cannot_read_staff_batch_resources(self):
         status, body, _ = self.request('/api/batch.php', 'POST', {'resources': ['users', 'staff_users', 'admin_messages', 'backups']})
         self.assertEqual(status, 403, body)
+
+    def pin_fixture(self):
+        if ARGS.mysql_client:self.skipTest('PIN HTTP fixtures currently target SQLite; native reads are checked at deployment.')
+        def hashed(value):
+            return subprocess.run([str(Path(ARGS.php).resolve()),'-n','-r','echo password_hash($argv[1], PASSWORD_DEFAULT);',value],capture_output=True,text=True,check=True).stdout
+        self.sql('ALTER TABLE users ADD COLUMN password_hash VARCHAR(255)')
+        self.sql('UPDATE users SET password_hash=?',(hashed('OfflinePassword2026!fixture-pepper'),))
+        self.sql('UPDATE admin_pin_credentials SET pin_hash=?',(hashed('654321'),))
+        return {'action':'setup','pin':'012345','confirm_pin':'012345','password':'OfflinePassword2026!'}
+
+    def test_pin_setup_is_mandatory_hashed_and_password_verified(self):
+        setup=self.pin_fixture();self.sql('DELETE FROM admin_pin_credentials WHERE user_id=2')
+        self.assertEqual(self.request('/api/admin_customers.php',user=2)[0],423)
+        status,text,_=self.request('/api/admin_pin.php',user=2)
+        self.assertEqual(json.loads(text)['data']['state'],'setup_required')
+        self.assertEqual(self.tool_post('admin_pin.php',{**setup,'password':'wrong'})[0],400)
+        status,result=self.tool_post('admin_pin.php',setup);self.assertEqual(status,200,result)
+        self.assertEqual(result['data']['state'],'unlocked')
+        self.assertNotIn('012345',json.dumps(result))
+        stored=self.sql('SELECT pin_hash FROM admin_pin_credentials WHERE user_id=2')[0][0]
+        self.assertNotEqual(stored,'012345');self.assertTrue(stored.startswith('$'))
+        self.assertEqual(self.request('/api/admin_customers.php',user=2)[0],200)
+
+    def test_pin_idle_guard_cannot_be_bypassed_by_headers_or_background_reads(self):
+        self.pin_fixture();self.sql("UPDATE admin_pin_sessions SET last_activity_at=datetime('now','-31 minutes') WHERE user_id=2")
+        before=self.sql('SELECT last_activity_at,expires_at FROM admin_pin_sessions WHERE user_id=2')[0]
+        for headers in [{},{'X-App-ID':'storefront'},{'X-App-ID':'admin','X-Activity':'true'}]:
+            self.assertEqual(self.request('/api/admin_customers.php',user=2,headers=headers)[0],423)
+        self.assertEqual(self.tool_post('admin_pin.php',{'action':'activity'})[0],423)
+        self.assertEqual(self.request('/api/admin_pin.php',user=2)[0],200)
+        self.assertEqual(self.sql('SELECT last_activity_at,expires_at FROM admin_pin_sessions WHERE user_id=2')[0],before)
+        self.assertEqual(self.tool_post('admin_pin.php',{'action':'unlock','pin':'654321'})[0],200)
+        self.assertEqual(self.request('/api/admin_customers.php',user=2)[0],200)
+
+    def test_pin_attempt_limit_is_account_wide_and_has_cooldown(self):
+        self.pin_fixture();self.tool_post('admin_pin.php',{'action':'lock'})
+        for index in range(5):self.assertEqual(self.tool_post('admin_pin.php',{'action':'unlock','pin':'111111'})[0],429 if index==4 else 400)
+        self.assertEqual(self.tool_post('admin_pin.php',{'action':'unlock','pin':'654321'})[0],429)
+        self.assertEqual(self.sql('SELECT failed_attempts FROM admin_pin_attempts WHERE user_id=2')[0][0],5)
+        self.assertEqual(self.request('/api/admin_customers.php',user=2)[0],423)
+        self.sql("UPDATE admin_pin_attempts SET blocked_until=datetime('now','-1 minute') WHERE user_id=2")
+        self.assertEqual(self.tool_post('admin_pin.php',{'action':'unlock','pin':'654321'})[0],200)
+
+    def test_pin_change_locks_other_devices_and_old_pin_stops_working(self):
+        setup=self.pin_fixture()
+        self.sql("INSERT INTO admin_pin_sessions (id,user_id,refresh_hash,created_at,expires_at,last_activity_at,pin_version) SELECT 'other-device',user_id,'other-refresh',created_at,expires_at,last_activity_at,pin_version FROM admin_pin_sessions WHERE user_id=2")
+        status,result=self.tool_post('admin_pin.php',{**setup,'action':'change'});self.assertEqual(status,200,result)
+        self.assertIsNotNone(self.sql("SELECT locked_at FROM admin_pin_sessions WHERE id='other-device'")[0][0])
+        self.tool_post('admin_pin.php',{'action':'lock'})
+        self.assertEqual(self.tool_post('admin_pin.php',{'action':'unlock','pin':'654321'})[0],400)
+        self.assertEqual(self.tool_post('admin_pin.php',{'action':'unlock','pin':'012345'})[0],200)
+        self.assertEqual(self.sql('SELECT version FROM admin_pin_credentials WHERE user_id=2')[0][0],2)
+
+    def test_pin_refresh_rotates_cookie_without_unlocking_or_extending_deadline(self):
+        self.pin_fixture()
+        for column in ['ip_address VARCHAR(45)','user_agent TEXT','expires_at DATETIME','last_used_at DATETIME']:
+            self.sql('ALTER TABLE refresh_tokens ADD COLUMN '+column)
+        cookie='offline-pin-refresh';digest=hashlib.sha256(cookie.encode()).hexdigest()
+        self.sql("INSERT INTO refresh_tokens (user_id,token_hash,expires_at,last_used_at) VALUES (2,?,datetime('now','+1 day'),datetime('now'))",(digest,))
+        self.sql("UPDATE admin_pin_sessions SET refresh_hash=?,last_activity_at=datetime('now','-31 minutes') WHERE user_id=2",(digest,))
+        before=self.sql('SELECT last_activity_at,expires_at FROM admin_pin_sessions WHERE user_id=2')[0]
+        status,text,headers=self.request('/api/refresh.php','POST',user=None,headers={'Cookie':'ehub_admin_refresh_token='+cookie,'X-App-ID':'admin'})
+        self.assertEqual(status,200,text);result=json.loads(text)['data'];self.assertEqual(result['admin_session']['state'],'locked')
+        payload=result['access_token'].split('.')[1];decoded=json.loads(base64.urlsafe_b64decode(payload+'='*(-len(payload)%4)))
+        self.assertEqual(decoded['admin_sid'],'fixture-session-2')
+        self.assertEqual(self.sql('SELECT last_activity_at,expires_at FROM admin_pin_sessions WHERE user_id=2')[0],before)
+        self.assertEqual(self.sql('SELECT is_revoked FROM refresh_tokens WHERE token_hash=?',(digest,))[0][0],1)
+        self.assertEqual(self.request('/api/admin_customers.php',user=2)[0],423)
+        self.assertTrue(any(k.lower()=='set-cookie' and v.startswith('ehub_admin_refresh_token=') for k,v in headers))
+        self.sql("UPDATE admin_pin_sessions SET expires_at=datetime('now','-1 second') WHERE user_id=2")
+        self.assertEqual(self.tool_post('admin_pin.php',{'action':'unlock','pin':'654321'})[0],401)
+
+    def test_pin_logout_revokes_bound_staff_session(self):
+        self.pin_fixture();cookie='offline-session-logout';digest=hashlib.sha256(cookie.encode()).hexdigest()
+        self.sql('INSERT INTO refresh_tokens (user_id,token_hash) VALUES (2,?)',(digest,))
+        self.sql('UPDATE admin_pin_sessions SET refresh_hash=? WHERE user_id=2',(digest,))
+        self.assertEqual(self.request('/api/logout.php','POST',user=None,headers={'Cookie':'ehub_admin_refresh_token='+cookie,'X-App-ID':'admin'})[0],200)
+        self.assertEqual(self.request('/api/admin_customers.php',user=2)[0],401)
+
+    def test_pin_seven_hour_absolute_deadline_requires_password_login(self):
+        self.pin_fixture();self.sql("UPDATE admin_pin_sessions SET expires_at=datetime('now','-1 second') WHERE user_id=2")
+        for path,method,body in [('/api/admin_pin.php','GET',None),('/api/admin_pin.php','POST',{'action':'unlock','pin':'654321'}),('/api/admin_customers.php','GET',None)]:
+            self.assertEqual(self.request(path,method,body,user=2)[0],401)
+
+    def test_pin_legacy_staff_tokens_and_customer_access_are_rejected(self):
+        self.pin_fixture();self.sql('DELETE FROM admin_pin_sessions WHERE user_id=2')
+        self.assertEqual(self.request('/api/admin_customers.php',user=2)[0],401)
+        self.assertEqual(self.request('/api/admin_pin.php',user=1)[0],403)
+        self.assertEqual(self.request('/api/test_security.php',user=1)[0],200)
+
+    def test_pin_lock_also_blocks_report_download_tokens(self):
+        self.pin_fixture()
+        status,result=self.tool_post('generate_report_token.php',{})
+        self.assertEqual(status,200,result)
+        self.tool_post('admin_pin.php',{'action':'lock'})
+        self.assertEqual(self.request('/api/admin_staff_report.php?dl_token='+result['dl_token'],user=None)[0],423)
+        self.assertEqual(self.request('/api/admin_staff_report.php?token='+token(2,'super'),user=None)[0],423)
+
+    def test_pin_audit_failure_keeps_workspace_locked(self):
+        self.pin_fixture();self.tool_post('admin_pin.php',{'action':'lock'});self.sql('DROP TABLE admin_pin_audit')
+        self.assertEqual(self.tool_post('admin_pin.php',{'action':'unlock','pin':'654321'})[0],500)
+        self.assertEqual(self.request('/api/admin_customers.php',user=2)[0],423)
 
     def account_change(self, **changes):
         payload={'action':'set_status','id':1,'expected_version':0,'status':'Suspended','reason':'Reviewed account access request','confirm_email':''}

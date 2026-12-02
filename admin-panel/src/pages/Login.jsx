@@ -31,7 +31,7 @@ export default function Login() {
             } else {
                 // Use the login function from context to update state reactively
                 // Access token is stored in memory, refresh token in HttpOnly cookie
-                login(result.data.access_token, user);
+                login(result.data.access_token, user, result.data.admin_session);
 
                 fetchAnalytics().catch(() => {});
                 fetchProducts().catch(() => {});

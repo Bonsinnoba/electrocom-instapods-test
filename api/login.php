@@ -265,20 +265,23 @@ try {
         }
     }
 
-    // Store refresh token in database
-    try {
-        storeRefreshToken($pdo, $user['id'], $refreshToken, $deviceFingerprint, $ipAddress, $userAgent);
-    } catch (Exception $e) {
-        error_log("Failed to store refresh token: " . $e->getMessage());
-        // Continue anyway - login should still work
+    // Staff session and refresh credential must be committed together.
+    require_once __DIR__ . '/../app/admin_pin_sessions.php';
+    $adminSession = null;
+    $pdo->beginTransaction();
+    storeRefreshToken($pdo, $user['id'], $refreshToken, $deviceFingerprint, $ipAddress, $userAgent);
+    if (adminInterfaceRole($user['role'])) {
+        $adminSid = createAdminPinSession($pdo,(int)$user['id'],$refreshToken);
+        $accessToken = generateAccessToken((int)$user['id'],$user['role'],$adminSid);
+        $adminSession = adminPinSessionView(readAdminPinSession($pdo,(int)$user['id'],$adminSid,true));
     }
-
+    $pdo->commit();
     // Set HttpOnly Cookie for refresh token (7 days)
     $isProd = ($config['APP_ENV'] ?? 'production') === 'production';
     // Use null for domain to allow browser default behavior (fixes cross-port cookie issues in dev)
     $cookieDomain = $isProd ? '' : null;
     setcookie($cookieName, $refreshToken, [
-        'expires' => time() + (60 * 60 * 24 * 7), // 7 days
+        'expires' => $adminSession ? (int)($adminSession['expires_at']/1000) : time() + (60 * 60 * 24 * 7), // 7 days
         'path' => '/',
         'domain' => $cookieDomain,
         'secure' => $isProd ? true : (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on'),
@@ -298,10 +301,12 @@ try {
         'data' => [
             'access_token' => $accessToken, // Short-lived token for memory storage
             'token' => $accessToken,        // Fallback for older frontend contexts
-            'user' => scrubUser($user)
+            'user' => scrubUser($user),
+            'admin_session' => $adminSession
         ]
     ]);
 } catch (PDOException $e) {
+    if ($pdo->inTransaction()) $pdo->rollBack();
     if (ob_get_length()) ob_clean();
     logger('error', 'LOGIN', "Fatal login error for $email: " . $e->getMessage());
     http_response_code(500);
