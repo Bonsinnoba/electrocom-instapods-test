@@ -155,7 +155,7 @@ export default function Support({ searchQuery = '' }) {
               iconColor="var(--primary-blue)"
               icon={<Phone size={24} />}
               title="Call Us"
-              desc="Voice support available Mon–Sat, 9 am – 6 pm"
+              desc={siteSettings.businessHours || "Contact us for current opening hours"}
               badge="Live"
               badgeColor="success"
             >

@@ -1,258 +1,375 @@
-import React, { useEffect, useState } from 'react';
-import { MapPin, Plus, Trash2, Save, Info } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from "react";
+import { adminToolRequest } from "../../services/api";
 import {
-  fetchPickupLocationsAdmin,
-  createPickupLocation,
-  updatePickupLocation,
-  deletePickupLocation
-} from '../../services/api';
-
-const emptyForm = { name: '', address: '', city: '', fee: 0, latitude: '', longitude: '', contact_person: '', contact_phone: '', pickup_instructions: '', what_to_bring: '', id_requirements: '', pickup_deadline_days: 7, is_active: true };
-
-// Helper function to convert DMS format to decimal degrees
-// Example: "10°02'06.6\"N" -> 10.03513
-const dmsToDecimal = (dmsString) => {
-  if (!dmsString) return '';
-  
-  // Try to parse DMS format like "10°02'06.6"N" or "2°30'35.2"W"
-  const regex = /(\d+)°(\d+)'([\d.]+)"([NSEW])/i;
-  const match = dmsString.match(regex);
-  
-  if (match) {
-    const degrees = parseFloat(match[1]);
-    const minutes = parseFloat(match[2]);
-    const seconds = parseFloat(match[3]);
-    const direction = match[4].toUpperCase();
-    
-    let decimal = degrees + (minutes / 60) + (seconds / 3600);
-    
-    // South and West are negative
-    if (direction === 'S' || direction === 'W') {
-      decimal = -decimal;
-    }
-    
-    return decimal.toFixed(8);
-  }
-  
-  // If not DMS format, return as-is (might already be decimal)
-  return dmsString;
+  ToolHeading,
+  ToolSearch,
+  ToolError,
+  ToolEmpty,
+  ToolLoading,
+  ToolDialog,
+  Field,
+  Badge,
+} from "../../components/tools/ToolUI";
+const blank = {
+  name: "",
+  address: "",
+  city: "",
+  fee: "0",
+  latitude: "",
+  longitude: "",
+  contact_person: "",
+  contact_phone: "",
+  pickup_instructions: "",
+  what_to_bring: "",
+  id_requirements: "",
+  pickup_deadline_days: 7,
+  is_active: true,
 };
-
+const fields = [
+  ["name", "Location name"],
+  ["address", "Street address"],
+  ["city", "City"],
+  ["fee", "Pickup fee (GHS)"],
+  ["latitude", "Latitude"],
+  ["longitude", "Longitude"],
+  ["contact_person", "Contact person"],
+  ["contact_phone", "Contact phone"],
+  ["pickup_instructions", "Pickup instructions"],
+  ["what_to_bring", "What to bring"],
+  ["id_requirements", "ID requirements"],
+  ["pickup_deadline_days", "Collection deadline (days)"],
+];
 export default function PickupLocationManager() {
-  const [locations, setLocations] = useState([]);
-  const [form, setForm] = useState(emptyForm);
-  const [loading, setLoading] = useState(false);
-  const [initialLoading, setInitialLoading] = useState(true);
-  const [savingId, setSavingId] = useState(null);
-  const [deletingId, setDeletingId] = useState(null);
-
-  const load = async () => {
-    setInitialLoading(true);
-    const res = await fetchPickupLocationsAdmin();
-    if (res.success) setLocations(res.data || []);
-    setInitialLoading(false);
+  const [rows, setRows] = useState(null),
+    [query, setQuery] = useState(""),
+    [form, setForm] = useState(null),
+    [review, setReview] = useState(false),
+    [reason, setReason] = useState(""),
+    [checked, setChecked] = useState(false),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState("");
+  const load = useCallback(async () => {
+    try {
+      setError("");
+      setRows((await adminToolRequest("/admin_pickup_locations.php")).data);
+    } catch (e) {
+      setError(e.message);
+    }
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+  const open = (row) => {
+    setForm(
+      row
+        ? { ...blank, ...row, is_active: Boolean(Number(row.is_active)) }
+        : { ...blank, creation_key: crypto.randomUUID() },
+    );
+    setReview(false);
+    setChecked(false);
+    setReason("");
+    setError("");
   };
-
-  useEffect(() => { load(); }, []);
-
-  const handleCreate = async () => {
-    if (!form.name || !form.address) return;
-    setLoading(true);
-    const res = await createPickupLocation(form);
-    setLoading(false);
-    if (res.success) {
-      setForm(emptyForm);
-      load();
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await adminToolRequest("/admin_pickup_locations.php", {
+        ...form,
+        action: form.id ? "update" : "create",
+        expected_version: form.admin_version,
+        reviewed: true,
+        reason,
+      });
+      setForm(null);
+      setNotice(result.message);
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
     }
   };
-
-  const handleUpdate = async (loc) => {
-    setSavingId(loc.id);
-    await updatePickupLocation({ ...loc, fee: Number(loc.fee || 0) });
-    setSavingId(null);
-    load();
-  };
-
-  const handleDelete = async (id) => {
-    setDeletingId(id);
-    await deletePickupLocation(id);
-    setDeletingId(null);
-    load();
-  };
-
+  const filtered = rows?.filter((r) =>
+    [r.name, r.city, r.address]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.toLowerCase()),
+  );
   return (
-    <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <header className="page-header" style={{ marginBottom: 0 }}>
-        <div>
-          <h1 className="page-title" style={{ marginBottom: '6px' }}>Pickup Locations</h1>
-          <p className="page-subtitle">Manage pickup points and fees used at checkout.</p>
+    <div className="tool-workspace">
+      <ToolHeading
+        eyebrow="Collection network"
+        title="Pickup locations"
+        description="Manage collection points and fees. Deactivate unavailable locations to retain their order history."
+        actions={
+          <>
+            <button className="btn" disabled={busy} onClick={load}>
+              Refresh
+            </button>
+            <button className="btn btn-primary" onClick={() => open(null)}>
+              Add location
+            </button>
+          </>
+        }
+      />
+      <ToolError message={error} retry={load} />
+      {notice && (
+        <div className="tool-note" role="status">
+          {notice}
         </div>
-      </header>
-
-      <div className="card glass" style={{ display: 'grid', gap: '12px' }}>
-        <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>Add Pickup Location</h3>
-        <input className="input-field" placeholder="Location name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-        <input className="input-field" placeholder="Address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-          <input className="input-field" placeholder="City" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
-          <input className="input-field" type="number" step="0.01" min="0" placeholder="Pickup fee (GHS)" value={form.fee} onChange={(e) => setForm({ ...form, fee: e.target.value })} />
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-          <input 
-            className="input-field" 
-            type="text" 
-            step="0.00000001" 
-            placeholder="Latitude (optional)" 
-            value={form.latitude} 
-            onChange={(e) => setForm({ ...form, latitude: e.target.value })}
-            onBlur={(e) => {
-              const converted = dmsToDecimal(e.target.value);
-              if (converted && converted !== e.target.value) {
-                setForm({ ...form, latitude: converted });
-              }
-            }}
-          />
-          <input 
-            className="input-field" 
-            type="text" 
-            step="0.00000001" 
-            placeholder="Longitude (optional)" 
-            value={form.longitude} 
-            onChange={(e) => setForm({ ...form, longitude: e.target.value })}
-            onBlur={(e) => {
-              const converted = dmsToDecimal(e.target.value);
-              if (converted && converted !== e.target.value) {
-                setForm({ ...form, longitude: converted });
-              }
-            }}
-          />
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-          <input className="input-field" placeholder="Contact Person (optional)" value={form.contact_person} onChange={(e) => setForm({ ...form, contact_person: e.target.value })} />
-          <input className="input-field" placeholder="Contact Phone (optional)" value={form.contact_phone} onChange={(e) => setForm({ ...form, contact_phone: e.target.value })} />
-        </div>
-        <textarea 
-          className="input-field" 
-          placeholder="Pickup Instructions (e.g., process, hours, etc.)" 
-          value={form.pickup_instructions} 
-          onChange={(e) => setForm({ ...form, pickup_instructions: e.target.value })}
-          style={{ minHeight: '80px', resize: 'vertical' }}
-        />
-        <textarea 
-          className="input-field" 
-          placeholder="What to Bring (e.g., ID, order number, payment proof)" 
-          value={form.what_to_bring} 
-          onChange={(e) => setForm({ ...form, what_to_bring: e.target.value })}
-          style={{ minHeight: '60px', resize: 'vertical' }}
-        />
-        <textarea 
-          className="input-field" 
-          placeholder="ID Requirements (e.g., valid national ID required)" 
-          value={form.id_requirements} 
-          onChange={(e) => setForm({ ...form, id_requirements: e.target.value })}
-          style={{ minHeight: '60px', resize: 'vertical' }}
-        />
-        <input 
-          className="input-field" 
-          type="number" 
-          min="1" 
-          placeholder="Pickup Deadline (days)" 
-          value={form.pickup_deadline_days} 
-          onChange={(e) => setForm({ ...form, pickup_deadline_days: e.target.value })}
-        />
-        <div style={{ 
-          background: 'rgba(59, 130, 246, 0.1)', 
-          border: '1px solid rgba(59, 130, 246, 0.3)', 
-          borderRadius: '8px', 
-          padding: '12px', 
-          fontSize: '13px', 
-          color: 'var(--text-main)',
-          display: 'flex',
-          gap: '8px',
-          alignItems: 'flex-start'
-        }}>
-          <Info size={16} style={{ color: 'var(--primary-blue)', flexShrink: 0, marginTop: '2px' }} />
-          <div>
-            <strong>Coordinate Format:</strong> Enter decimal degrees (e.g., 5.6833, -0.1667).<br />
-            <strong>Google Maps Format:</strong> You can paste DMS format like "10°02'06.6"N 2°30'35.2"W" and it will auto-convert.<br />
-            <strong>Tip:</strong> Right-click any location in Google Maps and copy coordinates for precise positioning.
-          </div>
-        </div>
-        <button className="btn-primary" disabled={loading} onClick={handleCreate} style={{ width: 'fit-content' }}>
-          <Plus size={16} /> Add Location
-        </button>
-      </div>
-
-      <div className="card glass" style={{ padding: 0, overflow: 'hidden' }}>
-        {initialLoading ? (
-          <div className="loading-state" style={{ height: '140px' }}>Loading pickup locations...</div>
+      )}
+      <ToolSearch
+        value={query}
+        onChange={setQuery}
+        placeholder="Search location, city or address"
+      />
+      {!rows ? (
+        error ? (
+          <ToolEmpty title="Locations unavailable">
+            Retry loading the location list.
+          </ToolEmpty>
         ) : (
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr style={{ borderBottom: '1px solid var(--border-light)' }}>
-              {['Name', 'Address', 'City', 'Contact', 'Phone', 'Lat', 'Lng', 'Fee', 'Deadline', 'Active', 'Actions'].map((h) => (
-                <th key={h} style={{ padding: '14px 16px', textAlign: 'left', fontSize: '12px', color: 'var(--text-muted)' }}>{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {locations.map((loc) => (
-              <tr key={loc.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
-                <td style={{ padding: '10px 16px' }}><input className="input-field" value={loc.name} onChange={(e) => setLocations((prev) => prev.map((x) => x.id === loc.id ? { ...x, name: e.target.value } : x))} /></td>
-                <td style={{ padding: '10px 16px' }}><input className="input-field" value={loc.address} onChange={(e) => setLocations((prev) => prev.map((x) => x.id === loc.id ? { ...x, address: e.target.value } : x))} /></td>
-                <td style={{ padding: '10px 16px' }}><input className="input-field" value={loc.city || ''} onChange={(e) => setLocations((prev) => prev.map((x) => x.id === loc.id ? { ...x, city: e.target.value } : x))} /></td>
-                <td style={{ padding: '10px 16px' }}><input className="input-field" placeholder="Contact" value={loc.contact_person || ''} onChange={(e) => setLocations((prev) => prev.map((x) => x.id === loc.id ? { ...x, contact_person: e.target.value } : x))} /></td>
-                <td style={{ padding: '10px 16px' }}><input className="input-field" placeholder="Phone" value={loc.contact_phone || ''} onChange={(e) => setLocations((prev) => prev.map((x) => x.id === loc.id ? { ...x, contact_phone: e.target.value } : x))} /></td>
-                <td style={{ padding: '10px 16px' }}><input 
-                  className="input-field" 
-                  type="text" 
-                  step="0.00000001" 
-                  placeholder="Latitude" 
-                  value={loc.latitude || ''} 
-                  onChange={(e) => setLocations((prev) => prev.map((x) => x.id === loc.id ? { ...x, latitude: e.target.value } : x))}
-                  onBlur={(e) => {
-                    const converted = dmsToDecimal(e.target.value);
-                    if (converted && converted !== e.target.value) {
-                      setLocations((prev) => prev.map((x) => x.id === loc.id ? { ...x, latitude: converted } : x));
-                    }
-                  }}
-                /></td>
-                <td style={{ padding: '10px 16px' }}><input 
-                  className="input-field" 
-                  type="text" 
-                  step="0.00000001" 
-                  placeholder="Longitude" 
-                  value={loc.longitude || ''} 
-                  onChange={(e) => setLocations((prev) => prev.map((x) => x.id === loc.id ? { ...x, longitude: e.target.value } : x))}
-                  onBlur={(e) => {
-                    const converted = dmsToDecimal(e.target.value);
-                    if (converted && converted !== e.target.value) {
-                      setLocations((prev) => prev.map((x) => x.id === loc.id ? { ...x, longitude: converted } : x));
-                    }
-                  }}
-                /></td>
-                <td style={{ padding: '10px 16px' }}><input className="input-field" type="number" step="0.01" min="0" value={loc.fee} onChange={(e) => setLocations((prev) => prev.map((x) => x.id === loc.id ? { ...x, fee: e.target.value } : x))} /></td>
-                <td style={{ padding: '10px 16px' }}><input className="input-field" type="number" min="1" placeholder="Days" value={loc.pickup_deadline_days || 7} onChange={(e) => setLocations((prev) => prev.map((x) => x.id === loc.id ? { ...x, pickup_deadline_days: e.target.value } : x))} /></td>
-                <td style={{ padding: '10px 16px' }}>
-                  <input type="checkbox" checked={Boolean(Number(loc.is_active))} onChange={(e) => setLocations((prev) => prev.map((x) => x.id === loc.id ? { ...x, is_active: e.target.checked ? 1 : 0 } : x))} />
-                </td>
-                <td style={{ padding: '10px 16px', display: 'flex', gap: '8px' }}>
-                  <button className="btn" onClick={() => handleUpdate(loc)} disabled={savingId === loc.id}>
-                    {savingId === loc.id ? 'Saving...' : <Save size={14} />}
-                  </button>
-                  <button className="btn" onClick={() => handleDelete(loc.id)} disabled={deletingId === loc.id}>
-                    {deletingId === loc.id ? 'Deleting...' : <Trash2 size={14} />}
-                  </button>
-                </td>
+          <ToolLoading />
+        )
+      ) : !filtered.length ? (
+        <ToolEmpty title="No matching pickup locations">
+          Add a collection point or change your search.
+        </ToolEmpty>
+      ) : (
+        <div className="tool-panel tool-table-scroll">
+          <table className="tool-table">
+            <thead>
+              <tr>
+                <th>Collection point</th>
+                <th>Fee</th>
+                <th>Collection window</th>
+                <th>Availability</th>
+                <th>Action</th>
               </tr>
-            ))}
-            {locations.length === 0 && (
-              <tr><td colSpan={11} style={{ padding: '20px' }}><div className="empty-state"><MapPin size={16} style={{ marginRight: '8px' }} /> No pickup locations yet.</div></td></tr>
-            )}
-          </tbody>
-        </table>
-        )}
-      </div>
+            </thead>
+            <tbody>
+              {filtered.map((r) => (
+                <tr key={r.id}>
+                  <td>
+                    <strong>{r.name}</strong>
+                    <small>
+                      {r.address}
+                      {r.city ? ", " + r.city : ""}
+                    </small>
+                  </td>
+                  <td>GHS {Number(r.fee).toFixed(2)}</td>
+                  <td>{r.pickup_deadline_days} days</td>
+                  <td>
+                    <Badge tone={Number(r.is_active) ? "success" : "neutral"}>
+                      {Number(r.is_active) ? "Active" : "Inactive"}
+                    </Badge>
+                  </td>
+                  <td>
+                    <button className="btn" onClick={() => open(r)}>
+                      Edit location
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {form && (
+        <ToolDialog
+          wide
+          title={
+            review
+              ? "Review pickup location"
+              : form.id
+                ? "Edit pickup location"
+                : "Add pickup location"
+          }
+          onClose={() => !busy && setForm(null)}
+          busy={busy}
+          footer={
+            <>
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() => (review ? setReview(false) : setForm(null))}
+              >
+                {review ? "Back to editing" : "Cancel"}
+              </button>
+              {review ? (
+                <button
+                  className="btn btn-primary"
+                  disabled={busy || !checked || reason.trim().length < 8}
+                  onClick={save}
+                >
+                  {busy ? "Saving…" : "Save reviewed location"}
+                </button>
+              ) : (
+                <button
+                  className="btn btn-primary"
+                  type="submit"
+                  form="pickup-editor"
+                >
+                  Review changes
+                </button>
+              )}
+            </>
+          }
+        >
+          {review ? (
+            <div className="tool-account-review">
+              <div className="tool-stat-strip">
+                {fields.map(([key, label]) => (
+                  <div key={key}>
+                    <small>{label}</small>
+                    <strong
+                      style={{
+                        fontSize: 13,
+                        whiteSpace: "pre-wrap",
+                        overflowWrap: "anywhere",
+                      }}
+                    >
+                      {String(form[key] ?? "") || "Not provided"}
+                    </strong>
+                  </div>
+                ))}
+              </div>
+              <p>
+                Availability:{" "}
+                <strong>
+                  {form.is_active
+                    ? "Active — available for new orders"
+                    : "Inactive — hidden from new orders"}
+                </strong>
+                . Fees apply to new orders; existing paid totals are retained.
+              </p>
+              <Field label="Reason for location change">
+                <textarea
+                  value={reason}
+                  maxLength={1000}
+                  disabled={busy}
+                  onChange={(e) => setReason(e.target.value)}
+                />
+              </Field>
+              <label className="tool-check">
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={busy}
+                  onChange={(e) => setChecked(e.target.checked)}
+                />
+                I reviewed the address, fee, instructions and availability.
+              </label>
+            </div>
+          ) : (
+            <form
+              id="pickup-editor"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setReview(true);
+              }}
+            >
+              <div className="tool-form-grid">
+                {fields.map(([key, label]) => (
+                  <Field key={key} label={label}>
+                    <input
+                      value={form[key] ?? ""}
+                      disabled={
+                        Number(form.order_count || 0) +
+                          Number(form.reservation_count || 0) >
+                          0 &&
+                        [
+                          "name",
+                          "address",
+                          "city",
+                          "latitude",
+                          "longitude",
+                          "pickup_deadline_days",
+                        ].includes(key)
+                      }
+                      required={[
+                        "name",
+                        "address",
+                        "fee",
+                        "pickup_deadline_days",
+                      ].includes(key)}
+                      maxLength={
+                        key === "name"
+                          ? 150
+                          : key === "address"
+                            ? 2000
+                            : undefined
+                      }
+                      type={
+                        [
+                          "fee",
+                          "latitude",
+                          "longitude",
+                          "pickup_deadline_days",
+                        ].includes(key)
+                          ? "number"
+                          : "text"
+                      }
+                      min={
+                        key === "latitude"
+                          ? -90
+                          : key === "longitude"
+                            ? -180
+                            : key === "pickup_deadline_days"
+                              ? 1
+                              : key === "fee"
+                                ? 0
+                                : undefined
+                      }
+                      max={
+                        key === "latitude"
+                          ? 90
+                          : key === "longitude"
+                            ? 180
+                            : key === "pickup_deadline_days"
+                              ? 90
+                              : key === "fee"
+                                ? 99999999
+                                : undefined
+                      }
+                      step={
+                        key === "fee"
+                          ? "0.01"
+                          : ["latitude", "longitude"].includes(key)
+                            ? "any"
+                            : "1"
+                      }
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, [key]: e.target.value }))
+                      }
+                    />
+                  </Field>
+                ))}
+              </div>
+              <label className="tool-check">
+                <input
+                  type="checkbox"
+                  checked={form.is_active}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, is_active: e.target.checked }))
+                  }
+                />
+                Available for new pickup orders
+              </label>
+              <p>
+                Enter decimal coordinates together, or leave both blank.
+                Locations with order or reservation history retain their
+                identity, map coordinates and deadline. Create a new location
+                when moving a collection point. Contact details and instructions
+                also affect tracking information for existing orders.
+              </p>
+            </form>
+          )}
+          <ToolError message={error} />
+        </ToolDialog>
+      )}
     </div>
   );
 }

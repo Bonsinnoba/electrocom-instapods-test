@@ -133,3 +133,5 @@ Account and coupon tool upgrades also require `docker compose run --rm --no-deps
 Staff PIN sessions require `docker compose run --rm --no-deps app php tools/migrate_admin_pin.php --apply` before replacing the app container. Staff will sign in again and create their own personal PIN. See `docs/admin-pin-sessions.md` for the seven-hour absolute deadline, 30-minute lock and recovery rules.
 
 Content/system workflow upgrades require `docker compose run --rm --no-deps app php tools/migrate_admin_content.php --apply` before restarting the app. See `docs/admin-content-system-workflows.md`. Operator backup creation now uses `docker compose exec --user www-data app php tools/backup_database.php --create`; old browser restore/delete and implicit retention actions are retired.
+
+Review/pickup upgrades require `docker compose run --rm --no-deps app php tools/migrate_review_pickup.php --apply` before replacing the app. See `docs/admin-review-pickup-workflows.md`. This also fixes the public business-hours whitelist and in-app campaign status display; existing campaigns are not resent.

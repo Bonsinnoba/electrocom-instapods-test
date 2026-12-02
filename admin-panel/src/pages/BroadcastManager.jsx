@@ -39,7 +39,7 @@ export default function BroadcastManager() {
         if (found)
           setNotice(
             found.status === "queued"
-              ? "Your last reviewed broadcast is already queued."
+              ? "Your last reviewed broadcast has already been submitted. Check its channel status below."
               : "An unfinished preview is retained in recent reviews.",
           );
       }
@@ -90,7 +90,11 @@ export default function BroadcastManager() {
         })
       ).data;
       setReview({ ...review, ...result });
-      setNotice("Broadcast queued. This does not confirm provider delivery.");
+      setNotice(
+        result.delivery_state === "in_app_available"
+          ? "In-app notices are available in eligible accounts. No worker is needed."
+          : "Any selected in-app notices are available. Email/SMS jobs are queued; provider delivery is not confirmed.",
+      );
       localStorage.removeItem(key);
       await load();
     } catch (e) {
@@ -235,7 +239,11 @@ export default function BroadcastManager() {
                         <Badge
                           tone={r.status === "queued" ? "success" : "neutral"}
                         >
-                          {r.status}
+                          {r.status === "queued"
+                            ? r.delivery_state === "in_app_available"
+                              ? "In-app available"
+                              : "External jobs queued"
+                            : r.status}
                         </Badge>
                       </td>
                       <td>
@@ -316,8 +324,9 @@ export default function BroadcastManager() {
             </p>
             {review.status === "queued" ? (
               <div className="tool-note" role="status">
-                This campaign is already queued. Reopening it will not send it
-                again.
+                Any selected in-app notices are available in eligible accounts.
+                Email/SMS, if selected, use the delivery queue. Reopening this
+                review will not send anything again.
               </div>
             ) : (
               <label className="tool-check">

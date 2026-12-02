@@ -1,96 +1,138 @@
 <?php
-// backend/admin_reviews.php
-require __DIR__ . '/../app/cors_middleware.php';
-require __DIR__ . '/../app/db.php';
-require __DIR__ . '/../app/security.php';
-
-header('Content-Type: application/json');
-
-// Authenticate User
-try {
-    $userId = authenticate();
-    $role = getUserRole($userId, $pdo);
-    $userName = getUserName($userId, $pdo);
-} catch (Exception $e) {
-    http_response_code(401);
-    echo json_encode(['success' => false, 'message' => $e->getMessage()]);
-    exit;
+require __DIR__ . "/../app/cors_middleware.php";
+require __DIR__ . "/../app/db.php";
+require __DIR__ . "/../app/security.php";
+require __DIR__ . "/../app/admin_review_pickup.php";
+header("Content-Type: application/json");
+header("Cache-Control: no-store");
+$actor = requireRole(["super", "store_manager", "accountant"], $pdo);
+if ($_SERVER["REQUEST_METHOD"] === "GET") {
+    $q = trim((string) ($_GET["q"] ?? ""));
+    $page = max(1, min(100000, (int) ($_GET["page"] ?? 1)));
+    $filter = $_GET["visibility"] ?? "all";
+    $where = " WHERE 1=1";
+    $args = [];
+    if ($q !== "") {
+        $where .= " AND (u.name LIKE ? OR p.name LIKE ? OR r.comment LIKE ?)";
+        $args = array_fill(0, 3, "%" . substr($q, 0, 200) . "%");
+    }
+    if (in_array($filter, ["visible", "hidden"], true)) {
+        $where .= " AND r.is_hidden=?";
+        $args[] = $filter === "hidden" ? 1 : 0;
+    }
+    $from =
+        " FROM product_reviews r JOIN users u ON u.id=r.user_id JOIN products p ON p.id=r.product_id";
+    $stmt = $pdo->prepare("SELECT COUNT(*)" . $from . $where);
+    $stmt->execute($args);
+    $total = (int) $stmt->fetchColumn();
+    $offset = ($page - 1) * 25;
+    $stmt = $pdo->prepare(
+        "SELECT r.id,r.product_id,r.rating,r.comment,r.created_at,r.is_hidden,u.name user_name,p.name product_name" .
+            $from .
+            $where .
+            " ORDER BY r.created_at DESC,r.id DESC LIMIT 25 OFFSET $offset",
+    );
+    $stmt->execute($args);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($rows as &$row) {
+        $row["version"] = reviewVersion($row);
+    }
+    sendResponse(true, "Reviews loaded.", [
+        "items" => $rows,
+        "total" => $total,
+        "page" => $page,
+    ]);
 }
-
-// Require Admin/Super Role
-requireRole(array_merge(RBAC_ADMIN_GROUP, RBAC_SUPER_GROUP), $pdo);
-
-$method = $_SERVER['REQUEST_METHOD'];
-
-if ($method === 'GET') {
-    try {
-        $stmt = $pdo->query("
-            SELECT r.id, r.rating, r.comment, r.created_at, 
-                   u.name as user_name, u.email as user_email,
-                   p.name as product_name, p.id as product_id
-            FROM product_reviews r
-            JOIN users u ON r.user_id = u.id
-            JOIN products p ON r.product_id = p.id
-            ORDER BY r.created_at DESC
-        ");
-        $reviews = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        echo json_encode(['success' => true, 'data' => $reviews]);
-    } catch (Exception $e) {
-        http_response_code(500);
-        echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+if ($_SERVER["REQUEST_METHOD"] !== "POST") {
+    sendResponse(false, "Method not allowed.", null, 405);
+}
+requireRole(["super", "store_manager"], $pdo);
+try {
+    $body = json_decode(file_get_contents("php://input"), true);
+    if (
+        !is_array($body) ||
+        !in_array($body["action"] ?? "", ["hide", "restore"], true)
+    ) {
+        throw new InvalidArgumentException(
+            "Use hide or restore; review deletion is retired.",
+        );
     }
-} elseif ($method === 'POST') {
-    $content = trim(file_get_contents("php://input"));
-    $decoded = json_decode($content, true);
-    $action = $decoded['action'] ?? '';
-
-    if ($action === 'delete') {
-        $id = (int)($decoded['id'] ?? 0);
-
-        if ($id <= 0) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'error' => 'Review ID is required']);
-            exit;
-        }
-
-        try {
-            // Get product_id before deleting to update its average
-            $getStmt = $pdo->prepare("SELECT product_id FROM product_reviews WHERE id = ?");
-            $getStmt->execute([$id]);
-            $productId = $getStmt->fetchColumn();
-
-            $stmt = $pdo->prepare("DELETE FROM product_reviews WHERE id = ?");
-            $stmt->execute([$id]);
-
-            if ($productId) {
-                // Update the product's average rating with row locking to prevent race conditions
-                $pdo->beginTransaction();
-                
-                $lockStmt = $pdo->prepare("SELECT rating FROM products WHERE id = ? FOR UPDATE");
-                $lockStmt->execute([$productId]);
-                
-                $avgStmt = $pdo->prepare("SELECT AVG(rating) as avg_rating FROM product_reviews WHERE product_id = ?");
-                $avgStmt->execute([$productId]);
-                $avgRes = $avgStmt->fetch(PDO::FETCH_ASSOC);
-                $newAvg = $avgRes['avg_rating'] !== null ? round((float)$avgRes['avg_rating'], 1) : 0;
-
-                $updateProduct = $pdo->prepare("UPDATE products SET rating = ? WHERE id = ?");
-                $updateProduct->execute([$newAvg, $productId]);
-                
-                $pdo->commit();
-            }
-
-            logger('warning', 'REVIEWS', "Review #{$id} deleted by admin {$userName}");
-            echo json_encode(['success' => true]);
-        } catch (Exception $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            http_response_code(500);
-            echo json_encode(['success' => false, 'error' => $e->getMessage()]);
-        }
+    if (($body["reviewed"] ?? false) !== true) {
+        throw new InvalidArgumentException(
+            "Review and confirm this action before saving.",
+        );
     }
-} else {
-    http_response_code(405);
-    echo json_encode(['success' => false, 'error' => 'Method not allowed']);
+    $reason = workflowReason($body);
+    $id = adminWholeNumber($body["id"] ?? null, "Review", 1);
+    $stmt = $pdo->prepare("SELECT product_id FROM product_reviews WHERE id=?");
+    $stmt->execute([$id]);
+    $product = $stmt->fetchColumn();
+    if (!$product) {
+        sendResponse(false, "Review not found.", null, 404);
+    }
+    $pdo->beginTransaction();
+    $pdo->prepare("SELECT id FROM products WHERE id=? FOR UPDATE")->execute([
+        $product,
+    ]);
+    $stmt = $pdo->prepare(
+        "SELECT * FROM product_reviews WHERE id=? FOR UPDATE",
+    );
+    $stmt->execute([$id]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (
+        !$row ||
+        !is_string($body["expected_version"] ?? null) ||
+        !hash_equals(reviewVersion($row), $body["expected_version"])
+    ) {
+        $pdo->rollBack();
+        sendResponse(
+            false,
+            "This review changed. Reload before moderating.",
+            null,
+            409,
+        );
+    }
+    $hidden = $body["action"] === "hide" ? 1 : 0;
+    $pdo->prepare("UPDATE product_reviews SET is_hidden=? WHERE id=?")->execute(
+        [$hidden, $id],
+    );
+    $stmt = $pdo->prepare(
+        "SELECT AVG(rating) FROM product_reviews WHERE product_id=? AND is_hidden=0",
+    );
+    $stmt->execute([$product]);
+    $average = round((float) $stmt->fetchColumn(), 1);
+    $pdo->prepare("UPDATE products SET rating=? WHERE id=?")->execute([
+        $average,
+        $product,
+    ]);
+    workflowAudit(
+        $pdo,
+        $actor,
+        "review." . $body["action"],
+        "product_review",
+        $id,
+        [
+            "reason" => $reason,
+            "from" => (int) $row["is_hidden"],
+            "to" => $hidden,
+        ],
+    );
+    $pdo->commit();
+    sendResponse(
+        true,
+        $hidden
+            ? "Review hidden; public rating recalculated."
+            : "Review restored; public rating recalculated.",
+    );
+} catch (InvalidArgumentException $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    sendResponse(false, $e->getMessage(), null, 400);
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    error_log("Review moderation: " . $e->getMessage());
+    sendResponse(false, "Unable to moderate this review.", null, 500);
 }

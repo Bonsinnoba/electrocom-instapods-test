@@ -182,3 +182,9 @@ function broadcastJobEligible(PDO $pdo, array $item): bool
         (int) $user[$preference] === 1 &&
         $user[$field] === $item["recipient"];
 }
+
+function broadcastDeliveryState(array $summary): string
+{
+    return ((int) ($summary['email'] ?? 0) + (int) ($summary['sms'] ?? 0)) > 0
+        ? 'external_queued' : 'in_app_available';
+}

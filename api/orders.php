@@ -511,6 +511,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $pdo->beginTransaction();
     try {
+        if ($deliveryMethod === 'pickup') {
+            $locationLock=$pdo->prepare('SELECT name,address,city,fee FROM pickup_locations WHERE id=? AND is_active=1 FOR UPDATE');
+            $locationLock->execute([$pickupLocationId]);$currentLocation=$locationLock->fetch(PDO::FETCH_ASSOC);
+            if(!$currentLocation || $currentLocation!=$pickupLocation)throw new RuntimeException('Pickup location changed. Refresh checkout before placing the order.');
+        }
         // The claim and final response commit with the order. A failed payment
         // or rolled-back checkout cannot leave a permanently pending claim.
         if ($idempotencyKey !== '') {

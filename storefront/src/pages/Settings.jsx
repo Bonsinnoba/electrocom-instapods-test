@@ -385,8 +385,8 @@ export default function Settings({ searchQuery, isDarkMode, toggleDarkMode }) {
             action={<Toggle label="Email notifications" checked={settings.email_notif} onChange={() => handleToggle('email_notif')} />}
           />
           <SettingRow 
-            icon={Smartphone} title="Push Notifications" description="Flash sales and promo alerts"
-            action={<Toggle label="Push notifications" checked={settings.push_notif} onChange={() => handleToggle('push_notif')} />}
+            icon={Smartphone} title="In-app promotions" description="Offers and announcements in your notification inbox"
+            action={<Toggle label="In-app promotions" checked={settings.push_notif} onChange={() => handleToggle('push_notif')} />}
           />
         </SettingCard>
       )}

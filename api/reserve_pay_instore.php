@@ -145,7 +145,9 @@ if ($action === 'create') {
     
     try {
         $pdo->beginTransaction();
-        
+        $lockedLocation=$pdo->prepare('SELECT id,name FROM pickup_locations WHERE id=? AND is_active=1 FOR UPDATE');
+        $lockedLocation->execute([$pickupLocationId]);$location=$lockedLocation->fetch(PDO::FETCH_ASSOC);
+        if(!$location)throw new RuntimeException('Pickup location is no longer available.');
         // Calculate total and check stock
         $totalAmount = 0;
         usort($items, function($a, $b) {

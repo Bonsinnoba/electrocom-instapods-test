@@ -62,9 +62,8 @@ export const NotificationProvider = ({ children }) => {
         }
       });
 
-      // Stop polling on 401 Unauthorized
+      // A session refresh may be in flight; try again on the next bounded poll.
       if (response.status === 401) {
-        stopPolling();
         setNotifications([]);
         return;
       }
@@ -84,8 +83,7 @@ export const NotificationProvider = ({ children }) => {
       }
     } catch (error) {
       console.error("Failed to fetch notifications", error);
-      // Stop polling on network errors to prevent spam
-      stopPolling();
+      // Keep the bounded 30-second subscription alive after transient outages.
     }
   }, [user, stopPolling, setNotifications]);
 
@@ -102,6 +100,20 @@ export const NotificationProvider = ({ children }) => {
       stopPolling();
     };
   }, [user, fetchServerNotifications, stopPolling]);
+
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === 'visible' && user) fetchServerNotifications();
+    };
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+    };
+  }, [user, fetchServerNotifications]);
 
   // Immediately stop polling on global auth_unauthorized event
   useEffect(() => {

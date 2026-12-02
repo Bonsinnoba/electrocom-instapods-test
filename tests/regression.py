@@ -684,6 +684,77 @@ class Regression(unittest.TestCase):
         status, body, _ = self.request('/api/batch.php', 'POST', {'resources': ['users', 'staff_users', 'admin_messages', 'backups']})
         self.assertEqual(status, 403, body)
 
+    def review_pickup_fixture(self):
+        if ARGS.mysql_client:self.skipTest('Fixture uses disposable SQLite; native migration checked separately.')
+        self.sql('ALTER TABLE products ADD COLUMN rating NUMERIC DEFAULT 0')
+        self.sql("CREATE TABLE product_reviews (id INTEGER PRIMARY KEY,user_id INTEGER,product_id INTEGER,rating INTEGER,comment TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,is_hidden INTEGER DEFAULT 0)")
+        self.sql("INSERT INTO product_reviews(id,user_id,product_id,rating,comment) VALUES (1,1,1,5,'Useful sensor'),(2,1,1,1,'Poor packaging')")
+        self.sql("CREATE TABLE admin_audit_logs(id INTEGER PRIMARY KEY,actor_user_id INTEGER,actor_role TEXT,action TEXT,entity_type TEXT,entity_id TEXT,changes_json TEXT)")
+        for key,kind in {'admin_version':'INTEGER DEFAULT 0','latitude':'NUMERIC','longitude':'NUMERIC','contact_person':'TEXT','contact_phone':'TEXT','pickup_instructions':'TEXT','what_to_bring':'TEXT','id_requirements':'TEXT','pickup_deadline_days':'INTEGER DEFAULT 7','creation_key':'TEXT','creation_hash':'TEXT'}.items():self.sql(f'ALTER TABLE pickup_locations ADD COLUMN {key} {kind}')
+        self.sql('CREATE UNIQUE INDEX pickup_creation_key ON pickup_locations(creation_key)')
+        self.sql('CREATE TABLE reservations (id INTEGER PRIMARY KEY,pickup_location_id INTEGER)')
+
+    def test_review_moderation_permissions_versions_and_public_rating(self):
+        self.review_pickup_fixture()
+        for actor in [1,4,6]:self.assertEqual(self.request('/api/admin_reviews.php',user=actor)[0],403)
+        rows=json.loads(self.request('/api/admin_reviews.php',user=5)[1])['data']['items']
+        row=next(r for r in rows if r['id']==1)
+        body={'action':'hide','reviewed':True,'id':1,'expected_version':row['version'],'reason':'Contains unrelated personal information'}
+        self.assertEqual(self.tool_post('admin_reviews.php',body,user=5)[0],403)
+        self.assertEqual(self.tool_post('admin_reviews.php',{**body,'reason':''})[0],400)
+        status,result=self.tool_post('admin_reviews.php',body,user=3);self.assertEqual(status,200,result)
+        self.assertEqual(self.sql('SELECT rating FROM products WHERE id=1')[0][0],1)
+        public=json.loads(self.request('/api/reviews.php?product_id=1',user=None)[1])['data']
+        self.assertEqual(public['total_reviews'],1);self.assertEqual(public['reviews'][0]['id'],2)
+        self.assertEqual(self.tool_post('admin_reviews.php',body,user=3)[0],409)
+        row=json.loads(self.request('/api/admin_reviews.php?visibility=hidden',user=3)[1])['data']['items'][0]
+        self.assertEqual(self.tool_post('admin_reviews.php',{**body,'action':'restore','expected_version':row['version']},user=3)[0],200)
+        self.assertEqual(self.sql('SELECT rating FROM products WHERE id=1')[0][0],3)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM admin_audit_logs')[0][0],2)
+
+    def test_review_moderation_audit_failure_is_atomic(self):
+        self.review_pickup_fixture()
+        row=json.loads(self.request('/api/admin_reviews.php',user=2)[1])['data']['items'][0]
+        self.sql('DROP TABLE admin_audit_logs')
+        self.assertEqual(self.tool_post('admin_reviews.php',{'action':'hide','reviewed':True,'id':row['id'],'expected_version':row['version'],'reason':'Reviewed moderation action'})[0],500)
+        self.assertEqual(self.sql('SELECT SUM(is_hidden) FROM product_reviews')[0][0],0)
+
+    def pickup_body(self,**changes):
+        return {'action':'create','reviewed':True,'name':'North collection','address':'12 Test Road','city':'Accra','fee':'5.25','latitude':'5.6','longitude':'-0.2','contact_person':'Desk','contact_phone':'0240000000','pickup_instructions':'Bring order code','what_to_bring':'Order code','id_requirements':'Photo ID','pickup_deadline_days':7,'is_active':True,'reason':'Add reviewed collection location','creation_key':'fixture-pickup-creation-001',**changes}
+
+    def test_pickup_review_validation_versions_replay_and_deactivation(self):
+        self.review_pickup_fixture()
+        for actor in [1,3,4,5,6]:self.assertEqual(self.tool_post('admin_pickup_locations.php',self.pickup_body(),user=actor)[0],403)
+        for changes in [{'reviewed':False},{'fee':'oops'},{'fee':-1},{'fee':'1.001'},{'latitude':91},{'longitude':''},{'pickup_deadline_days':0},{'is_active':'false'},{'reason':'x'}]:
+            self.assertEqual(self.tool_post('admin_pickup_locations.php',self.pickup_body(**changes))[0],400)
+        status,result=self.tool_post('admin_pickup_locations.php',self.pickup_body());self.assertEqual(status,200,result);location=result['data']['id']
+        self.assertEqual(self.tool_post('admin_pickup_locations.php',self.pickup_body())[1]['data']['id'],location)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM pickup_locations')[0][0],2)
+        body=self.pickup_body(action='update',id=location,expected_version=0,is_active=False)
+        self.assertEqual(self.tool_post('admin_pickup_locations.php',body)[0],200)
+        self.assertEqual(self.tool_post('admin_pickup_locations.php',body)[0],409)
+        public=json.loads(self.request('/api/get_pickup_locations.php',user=None)[1])['data']
+        self.assertNotIn(location,[r['id'] for r in public])
+        self.assertEqual(self.tool_post('admin_pickup_locations.php',{'action':'delete','id':location})[0],400)
+
+    def test_pickup_history_identity_and_audit_are_protected(self):
+        self.review_pickup_fixture();self.checkout()
+        body=self.pickup_body(action='update',id=1,expected_version=0,name='Moved location')
+        self.assertEqual(self.tool_post('admin_pickup_locations.php',body)[0],400)
+        self.assertEqual(self.sql('SELECT name FROM pickup_locations WHERE id=1')[0][0],'Test pickup')
+        self.sql('DROP TABLE admin_audit_logs')
+        self.assertEqual(self.tool_post('admin_pickup_locations.php',self.pickup_body())[0],500)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM pickup_locations')[0][0],1)
+
+    def test_in_app_broadcast_is_available_without_queue_worker(self):
+        self.content_fixture();review=self.broadcast_preview(channels=['in_app'])
+        body={'action':'queue','id':review['id'],'reviewed':True}
+        for _ in range(2):
+            status,result=self.tool_post('admin_broadcast.php',body,user=4);self.assertEqual(status,200,result);self.assertEqual(result['data']['delivery_state'],'in_app_available')
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM notification_queue')[0][0],0)
+        inbox=json.loads(self.request('/api/get_notifications.php',headers={'X-App-ID':'storefront'})[1])['data']
+        self.assertEqual(len(inbox),1);self.assertEqual(inbox[0]['title'],'New sensor stock')
+
     def content_fixture(self):
         if ARGS.mysql_client:self.skipTest('Content workflow fixtures target disposable SQLite; hosted checks are read-only.')
         self.sql('ALTER TABLE users ADD COLUMN is_verified INTEGER DEFAULT 1')

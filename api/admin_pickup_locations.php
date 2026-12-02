@@ -1,171 +1,152 @@
 <?php
-require_once __DIR__ . '/../app/cors_middleware.php';
-require_once __DIR__ . '/../app/db.php';
-require_once __DIR__ . '/../app/security.php';
-
-header('Content-Type: application/json');
-
-try {
-    $userId = authenticate($pdo);
-    requireRole(['super'], $pdo);
-} catch (Exception $e) {
-    http_response_code(401);
-    echo json_encode(['success' => false, 'message' => $e->getMessage()]);
-    exit;
+require __DIR__ . "/../app/cors_middleware.php";
+require __DIR__ . "/../app/db.php";
+require __DIR__ . "/../app/security.php";
+require __DIR__ . "/../app/admin_review_pickup.php";
+header("Content-Type: application/json");
+header("Cache-Control: no-store");
+$actor = requireRole(["super"], $pdo);
+if ($_SERVER["REQUEST_METHOD"] === "GET") {
+    $rows = $pdo
+        ->query(
+            "SELECT p.*,(SELECT COUNT(*) FROM orders o WHERE o.pickup_location_id=p.id) order_count,(SELECT COUNT(*) FROM reservations r WHERE r.pickup_location_id=p.id) reservation_count FROM pickup_locations p ORDER BY is_active DESC,name,id",
+        )
+        ->fetchAll(PDO::FETCH_ASSOC);
+    sendResponse(true, "Pickup locations loaded.", $rows);
 }
-
-// Self-heal table for environments that missed migrations.
-$pdo->exec("CREATE TABLE IF NOT EXISTS pickup_locations (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    name VARCHAR(150) NOT NULL,
-    address TEXT NOT NULL,
-    city VARCHAR(100) DEFAULT NULL,
-    fee DECIMAL(10,2) NOT NULL DEFAULT 0.00,
-    latitude DECIMAL(10, 8) DEFAULT NULL,
-    longitude DECIMAL(11, 8) DEFAULT NULL,
-    contact_person VARCHAR(150) DEFAULT NULL,
-    contact_phone VARCHAR(20) DEFAULT NULL,
-    pickup_instructions TEXT DEFAULT NULL,
-    what_to_bring TEXT DEFAULT NULL,
-    id_requirements TEXT DEFAULT NULL,
-    pickup_deadline_days INT DEFAULT 7,
-    is_active BOOLEAN DEFAULT TRUE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-)");
-
-$method = $_SERVER['REQUEST_METHOD'];
-
-if ($method === 'GET') {
-    $stmt = $pdo->query("SELECT * FROM pickup_locations ORDER BY created_at DESC");
-    echo json_encode(['success' => true, 'data' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
-    exit;
+if ($_SERVER["REQUEST_METHOD"] !== "POST") {
+    sendResponse(false, "Method not allowed.", null, 405);
 }
-
-$payload = json_decode(file_get_contents('php://input'), true) ?: [];
-$action = $payload['action'] ?? '';
-
 try {
-    if ($action === 'create') {
-        $name = sanitizeInput($payload['name'] ?? '');
-        $address = sanitizeInput($payload['address'] ?? '');
-        $city = sanitizeInput($payload['city'] ?? '');
-        $fee = (float)($payload['fee'] ?? 0);
-        $latitude = isset($payload['latitude']) && $payload['latitude'] !== '' ? (float)$payload['latitude'] : null;
-        $longitude = isset($payload['longitude']) && $payload['longitude'] !== '' ? (float)$payload['longitude'] : null;
-        $contact_person = sanitizeInput($payload['contact_person'] ?? '');
-        $contact_phone = sanitizeInput($payload['contact_phone'] ?? '');
-        $pickup_instructions = sanitizeInput($payload['pickup_instructions'] ?? '');
-        $what_to_bring = sanitizeInput($payload['what_to_bring'] ?? '');
-        $id_requirements = sanitizeInput($payload['id_requirements'] ?? '');
-        $pickup_deadline_days = (int)($payload['pickup_deadline_days'] ?? 7);
-        
-        if ($name === '' || $address === '') {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'message' => 'Name and address are required']);
-            exit;
-        }
-        if ($fee < 0) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'message' => 'Fee cannot be negative']);
-            exit;
-        }
-
-        $stmt = $pdo->prepare("INSERT INTO pickup_locations (name, address, city, fee, latitude, longitude, contact_person, contact_phone, pickup_instructions, what_to_bring, id_requirements, pickup_deadline_days, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-        $stmt->execute([
-            $name,
-            $address,
-            $city,
-            $fee,
-            $latitude,
-            $longitude,
-            $contact_person,
-            $contact_phone,
-            $pickup_instructions,
-            $what_to_bring,
-            $id_requirements,
-            $pickup_deadline_days,
-            isset($payload['is_active']) ? (int)(bool)$payload['is_active'] : 1
-        ]);
-        echo json_encode(['success' => true]);
-        exit;
+    $body = json_decode(file_get_contents("php://input"), true);
+    if (
+        !is_array($body) ||
+        !in_array($body["action"] ?? "", ["create", "update"], true)
+    ) {
+        throw new InvalidArgumentException(
+            "Create or update a location. Deactivate locations instead of deleting them.",
+        );
     }
-
-    if ($action === 'update') {
-        $id = (int)($payload['id'] ?? 0);
-        $name = sanitizeInput($payload['name'] ?? '');
-        $address = sanitizeInput($payload['address'] ?? '');
-        $city = sanitizeInput($payload['city'] ?? '');
-        $fee = (float)($payload['fee'] ?? 0);
-        $latitude = isset($payload['latitude']) && $payload['latitude'] !== '' ? (float)$payload['latitude'] : null;
-        $longitude = isset($payload['longitude']) && $payload['longitude'] !== '' ? (float)$payload['longitude'] : null;
-        $contact_person = sanitizeInput($payload['contact_person'] ?? '');
-        $contact_phone = sanitizeInput($payload['contact_phone'] ?? '');
-        $pickup_instructions = sanitizeInput($payload['pickup_instructions'] ?? '');
-        $what_to_bring = sanitizeInput($payload['what_to_bring'] ?? '');
-        $id_requirements = sanitizeInput($payload['id_requirements'] ?? '');
-        $pickup_deadline_days = (int)($payload['pickup_deadline_days'] ?? 7);
-        
-        if ($id <= 0 || $name === '' || $address === '') {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'message' => 'Valid id, name and address are required']);
-            exit;
-        }
-        if ($fee < 0) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'message' => 'Fee cannot be negative']);
-            exit;
-        }
-
-        $stmt = $pdo->prepare("UPDATE pickup_locations SET name = ?, address = ?, city = ?, fee = ?, latitude = ?, longitude = ?, contact_person = ?, contact_phone = ?, pickup_instructions = ?, what_to_bring = ?, id_requirements = ?, pickup_deadline_days = ?, is_active = ? WHERE id = ?");
-        $stmt->execute([
-            $name,
-            $address,
-            $city,
-            $fee,
-            $latitude,
-            $longitude,
-            $contact_person,
-            $contact_phone,
-            $pickup_instructions,
-            $what_to_bring,
-            $id_requirements,
-            $pickup_deadline_days,
-            isset($payload['is_active']) ? (int)(bool)$payload['is_active'] : 1,
-            $id
-        ]);
-        echo json_encode(['success' => true]);
-        exit;
+    if (($body["reviewed"] ?? false) !== true) {
+        throw new InvalidArgumentException(
+            "Review and confirm this action before saving.",
+        );
     }
-
-    if ($action === 'delete') {
-        $id = (int)($payload['id'] ?? 0);
-        if ($id <= 0) {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'message' => 'Invalid location id']);
-            exit;
+    $data = pickupInput($body);
+    $reason = workflowReason($body);
+    $before = null;
+    $pdo->beginTransaction();
+    if ($body["action"] === "update") {
+        $id = adminWholeNumber($body["id"] ?? null, "Location", 1);
+        $stmt = $pdo->prepare(
+            "SELECT * FROM pickup_locations WHERE id=? FOR UPDATE",
+        );
+        $stmt->execute([$id]);
+        $before = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$before) {
+            $pdo->rollBack();
+            sendResponse(false, "Location not found.", null, 404);
         }
-
-        $orderCols = $pdo->query("DESCRIBE orders")->fetchAll(PDO::FETCH_COLUMN);
-        if (in_array('pickup_location_id', $orderCols, true)) {
-            $check = $pdo->prepare("SELECT COUNT(*) FROM orders WHERE pickup_location_id = ?");
-            $check->execute([$id]);
-            if ((int)$check->fetchColumn() > 0) {
-                http_response_code(400);
-                echo json_encode(['success' => false, 'message' => 'Cannot delete location: already used by existing orders. Deactivate it instead.']);
-                exit;
+        $version = adminWholeNumber(
+            $body["expected_version"] ?? null,
+            "Version",
+        );
+        if ((int) $before["admin_version"] !== $version) {
+            $pdo->rollBack();
+            sendResponse(
+                false,
+                "This location changed. Reload before saving.",
+                null,
+                409,
+            );
+        }
+        $used = $pdo->prepare(
+            "SELECT (SELECT COUNT(*) FROM orders WHERE pickup_location_id=?) + (SELECT COUNT(*) FROM reservations WHERE pickup_location_id=?)",
+        );
+        $used->execute([$id, $id]);
+        if ((int) $used->fetchColumn() > 0) {
+            foreach (
+                [
+                    "name",
+                    "address",
+                    "city",
+                    "latitude",
+                    "longitude",
+                    "pickup_deadline_days",
+                ]
+                as $key
+            ) {
+                $same = in_array($key, ["latitude", "longitude"], true)
+                    ? ($before[$key] === null && $data[$key] === null) ||
+                        ($before[$key] !== null &&
+                            $data[$key] !== null &&
+                            (float) $before[$key] === (float) $data[$key])
+                    : (string) ($before[$key] ?? "") === (string) $data[$key];
+                if (!$same) {
+                    throw new InvalidArgumentException(
+                        "This collection point has order or reservation history. Create a new location to change its address, identity, map coordinates or collection deadline.",
+                    );
+                }
             }
         }
-
-        $stmt = $pdo->prepare("DELETE FROM pickup_locations WHERE id = ?");
-        $stmt->execute([$id]);
-        echo json_encode(['success' => true]);
-        exit;
+        $set = implode(",", array_map(fn($k) => "$k=?", array_keys($data)));
+        $pdo->prepare(
+            "UPDATE pickup_locations SET $set,admin_version=admin_version+1 WHERE id=?",
+        )->execute([...array_values($data), $id]);
+    } else {
+        $key = $body["creation_key"] ?? null;
+        if (!is_string($key) || !preg_match('/^[a-zA-Z0-9-]{20,64}$/D', $key)) {
+            throw new InvalidArgumentException(
+                "A creation request key is required.",
+            );
+        }
+        $hash = hash("sha256", json_encode($data));
+        $stmt = $pdo->prepare(
+            "SELECT id,creation_hash FROM pickup_locations WHERE creation_key=? FOR UPDATE",
+        );
+        $stmt->execute([$key]);
+        $existing = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($existing) {
+            if (!hash_equals($existing["creation_hash"], $hash)) {
+                throw new InvalidArgumentException(
+                    "This creation request was already used. Refresh the location list before starting another.",
+                );
+            }
+            $pdo->commit();
+            sendResponse(
+                true,
+                "Location already created; no duplicate was added.",
+                ["id" => (int) $existing["id"]],
+            );
+        }
+        $data["creation_key"] = $key;
+        $data["creation_hash"] = $hash;
+        $keys = implode(",", array_keys($data));
+        $marks = implode(",", array_fill(0, count($data), "?"));
+        $pdo->prepare(
+            "INSERT INTO pickup_locations ($keys) VALUES ($marks)",
+        )->execute(array_values($data));
+        $id = (int) $pdo->lastInsertId();
     }
-
-    http_response_code(400);
-    echo json_encode(['success' => false, 'message' => 'Invalid action']);
-} catch (Exception $e) {
-    http_response_code(500);
-    echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+    workflowAudit(
+        $pdo,
+        $actor,
+        "pickup." . $body["action"],
+        "pickup_location",
+        $id,
+        ["reason" => $reason, "before" => $before, "after" => $data],
+    );
+    $pdo->commit();
+    sendResponse(true, "Pickup location saved.", ["id" => $id]);
+} catch (InvalidArgumentException $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    sendResponse(false, $e->getMessage(), null, 400);
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    error_log("Pickup editing: " . $e->getMessage());
+    sendResponse(false, "Unable to save the pickup location.", null, 500);
 }

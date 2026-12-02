@@ -10,6 +10,7 @@ require_once __DIR__ . '/../app/db.php';           // Establishes $pdo; runs rat
 require_once __DIR__ . '/../app/brand_settings.php'; // Merge helpers (already safe after db.php loaded)
 
 header('Content-Type: application/json');
+header('Cache-Control: no-store');
 
 // Use always-load settings for storefront (WordPress alloptions style)
 // These are cached with longer TTL (30 minutes) since they're used on every page load

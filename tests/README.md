@@ -79,3 +79,5 @@ allowlist. The npm advisory remains visible for tracking and further review.
   low-severity package findings from one unpatched Quill HTML-export advisory
   (https://github.com/advisories/GHSA-v3m3-f69x-jf25). Sanitization is an application
   boundary improvement, not an upstream package patch.
+
+Reviewed moderation/pickup checks: build the admin bundle and run `node tests/admin_review_pickup.mjs`; build the storefront bundle and run `node tests/storefront_inbox_settings.mjs`. These use synthetic API responses. `php tests/public_business_settings.php` checks public business-hour/address policy. The endpoint regression suite includes backend moderation, pickup and immediate in-app availability checks.

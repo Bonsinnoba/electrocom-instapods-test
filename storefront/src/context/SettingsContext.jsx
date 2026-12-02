@@ -100,7 +100,7 @@ export const SettingsProvider = ({ children }) => {
           const cleanedData = {};
           Object.keys(data.site_settings).forEach(key => {
             const val = data.site_settings[key];
-            if (val !== null && val !== undefined && String(val).trim() !== '') {
+            if (val !== null && val !== undefined) {
               cleanedData[key] = val;
             }
           });
@@ -152,7 +152,7 @@ export const SettingsProvider = ({ children }) => {
         const cleanedData = {};
         Object.keys(data).forEach(key => {
           const val = data[key];
-          if (val !== null && val !== undefined && String(val).trim() !== '') {
+          if (val !== null && val !== undefined) {
             cleanedData[key] = val;
           }
         });
@@ -175,6 +175,32 @@ export const SettingsProvider = ({ children }) => {
       hasFetchedSiteSettings.current = true;
       loadHomepageBoot();
     }
+  }, []);
+
+  // Refresh public business details when returning from another tab (e.g. admin).
+  useEffect(() => {
+    const controller = new AbortController();
+    const refresh = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const base = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+        const response = await fetch(`${base}/get_site_settings.php`, {cache:'no-store', signal:controller.signal});
+        if (!response.ok) return;
+        const result = await response.json();
+        if (!result.success || !result.data || controller.signal.aborted) return;
+        const next = Object.fromEntries(Object.entries(result.data).filter(([, value]) => value !== null && value !== undefined));
+        if (next.siteLogoUrl) next.siteLogoUrl = formatImageUrl(next.siteLogoUrl);
+        if (next.faviconUrl) next.faviconUrl = formatImageUrl(next.faviconUrl);
+        setSiteSettings(previous => ({...previous, ...next}));
+      } catch { /* Keep currently displayed settings while offline. */ }
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      controller.abort();
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
   }, []);
 
   // Helper to calculate hover colors from base colors

@@ -40,14 +40,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                    u.name as user_name, u.avatar_text
             FROM product_reviews r
             JOIN users u ON r.user_id = u.id
-            WHERE r.product_id = ?
+            WHERE r.product_id = ? AND r.is_hidden = 0
             ORDER BY r.created_at DESC
         ");
         $stmt->execute([$productId]);
         $reviews = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         // Calculate average rating
-        $avgStmt = $pdo->prepare("SELECT AVG(rating) as avg_rating, COUNT(*) as total FROM product_reviews WHERE product_id = ?");
+        $avgStmt = $pdo->prepare("SELECT AVG(rating) as avg_rating, COUNT(*) as total FROM product_reviews WHERE product_id = ? AND is_hidden = 0");
         $avgStmt->execute([$productId]);
         $stats = $avgStmt->fetch(PDO::FETCH_ASSOC);
 
@@ -100,6 +100,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
 
+        $pdo->beginTransaction();
+        $pdo->prepare("SELECT id FROM products WHERE id=? FOR UPDATE")->execute([$productId]);
+
         // Check if user already reviewed this product
         $existingCheck = $pdo->prepare("SELECT id FROM product_reviews WHERE user_id = ? AND product_id = ?");
         $existingCheck->execute([$userId, $productId]);
@@ -115,12 +118,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // Update the product's average rating with row locking to prevent race conditions
-        $pdo->beginTransaction();
-        
         $lockStmt = $pdo->prepare("SELECT rating FROM products WHERE id = ? FOR UPDATE");
         $lockStmt->execute([$productId]);
         
-        $avgStmt = $pdo->prepare("SELECT AVG(rating) as avg_rating FROM product_reviews WHERE product_id = ?");
+        $avgStmt = $pdo->prepare("SELECT AVG(rating) as avg_rating FROM product_reviews WHERE product_id = ? AND is_hidden = 0");
         $avgStmt->execute([$productId]);
         $newAvg = round((float)$avgStmt->fetch(PDO::FETCH_ASSOC)['avg_rating'], 1);
 

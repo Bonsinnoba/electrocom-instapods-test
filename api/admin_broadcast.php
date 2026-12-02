@@ -16,6 +16,10 @@ if ($_SERVER["REQUEST_METHOD"] === "GET") {
     foreach ($rows as &$row) {
         $row["payload"] = json_decode($row["payload_json"], true);
         $row["summary"] = json_decode($row["summary_json"], true);
+        $row["delivery_state"] =
+            $row["status"] === "queued"
+                ? broadcastDeliveryState($row["summary"])
+                : "preview";
         unset($row["payload_json"], $row["summary_json"]);
     }
     sendResponse(true, "Broadcast workspace loaded.", [
@@ -93,6 +97,9 @@ try {
         sendResponse(true, "This broadcast was already queued.", [
             "id" => $review["id"],
             "status" => "queued",
+            "delivery_state" => broadcastDeliveryState(
+                json_decode($review["summary_json"], true),
+            ),
             "summary" => json_decode($review["summary_json"], true),
         ]);
     }
@@ -162,10 +169,13 @@ try {
     $pdo->commit();
     sendResponse(
         true,
-        "Broadcast queued; provider delivery is not yet confirmed.",
+        broadcastDeliveryState($audience["summary"]) === "in_app_available"
+            ? "In-app notices are available in eligible accounts. No delivery worker is needed."
+            : "Any selected in-app notices are available; email/SMS jobs are queued for the worker.",
         [
             "id" => $review["id"],
             "status" => "queued",
+            "delivery_state" => broadcastDeliveryState($audience["summary"]),
             "summary" => $audience["summary"],
         ],
     );

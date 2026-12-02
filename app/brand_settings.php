@@ -375,7 +375,7 @@ if (!function_exists('eh_get_always_load_settings')) {
      */
     function eh_get_always_load_settings(bool $forceRefresh = false): array
     {
-        $cacheKey = 'always_load_settings_policy_v1';
+        $cacheKey = 'always_load_settings_policy_v2';
         $cacheGroup = 'settings_always';
 
         // Try to get from cache first
@@ -512,7 +512,7 @@ if (!function_exists('eh_storefront_public_setting_keys')) {
     {
         return [
             'siteName', 'siteEmail', 'phone1', 'phone2', 'whatsapp', 'maintenanceMode',
-            'siteLogoUrl', 'faviconUrl',
+            'siteLogoUrl', 'faviconUrl', 'storeAddress', 'businessHours',
             'socialInstagram', 'socialTwitter', 'socialFacebook', 'socialTikTok', 'socialYoutube',
             'primaryColor', 'accentColor', 'headerBg', 'fontFamily',
             'heroBannerTagline', 'heroBannerSubtext', 'heroCTAText', 'heroCTAUrl',
