@@ -198,7 +198,7 @@ function ProductCard({
             <Heart size={17} fill={inWishlist ? "currentColor" : "none"} />
           </button>
         )}
-        {isSaleActive && <span className="store-sale-tag">−{discount}%</span>}
+        {isSaleActive && <span className="store-sale-tag store-discount-badge">−{discount}%</span>}
         {!onRemove && (
           <button
             type="button"

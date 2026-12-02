@@ -1,6 +1,6 @@
 CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT DEFAULT 'Test', email TEXT DEFAULT '', phone TEXT DEFAULT '', role TEXT DEFAULT 'customer', status TEXT DEFAULT 'Active', region TEXT DEFAULT 'Greater Accra', loyalty_points INTEGER DEFAULT 0, email_notif INTEGER DEFAULT 0, sms_tracking INTEGER DEFAULT 0, level INTEGER DEFAULT 1, level_name TEXT DEFAULT 'Starter', created_at TEXT DEFAULT CURRENT_TIMESTAMP, avatar_text TEXT, profile_image TEXT);
 INSERT INTO users (id, role) VALUES (1, 'customer'), (2, 'super'), (3, 'store_manager'), (4, 'marketing'), (5, 'accountant'), (6, 'picker');
-CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, category TEXT DEFAULT '', price NUMERIC, stock_quantity INTEGER, discount_percent INTEGER DEFAULT 0, sale_ends_at TEXT);
+CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, status TEXT DEFAULT 'active', category TEXT DEFAULT '', price NUMERIC, stock_quantity INTEGER, discount_percent INTEGER DEFAULT 0, sale_ends_at TEXT);
 INSERT INTO products (id, name, price, stock_quantity) VALUES (1, 'A', 100, 10), (2, 'B', 90, 10);
 CREATE TABLE pickup_locations (id INTEGER PRIMARY KEY, name TEXT, address TEXT, city TEXT, fee NUMERIC DEFAULT 0, is_active INTEGER DEFAULT 1);
 INSERT INTO pickup_locations (id, name, address, city) VALUES (1, 'Test pickup', 'Test address', 'Accra');

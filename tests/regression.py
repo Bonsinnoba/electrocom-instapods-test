@@ -228,6 +228,17 @@ class Regression(unittest.TestCase):
         second = self.checkout(discount_amount=10)
         self.assertEqual(float(self.sql('SELECT total_amount FROM orders WHERE id=?', (second['order_id'],))[0][0]), 103.5)
 
+    def test_loyalty_deduction_cannot_overdraw_points_and_rolls_back_order(self):
+        (self.site / 'test-settings.json').write_text(json.dumps({'integrityDiscountThreshold': 1, 'integrityDiscountPct': 100}))
+        self.sql('UPDATE users SET loyalty_points=5 WHERE id=1')
+        status, text, _ = self.request('/api/orders.php', 'POST', {
+            'items': [{'id': 1, 'quantity': 1}], 'delivery_method': 'pickup',
+            'pickup_location_id': 1, 'discount_amount': 100})
+        self.assertEqual(status, 400, text)
+        self.assertEqual(self.sql('SELECT loyalty_points FROM users WHERE id=1')[0][0], 5)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM orders')[0][0], 0)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM order_items')[0][0], 0)
+
     def test_admin_delivery_disable_and_minimum_are_enforced(self):
         for settings in [{'allowDoorToDoorDelivery': 'false'}, {'doorToDoorThreshold': 500}]:
             (self.site / 'test-settings.json').write_text(json.dumps(settings))
@@ -274,6 +285,21 @@ class Regression(unittest.TestCase):
         self.assertTrue(json.loads(body)['success'])
         self.assertEqual(self.sql('SELECT is_revoked FROM refresh_tokens')[0][0], 1)
         self.assertTrue(any(k.lower() == 'set-cookie' and 'ehub_store_refresh_token=' in v for k, v in headers))
+
+    def test_checkout_rejects_inactive_product_despite_forged_browser_fields(self):
+        for product_status in ['inactive', 'out_of_stock', 'archived']:
+            with self.subTest(product_status=product_status):
+                self.sql('UPDATE products SET status=? WHERE id=1', (product_status,))
+                status, text, _ = self.request('/api/orders.php', 'POST', {
+                    'items': [{'id': 1, 'quantity': 1, 'price': 1, 'status': 'active'}],
+                    'delivery_method': 'pickup', 'pickup_location_id': 1, 'total_amount': 1})
+                self.assertEqual(status, 400, text)
+                self.assertEqual(self.sql('SELECT COUNT(*) FROM orders')[0][0], 0)
+                self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0], 10)
+
+    def test_checkout_ignores_forged_browser_price_and_total(self):
+        order = self.checkout(items=[{'id': 1, 'quantity': 2, 'price': 0.01}], total_amount=0.02)
+        self.assertEqual(self.sql('SELECT total_amount FROM orders WHERE id=?', (order['order_id'],))[0][0], 200)
 
     def test_pending_cancellation_does_not_inflate_stock(self):
         order = self.checkout()

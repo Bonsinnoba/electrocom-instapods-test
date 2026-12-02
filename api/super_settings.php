@@ -14,6 +14,7 @@ require __DIR__ . '/../app/db.php';
 require __DIR__ . '/../app/security.php';
 require_once __DIR__ . '/../app/cache.php';
 require_once __DIR__ . '/../app/brand_settings.php';
+require_once __DIR__ . '/../app/site_settings_validation.php';
 header('Content-Type: application/json');
 
 // Authenticate and Require Roles
@@ -80,8 +81,13 @@ if ($method === 'GET') {
     
     error_log('POST super_settings: Body keys: ' . implode(', ', array_keys($body)));
 
-    // Allow all settings keys to be saved (no validation against defaults)
-    $safeSettings = $body;
+    try {
+        $safeSettings = eh_validate_site_settings($body);
+    } catch (InvalidArgumentException $e) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+        exit;
+    }
 
     error_log('POST super_settings: Safe settings keys: ' . implode(', ', array_keys($safeSettings)));
 
@@ -135,10 +141,7 @@ if ($method === 'GET') {
                 }
 
                 // Determine if public (accessible by storefront)
-                $publicKeys = array_merge(
-                    eh_always_load_settings_keys(),
-                    eh_occasional_settings_keys()
-                );
+                $publicKeys = eh_storefront_public_setting_keys();
                 $isPublic = in_array($key, $publicKeys) ? 1 : 0;
 
                 // Upsert into database

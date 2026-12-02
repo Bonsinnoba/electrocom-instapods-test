@@ -1876,3 +1876,11 @@
     gap: 16px;
   }
 }
+
+/* Discounts are a fixed semantic colour in both themes. */
+.storefront-refresh .store-sale-tag.store-discount-badge {
+  background: #c62828;
+  color: #fff !important;
+  font-weight: 700;
+  z-index: 2;
+}

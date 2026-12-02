@@ -1,7 +1,7 @@
 -- Synthetic test schema only; never apply to the application database.
 CREATE TABLE users (id INTEGER AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) DEFAULT 'Test', email VARCHAR(255) DEFAULT '', phone VARCHAR(255) DEFAULT '', role VARCHAR(255) DEFAULT 'customer', status VARCHAR(255) DEFAULT 'Active', region VARCHAR(255) DEFAULT 'Greater Accra', loyalty_points INTEGER DEFAULT 0, email_notif INTEGER DEFAULT 0, sms_tracking INTEGER DEFAULT 0, level INTEGER DEFAULT 1, level_name VARCHAR(255) DEFAULT 'Starter', created_at DATETIME DEFAULT CURRENT_TIMESTAMP, avatar_text VARCHAR(255), profile_image VARCHAR(255));
 INSERT INTO users (id, role) VALUES (1, 'customer'), (2, 'super'), (3, 'store_manager'), (4, 'marketing'), (5, 'accountant'), (6, 'picker');
-CREATE TABLE products (id INTEGER AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255), category VARCHAR(100) DEFAULT '', price DECIMAL(10,2), stock_quantity INTEGER, discount_percent INTEGER DEFAULT 0, sale_ends_at DATETIME);
+CREATE TABLE products (id INTEGER AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255), status VARCHAR(30) DEFAULT 'active', category VARCHAR(100) DEFAULT '', price DECIMAL(10,2), stock_quantity INTEGER, discount_percent INTEGER DEFAULT 0, sale_ends_at DATETIME);
 INSERT INTO products (id, name, price, stock_quantity) VALUES (1, 'A', 100, 10), (2, 'B', 90, 10);
 CREATE TABLE pickup_locations (id INTEGER AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255), address VARCHAR(255), city VARCHAR(255), fee DECIMAL(10,2) DEFAULT 0, is_active INTEGER DEFAULT 1);
 INSERT INTO pickup_locations (id, name, address, city) VALUES (1, 'Test pickup', 'Test address', 'Accra');

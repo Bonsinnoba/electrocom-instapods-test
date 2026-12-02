@@ -406,7 +406,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // --- ZERO-TRUST SERVER-SIDE CALCULATION ---
     $calculatedSubtotal = 0;
-    $pPriceStmt = $pdo->prepare("SELECT price, discount_percent, sale_ends_at FROM products WHERE id = ?");
+    $pPriceStmt = $pdo->prepare("SELECT price, discount_percent, sale_ends_at FROM products WHERE id = ? AND status = 'active'");
     foreach ($items as &$itm) {
         $pId = (int)$itm['id'];
         $qty = (int)$itm['quantity'];
@@ -533,7 +533,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach ($items as &$item) {
             $pId = (int)$item['id'];
             $qty = (int)$item['quantity'];
-            $pQuery = $pdo->prepare("SELECT name, stock_quantity, price, discount_percent, sale_ends_at FROM products WHERE id = ? FOR UPDATE");
+            $pQuery = $pdo->prepare("SELECT name, stock_quantity, price, discount_percent, sale_ends_at FROM products WHERE id = ? AND status = 'active' FOR UPDATE");
             $pQuery->execute([$pId]);
             $prod = $pQuery->fetch(PDO::FETCH_ASSOC);
             if (!$prod) throw new Exception("Product #{$pId} not found");
@@ -580,6 +580,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Lock user row to prevent race conditions with concurrent point updates
             $lockStmt = $pdo->prepare("SELECT loyalty_points FROM users WHERE id = ? FOR UPDATE");
             $lockStmt->execute([$userId]);
+            $currentPoints = $lockStmt->fetchColumn();
+            if ($currentPoints === false || (float)$currentPoints < max($loyaltyThreshold, $loyaltyPointsToDeduct)) {
+                throw new InvalidArgumentException('Your loyalty balance changed. Please refresh checkout and retry.');
+            }
             
             $deductStmt = $pdo->prepare("UPDATE users SET loyalty_points = loyalty_points - ? WHERE id = ?");
             $deductStmt->execute([$loyaltyPointsToDeduct, $userId]);
