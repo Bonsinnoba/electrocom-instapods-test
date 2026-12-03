@@ -28,13 +28,18 @@ if (!is_dir($heartbeatDir)) {
     @mkdir($heartbeatDir, 0755, true);
 }
 
+// Select only configured channels so paused email cannot starve SMS (or vice versa).
+$channels=[];
+if(filter_var($config['EMAIL_SMTP_ENABLED']??true,FILTER_VALIDATE_BOOLEAN) && !empty($config['SMTP_HOST']))$channels[]="'email'";
+if(!empty($config['SMS_CLIENT_ID']) && !empty($config['SMS_CLIENT_SECRET']))$channels[]="'sms'";
+$channelFilter=$channels ? 'type IN ('.implode(',',$channels).')' : '1=0';
 // Limit number of messages per run to avoid timeouts
 $limit = 50;
 
 try {
     // 1. Fetch pending notifications
     $stmt = $pdo->prepare(
-        "SELECT * FROM notification_queue WHERE status = 'pending' AND scheduled_at <= NOW() ORDER BY created_at ASC LIMIT ?",
+        "SELECT * FROM notification_queue WHERE status = 'pending' AND scheduled_at <= NOW() AND $channelFilter ORDER BY created_at ASC LIMIT ?",
     );
     $stmt->bindValue(1, $limit, PDO::PARAM_INT);
     $stmt->execute();

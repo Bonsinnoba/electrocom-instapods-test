@@ -31,12 +31,15 @@ try:
     live=sql('SHOW TABLES FROM electrocom_staging').splitlines()
     if tables!=live:raise RuntimeError('Restored table inventory differs')
     compared=0
+    append_only_drift={}
     for table in tables:
         if not re.fullmatch(r'[a-zA-Z0-9_]+',table):raise RuntimeError('Unsafe table name')
         counts=sql(f'SELECT (SELECT COUNT(*) FROM `{name}`.`{table}`),(SELECT COUNT(*) FROM `electrocom_staging`.`{table}`)').split('\t')
-        if counts[0]!=counts[1]:raise RuntimeError('Live rows changed since snapshot or restored count differs: '+table)
+        if counts[0]!=counts[1]:
+            if table in {'traffic_logs','system_logs','admin_pin_audit'} and int(counts[1])>=int(counts[0]):append_only_drift[table]=int(counts[1])-int(counts[0])
+            else:raise RuntimeError('Business rows changed since snapshot or restored count differs: '+table)
         compared+=1
-    result={'checked_at':datetime.now(timezone.utc).isoformat(),'status':'passed','snapshot':Path(path).name,'checksum_verified':True,'gzip_verified':True,'tables_compared':compared,'all_row_counts_match':True,'disposable_database_removed':False}
+    result={'checked_at':datetime.now(timezone.utc).isoformat(),'status':'passed','snapshot':Path(path).name,'checksum_verified':True,'gzip_verified':True,'tables_compared':compared,'all_business_row_counts_match':True,'live_append_only_drift':append_only_drift,'disposable_database_removed':False}
 finally:
     if created:sql(f'DROP DATABASE `{name}`')
 result['disposable_database_removed']=True
