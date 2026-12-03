@@ -2,7 +2,6 @@
 require_once __DIR__ . "/../app/db.php";
 require_once __DIR__ . "/../app/security.php";
 require_once __DIR__ . "/../app/admin_finance_tools.php";
-require_once __DIR__.'/../app/checkout.php';
 header("Content-Type: application/json");
 $actor = requireRole(["super", "store_manager"], $pdo);
 try {
@@ -18,13 +17,25 @@ try {
             sendResponse(
                 true,
                 "Return details loaded.",
-                ["order" => $order, "items" => adminReturnLines($pdo, $id)] +
-                    adminReturnEligibility($order),
+                [
+                    "order" => $order,
+                    "items" => adminReturnLines(
+                        $pdo,
+                        $id,
+                        isset($_GET["return_id"])
+                            ? adminWholeNumber(
+                                $_GET["return_id"],
+                                "Return ID",
+                                1,
+                            )
+                            : null,
+                    ),
+                ] + adminReturnEligibility($order),
             );
         }
         $rows = $pdo
             ->query(
-                "SELECT r.*,COALESCE(u.name,'Walk-in customer') customer_name,p.name product_name,p.product_code FROM order_returns r JOIN orders o ON o.id=r.order_id LEFT JOIN users u ON u.id=o.user_id JOIN products p ON p.id=r.product_id ORDER BY r.id DESC LIMIT 500",
+                "SELECT r.*,COALESCE(u.name,'Walk-in customer') customer_name,p.name product_name,p.product_code,oi.variant_sku,oi.selected_color,oi.selected_attributes FROM order_returns r JOIN orders o ON o.id=r.order_id LEFT JOIN users u ON u.id=o.user_id JOIN products p ON p.id=r.product_id LEFT JOIN order_items oi ON oi.id=r.order_item_id AND oi.order_id=r.order_id ORDER BY r.id DESC LIMIT 500",
             )
             ->fetchAll(PDO::FETCH_ASSOC);
         foreach ($rows as &$r) {
@@ -89,33 +100,19 @@ try {
                 "Only delivered orders within the return window are eligible.",
             );
         }
-        $items = $data["items"] ?? [];
-        if (!is_array($items) || !$items || count($items) > 100) {
-            throw new InvalidArgumentException("Select return items.");
-        }
-        $available = [];
-        foreach (adminReturnLines($pdo, $orderId) as $line) {
-            $available[$line["product_id"]] = $line["returnable_qty"];
-        }
-        $quantities = [];
-        foreach ($items as $line) {
-            $pid = adminWholeNumber($line["product_id"] ?? 0, "Product ID", 1);
-            $qty = adminWholeNumber($line["quantity"] ?? 0, "Quantity", 1);
-            $quantities[$pid] = ($quantities[$pid] ?? 0) + $qty;
-        }
-        ksort($quantities);
-        foreach ($quantities as $pid => $qty) {
-            if ($qty > ($available[$pid] ?? 0)) {
-                throw new InvalidArgumentException(
-                    "A return quantity exceeds the remaining purchased quantity. Refresh this order.",
-                );
-            }
+        $selected = adminSelectReturnLines(
+            $pdo,
+            $orderId,
+            $data["items"] ?? [],
+        );
+        foreach ($selected as $line) {
             $pdo->prepare(
-                "INSERT INTO order_returns(order_id,product_id,quantity,reason,status,processed_by,resolution_note,resolved_at,restock) VALUES (?,?,?,?,'processed',?,?,NOW(),?)",
+                "INSERT INTO order_returns(order_id,product_id,order_item_id,quantity,reason,status,processed_by,resolution_note,resolved_at,restock) VALUES (?,?,?,?,?,'processed',?,?,NOW(),?)",
             )->execute([
                 $orderId,
-                $pid,
-                $qty,
+                $line["product_id"],
+                $line["order_item_id"],
+                $line["quantity"],
                 $note,
                 $actor,
                 $note,
@@ -123,10 +120,7 @@ try {
             ]);
             $ids[] = (int) $pdo->lastInsertId();
             if ($restock) {
-                restockOrderVariant($pdo,(int)$orderId,(int)$pid,(int)$qty);
-                $pdo->prepare(
-                    "UPDATE products SET stock_quantity=stock_quantity+?,version=COALESCE(version,0)+1 WHERE id=?",
-                )->execute([$qty, $pid]);
+                adminRestockReturnLine($pdo, $line);
             }
         }
     } else {
@@ -145,37 +139,45 @@ try {
                 "Only delivered goods can be approved for a physical return.",
             );
         }
+        $identified = null;
         if ($action === "approve") {
-            $st = $pdo->prepare(
-                "SELECT SUM(quantity) FROM order_items WHERE order_id=? AND product_id=?",
-            );
-            $st->execute([$orderId, $row["product_id"]]);
-            $purchased = (int) $st->fetchColumn();
-            $st = $pdo->prepare(
-                "SELECT COALESCE(SUM(quantity),0) FROM order_returns WHERE order_id=? AND product_id=? AND status!='rejected'",
-            );
-            $st->execute([$orderId, $row["product_id"]]);
-            if ((int) $st->fetchColumn() > $purchased) {
+            $selectedId =
+                $data["order_item_id"] ?? ($row["order_item_id"] ?? null);
+            if (
+                $row["order_item_id"] &&
+                (string) $selectedId !== (string) $row["order_item_id"]
+            ) {
                 throw new InvalidArgumentException(
-                    "Return requests exceed purchased quantity. Reject the excess request before approving.",
+                    "The request already identifies a different purchased variant.",
                 );
             }
+            $choice = [
+                "product_id" => $row["product_id"],
+                "quantity" => $row["quantity"],
+            ];
+            if ($selectedId !== null) {
+                $choice["order_item_id"] = $selectedId;
+            }
+            $identified = adminSelectReturnLines(
+                $pdo,
+                $orderId,
+                [$choice],
+                (int) $returnId,
+            )[0];
         }
         $status = $action === "approve" ? "processed" : "rejected";
         $pdo->prepare(
-            "UPDATE order_returns SET status=?,processed_by=?,resolution_note=?,resolved_at=NOW(),restock=? WHERE id=?",
+            "UPDATE order_returns SET status=?,processed_by=?,resolution_note=?,resolved_at=NOW(),restock=?,order_item_id=COALESCE(?,order_item_id) WHERE id=?",
         )->execute([
             $status,
             $actor,
             $note,
             (int) ($action === "approve" && $restock),
+            $identified["order_item_id"] ?? null,
             $returnId,
         ]);
         if ($action === "approve" && $restock) {
-            restockOrderVariant($pdo,(int)$orderId,(int)$row["product_id"],(int)$row["quantity"]);
-            $pdo->prepare(
-                "UPDATE products SET stock_quantity=stock_quantity+?,version=COALESCE(version,0)+1 WHERE id=?",
-            )->execute([$row["quantity"], $row["product_id"]]);
+            adminRestockReturnLine($pdo, $identified);
         }
         $ids = [$returnId];
     }

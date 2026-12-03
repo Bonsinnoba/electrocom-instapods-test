@@ -81,29 +81,202 @@ function adminOrderId(mixed $value): int
         1,
     );
 }
-function adminReturnLines(PDO $pdo, int $orderId): array
-{
-    $st = $pdo->prepare(
-        "SELECT oi.product_id,SUM(oi.quantity) purchased_qty,MIN(oi.price_at_purchase) price_at_purchase,p.name product_name,p.product_code FROM order_items oi JOIN products p ON p.id=oi.product_id WHERE oi.order_id=? GROUP BY oi.product_id,p.name,p.product_code",
+function adminReturnLines(
+    PDO $pdo,
+    int $orderId,
+    ?int $excludeReturnId = null,
+): array {
+    $q = $pdo->prepare(
+        "SELECT oi.id order_item_id,oi.product_id,oi.quantity purchased_qty,oi.price_at_purchase,oi.variant_id,oi.variant_sku,oi.selected_attributes,oi.selected_color,p.name product_name,p.product_code FROM order_items oi JOIN products p ON p.id=oi.product_id WHERE oi.order_id=? ORDER BY oi.id",
     );
-    $st->execute([$orderId]);
-    $items = $st->fetchAll(PDO::FETCH_ASSOC);
-    $st = $pdo->prepare(
-        "SELECT product_id,SUM(quantity) total FROM order_returns WHERE order_id=? AND status!='rejected' GROUP BY product_id",
+    $q->execute([$orderId]);
+    $lines = $q->fetchAll(PDO::FETCH_ASSOC);
+    $q = $pdo->prepare(
+        "SELECT id,product_id,order_item_id,quantity FROM order_returns WHERE order_id=? AND status!='rejected'",
     );
-    $st->execute([$orderId]);
-    $returned = [];
-    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
-        $returned[$r["product_id"]] = (int) $r["total"];
+    $q->execute([$orderId]);
+    $exact = [];
+    $used = [];
+    $purchased = [];
+    foreach ($lines as $line) {
+        $purchased[$line["product_id"]] =
+            ($purchased[$line["product_id"]] ?? 0) +
+            (int) $line["purchased_qty"];
     }
-    foreach ($items as &$item) {
-        $item["already_returned"] = $returned[$item["product_id"]] ?? 0;
-        $item["returnable_qty"] = max(
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        if ($excludeReturnId !== null && (int) $r["id"] === $excludeReturnId) {
+            continue;
+        }
+        $used[$r["product_id"]] =
+            ($used[$r["product_id"]] ?? 0) + (int) $r["quantity"];
+        if ($r["order_item_id"]) {
+            $exact[$r["order_item_id"]] =
+                ($exact[$r["order_item_id"]] ?? 0) + (int) $r["quantity"];
+        }
+    }
+    foreach ($lines as &$line) {
+        $line["already_returned"] = $exact[$line["order_item_id"]] ?? 0;
+        $line["product_returnable_qty"] = max(
             0,
-            (int) $item["purchased_qty"] - $item["already_returned"],
+            $purchased[$line["product_id"]] - ($used[$line["product_id"]] ?? 0),
+        );
+        $line["returnable_qty"] = min(
+            max(0, (int) $line["purchased_qty"] - $line["already_returned"]),
+            $line["product_returnable_qty"],
+        );
+        $parts = [
+            $line["product_name"],
+            $line["variant_sku"],
+            $line["selected_color"],
+        ];
+        $attributes = json_decode($line["selected_attributes"] ?? "null", true);
+        if (is_array($attributes)) {
+            foreach ($attributes as $k => $v) {
+                if (is_scalar($v)) {
+                    $parts[] = $k . ": " . $v;
+                }
+            }
+        }
+        $line["line_label"] = implode(
+            " · ",
+            array_filter($parts, fn($v) => is_string($v) && $v !== ""),
         );
     }
-    return $items;
+    unset($line);
+    return $lines;
+}
+/** Resolve only purchased lines; product-only legacy input is unambiguous for one line. */
+function adminSelectReturnLines(
+    PDO $pdo,
+    int $orderId,
+    mixed $items,
+    ?int $excludeReturnId = null,
+): array {
+    if (
+        !is_array($items) ||
+        !$items ||
+        !array_is_list($items) ||
+        count($items) > 100
+    ) {
+        throw new InvalidArgumentException("Select return items.");
+    }
+    $lines = adminReturnLines($pdo, $orderId, $excludeReturnId);
+    $selected = [];
+    foreach ($items as $input) {
+        if (!is_array($input)) {
+            throw new InvalidArgumentException("Invalid return line.");
+        }
+        $qty = adminWholeNumber($input["quantity"] ?? 0, "Quantity", 1);
+        $id = isset($input["order_item_id"])
+            ? adminWholeNumber($input["order_item_id"], "Order line", 1)
+            : null;
+        $pid = isset($input["product_id"])
+            ? adminWholeNumber($input["product_id"], "Product ID", 1)
+            : null;
+        $matches = array_values(
+            array_filter(
+                $lines,
+                fn($l) => $id !== null
+                    ? (int) $l["order_item_id"] === $id
+                    : $pid !== null && (int) $l["product_id"] === $pid,
+            ),
+        );
+        if (count($matches) !== 1) {
+            throw new InvalidArgumentException(
+                "Select the exact purchased variant or order line.",
+            );
+        }
+        $line = $matches[0];
+        if ($pid !== null && (int) $line["product_id"] !== $pid) {
+            throw new InvalidArgumentException(
+                "The return line does not match this product.",
+            );
+        }
+        $key = (int) $line["order_item_id"];
+        $sum = ($selected[$key]["quantity"] ?? 0) + $qty;
+        if ($sum > (int) $line["returnable_qty"]) {
+            throw new InvalidArgumentException(
+                "Return quantity exceeds the remaining purchased quantity for this variant.",
+            );
+        }
+        $selected[$key] = $line + ["quantity" => $sum];
+        $selected[$key]["quantity"] = $sum;
+    }
+    $totals = [];
+    foreach ($selected as $line) {
+        $pid = $line["product_id"];
+        $totals[$pid] = ($totals[$pid] ?? 0) + $line["quantity"];
+        if ($totals[$pid] > $line["product_returnable_qty"]) {
+            throw new InvalidArgumentException(
+                "Return quantities exceed the product balance, including earlier unassigned requests.",
+            );
+        }
+    }
+    ksort($selected);
+    return array_values($selected);
+}
+function adminRestockReturnLine(PDO $pdo, array $line): void
+{
+    $q = $pdo->prepare("SELECT id FROM products WHERE id=? FOR UPDATE");
+    $q->execute([$line["product_id"]]);
+    if (!$q->fetchColumn()) {
+        throw new InvalidArgumentException(
+            "The purchased product is unavailable for restocking.",
+        );
+    }
+    if (!empty($line["variant_id"])) {
+        $catalog = $pdo->prepare(
+            "SELECT sku,attributes FROM product_variants WHERE id=? AND product_id=? FOR UPDATE",
+        );
+        $catalog->execute([$line["variant_id"], $line["product_id"]]);
+        $variant = $catalog->fetch(PDO::FETCH_ASSOC);
+        $canonical = function ($value) use (&$canonical) {
+            if (!is_array($value)) {
+                return $value;
+            }
+            if (!array_is_list($value)) {
+                ksort($value);
+            }
+            foreach ($value as &$child) {
+                $child = $canonical($child);
+            }
+            return $value;
+        };
+        $snapshot = $line["selected_attributes"] ?? null;
+        if (
+            !$variant ||
+            (!empty($line["variant_sku"]) &&
+                $variant["sku"] !== $line["variant_sku"]) ||
+            ($snapshot !== null &&
+                json_encode($canonical(json_decode($snapshot, true))) !==
+                    json_encode(
+                        $canonical(
+                            json_decode($variant["attributes"] ?? "null", true),
+                        ),
+                    ))
+        ) {
+            throw new InvalidArgumentException(
+                "The catalog variant identity changed after purchase. Keep the received goods quarantined for inventory review.",
+            );
+        }
+
+        $q = $pdo->prepare(
+            "UPDATE product_variants SET stock_quantity=stock_quantity+? WHERE id=? AND product_id=?",
+        );
+        $q->execute([
+            $line["quantity"],
+            $line["variant_id"],
+            $line["product_id"],
+        ]);
+        if ($q->rowCount() !== 1) {
+            throw new InvalidArgumentException(
+                "The purchased variant is unavailable for restocking. Keep these goods quarantined.",
+            );
+        }
+    }
+    $pdo->prepare(
+        "UPDATE products SET stock_quantity=stock_quantity+?,version=COALESCE(version,0)+1 WHERE id=?",
+    )->execute([$line["quantity"], $line["product_id"]]);
 }
 function adminReturnEligibility(array $order): array
 {
@@ -121,28 +294,38 @@ function adminReturnEligibility(array $order): array
 function adminRefundQuote(PDO $pdo, array $order): array
 {
     $st = $pdo->prepare(
-        "SELECT product_id,SUM(quantity) quantity,SUM(quantity*price_at_purchase) value FROM order_items WHERE order_id=? GROUP BY product_id",
+        "SELECT id,product_id,quantity,price_at_purchase FROM order_items WHERE order_id=? ORDER BY price_at_purchase,id",
     );
     $st->execute([$order["id"]]);
     $lines = $st->fetchAll(PDO::FETCH_ASSOC);
-    $subtotal = 0;
-    foreach ($lines as $l) {
-        $subtotal += (float) $l["value"];
-    }
     $st = $pdo->prepare(
-        "SELECT product_id,SUM(quantity) quantity FROM order_returns WHERE order_id=? AND status IN ('processed','inspected') GROUP BY product_id",
+        "SELECT product_id,order_item_id,quantity FROM order_returns WHERE order_id=? AND status IN ('processed','inspected')",
     );
     $st->execute([$order["id"]]);
-    $returned = [];
+    $exact = [];
+    $legacy = [];
     foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
-        $returned[$r["product_id"]] = (int) $r["quantity"];
+        if ($r["order_item_id"]) {
+            $exact[$r["order_item_id"]] =
+                ($exact[$r["order_item_id"]] ?? 0) + (int) $r["quantity"];
+        } else {
+            $legacy[$r["product_id"]] =
+                ($legacy[$r["product_id"]] ?? 0) + (int) $r["quantity"];
+        }
     }
+    $subtotal = 0;
     $value = 0;
     foreach ($lines as $l) {
-        $value +=
-            (min((int) $l["quantity"], $returned[$l["product_id"]] ?? 0) *
-                (float) $l["value"]) /
-            max(1, (int) $l["quantity"]);
+        $qty = (int) $l["quantity"];
+        $price = (float) $l["price_at_purchase"];
+        $subtotal += $qty * $price;
+        $identified = min($qty, $exact[$l["id"]] ?? 0);
+        $unknown = min($qty - $identified, $legacy[$l["product_id"]] ?? 0);
+        $legacy[$l["product_id"]] = max(
+            0,
+            ($legacy[$l["product_id"]] ?? 0) - $unknown,
+        );
+        $value += ($identified + $unknown) * $price;
     }
     $paid = (int) round((float) $order["total_amount"] * 100);
     $ceiling = min(

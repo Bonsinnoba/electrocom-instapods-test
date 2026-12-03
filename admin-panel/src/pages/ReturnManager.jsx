@@ -329,15 +329,14 @@ export default function ReturnManager() {
       else lookup(id);
     }
   }, [params, lookup]);
-  const review = (row, kind) => {
-    setModal({ kind, row });
-    setDraft({
-      reason: "",
-      restock: false,
-      received_confirmed: false,
-      key: crypto.randomUUID(),
-    });
-    setEditError("");
+  const review = async (row, kind) => {
+    setBusy(true); setEditError('');
+    try {
+      const detail = kind === 'approve' ? (await adminToolRequest(`/admin_returns.php?order_id=${row.order_id}&return_id=${row.id}`)).data : {};
+      setModal({ kind, row, ...detail });
+      const candidates = detail.items?.filter(i => Number(i.product_id) === Number(row.product_id)) || [];
+      setDraft({ reason: '', restock: false, received_confirmed: false, order_item_id: row.order_item_id || (candidates.length === 1 ? candidates[0].order_item_id : ''), key: crypto.randomUUID() });
+    } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
   const save = async () => {
     setBusy(true);
@@ -354,8 +353,8 @@ export default function ReturnManager() {
         payload.order_id = modal.order.id;
         payload.items = Object.entries(draft.quantities)
           .filter(([, q]) => Number(q) > 0)
-          .map(([id, q]) => ({ product_id: Number(id), quantity: Number(q) }));
-      } else payload.return_id = modal.row.id;
+          .map(([id, q]) => ({ ...(id.startsWith('product-') ? { product_id: Number(id.slice(8)) } : { order_item_id: Number(id) }), quantity: Number(q) }));
+      } else { payload.return_id = modal.row.id; if (draft.order_item_id) payload.order_item_id = Number(draft.order_item_id); }
       const r = await adminToolRequest("/admin_returns.php", payload);
       setModal(
         modal.kind === "reject"
@@ -460,7 +459,7 @@ export default function ReturnManager() {
                         <small>{r.order_display_id}</small>
                       </td>
                       <td>
-                        {r.quantity} × {r.product_name}
+                        {r.quantity} × {r.product_name}{r.variant_sku ? ` · ${r.variant_sku}` : ''}{r.selected_color ? ` · ${r.selected_color}` : ''}
                         <small>{r.reason}</small>
                       </td>
                       <td>{r.customer_name}</td>
@@ -559,6 +558,7 @@ export default function ReturnManager() {
                     busy ||
                     draft.reason.trim().length < 5 ||
                     (modal.kind !== "reject" && !draft.received_confirmed) ||
+                    (modal.kind === "approve" && modal.items?.some(i => Number(i.product_id) === Number(modal.row.product_id) && i.order_item_id) && !draft.order_item_id) ||
                     (modal.kind === "create" &&
                       (!modal.eligible ||
                         !Object.values(draft.quantities).some(
@@ -585,27 +585,27 @@ export default function ReturnManager() {
                     : "This order is not eligible for a new physical return."}
                 </p>
                 {modal.items.map((i) => (
-                  <div className="tool-pick-row" key={i.product_id}>
+                  <div className="tool-pick-row" key={i.order_item_id ?? `product-${i.product_id}`}>
                     <div>
-                      <strong>{i.product_name}</strong>
+                      <strong>{i.line_label || i.product_name}</strong>
                       <small>
                         {i.returnable_qty} remaining of {i.purchased_qty}{" "}
                         purchased
                       </small>
                     </div>
-                    <Field label={`Return quantity for ${i.product_name}`}>
+                    <Field label={`Return quantity for ${i.line_label || i.product_name}`}>
                       <input
                         type="number"
                         min={0}
                         max={i.returnable_qty}
                         step={1}
-                        value={draft.quantities[i.product_id] ?? 0}
+                        value={draft.quantities[i.order_item_id ?? `product-${i.product_id}`] ?? 0}
                         onChange={(e) =>
                           setDraft({
                             ...draft,
                             quantities: {
                               ...draft.quantities,
-                              [i.product_id]: e.target.value,
+                              [i.order_item_id ?? `product-${i.product_id}`]: e.target.value,
                             },
                           })
                         }
@@ -622,6 +622,17 @@ export default function ReturnManager() {
                 <br />
                 {modal.row.reason}
               </p>
+            )}
+            {modal.kind === 'approve' && modal.items?.some(i => Number(i.product_id) === Number(modal.row.product_id) && i.order_item_id) && (
+              <Field label="Purchased variant received">
+                <select value={draft.order_item_id || ''} disabled={Boolean(modal.row.order_item_id)} onChange={e => setDraft({ ...draft, order_item_id: e.target.value })}>
+                  <option value="">Select the inspected order line</option>
+                  {modal.items.filter(i => Number(i.product_id) === Number(modal.row.product_id)).map(i => <option key={i.order_item_id} value={i.order_item_id} disabled={Number(i.returnable_qty) < Number(modal.row.quantity)}>{i.line_label || i.product_name} — {i.returnable_qty} available to return</option>)}
+                </select>
+              </Field>
+            )}
+            {modal.kind === 'approve' && !modal.row.order_item_id && modal.items?.filter(i => Number(i.product_id) === Number(modal.row.product_id)).every(i => Number(i.returnable_qty) < Number(modal.row.quantity)) && (
+              <p className="tool-note">This older request cannot fit one purchased line. Reject it with an explanation, then use the order lookup to record the inspected variants separately. The original request remains in the history.</p>
             )}
             <Field
               label={

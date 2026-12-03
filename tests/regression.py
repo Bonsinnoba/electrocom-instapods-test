@@ -181,7 +181,7 @@ class Regression(unittest.TestCase):
         self.sql("UPDATE products SET category='Sensors',product_code='SKU-' || id,colors='[]',gallery='[]',included='[]',specs='{}'")
         self.sql('CREATE TABLE product_variants (id INTEGER PRIMARY KEY,product_id INTEGER,sku TEXT,attributes TEXT,price_modifier NUMERIC,stock_quantity INTEGER,image_url TEXT)')
         self.sql("CREATE TABLE order_missing_items (id INTEGER PRIMARY KEY,order_id INTEGER,product_id INTEGER,product_name TEXT,qty_missing INTEGER,reason TEXT,reported_by INTEGER,status TEXT DEFAULT 'open')")
-        self.sql("CREATE TABLE order_returns (id INTEGER PRIMARY KEY,order_id INTEGER,product_id INTEGER,quantity INTEGER,reason TEXT,status TEXT DEFAULT 'processed',processed_by INTEGER,resolution_note TEXT,resolved_at TEXT,restock INTEGER DEFAULT 1,source_report_id INTEGER UNIQUE,created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+        self.sql("CREATE TABLE order_returns (id INTEGER PRIMARY KEY,order_id INTEGER,product_id INTEGER,order_item_id INTEGER,quantity INTEGER,reason TEXT,status TEXT DEFAULT 'processed',processed_by INTEGER,resolution_note TEXT,resolved_at TEXT,restock INTEGER DEFAULT 1,source_report_id INTEGER UNIQUE,created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
 
 
     def tool_post(self,path,body,user=2):
@@ -1742,6 +1742,99 @@ class Regression(unittest.TestCase):
         self.assertEqual(retry('ec-refund-exact')[0],200)
         self.assertEqual(retry('ec-refund-exact',7500,'refund.failed')[0],400)
         self.assertEqual(self.sql('SELECT status FROM refunds WHERE id=7')[0][0],'processed')
+
+    def variant_return_fixture(self):
+        self.finance_fixture()
+        self.sql('DELETE FROM order_items WHERE order_id=10')
+        self.sql("INSERT INTO product_variants(id,product_id,sku,attributes,price_modifier,stock_quantity) VALUES(501,1,'SENSOR-PRO','{\"grade\":\"Pro\"}',20,1),(502,1,'SENSOR-LITE','{\"grade\":\"Lite\"}',-20,1)")
+        self.sql("INSERT INTO order_items(id,order_id,product_id,quantity,price_at_purchase,variant_id,variant_sku) VALUES(101,10,1,1,120,501,'SENSOR-PRO'),(102,10,1,1,80,502,'SENSOR-LITE')")
+        self.sql('UPDATE orders SET total_amount=180 WHERE id=10')
+        self.sql('UPDATE products SET stock_quantity=8 WHERE id=1')
+
+    def test_exact_variant_return_reserves_identifies_and_restocks_once(self):
+        self.variant_return_fixture()
+        body={'order_id':10,'items':[{'order_item_id':101,'quantity':1}],'reason':'Pro sensor received with damaged connector','idempotency_key':'customer-variant-return'}
+        self.assertEqual(self.tool_post('customer_return_request.php',{**body,'items':[{'product_id':1,'quantity':1}]},1)[0],409)
+        self.assertEqual(self.tool_post('customer_return_request.php',{**body,'items':[{'order_item_id':999,'quantity':1}]},1)[0],409)
+        self.assertEqual(self.tool_post('customer_return_request.php',body,3)[0],409)
+        status,result=self.tool_post('customer_return_request.php',body,1);self.assertEqual(status,200,result);rid=result['data']['return_ids'][0]
+        self.assertEqual(self.tool_post('customer_return_request.php',body,1)[0],200)
+        self.assertEqual(self.sql('SELECT order_item_id,quantity FROM order_returns'),[(101,1)])
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],8)
+        self.assertEqual(self.tool_post('customer_return_request.php',{**body,'idempotency_key':'another'},1)[0],409)
+        approval={'action':'approve','return_id':rid,'order_item_id':101,'received_confirmed':True,'restock':True,'reason':'Inspected correct Pro variant, safe to resell','idempotency_key':'inspected-pro-return'}
+        self.assertEqual(self.tool_post('admin_returns.php',{**approval,'order_item_id':102})[0],409)
+        self.assertEqual(self.tool_post('admin_returns.php',approval,6)[0],403)
+        self.assertEqual(self.tool_post('admin_returns.php',approval)[0],200)
+        self.assertEqual(self.tool_post('admin_returns.php',approval)[0],200)
+        self.assertEqual(self.sql('SELECT id,stock_quantity FROM product_variants ORDER BY id'),[(501,2),(502,1)])
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],9)
+        quote=json.loads(self.request('/api/admin_refund.php?order_id=10',user=2)[1])['data']
+        self.assertEqual(quote['confirmed_return_value'],108)
+
+    def test_legacy_variant_request_needs_inspector_identity_and_preserves_other_requests(self):
+        self.variant_return_fixture()
+        self.sql("INSERT INTO order_returns(id,order_id,product_id,quantity,reason,status,restock) VALUES(7,10,1,1,'Old unspecified variant request','pending',0)")
+        self.sql("INSERT INTO order_returns(id,order_id,product_id,order_item_id,quantity,reason,status,restock) VALUES(8,10,1,102,1,'Separate Lite request','pending',0)")
+        body={'action':'approve','return_id':7,'received_confirmed':True,'restock':False,'reason':'Pro sensor identified and quarantined'}
+        self.assertEqual(self.finance_post('admin_returns.php',body)[0],409)
+        self.assertEqual(self.finance_post('admin_returns.php',{**body,'order_item_id':102})[0],409)
+        self.assertEqual(self.finance_post('admin_returns.php',{**body,'order_item_id':101})[0],200)
+        self.assertEqual(self.sql('SELECT id,order_item_id,status FROM order_returns ORDER BY id'),[(7,101,'processed'),(8,102,'pending')])
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],8)
+        self.assertEqual(json.loads(self.request('/api/admin_refund.php?order_id=10',user=2)[1])['data']['confirmed_return_value'],108)
+
+    def test_variant_return_missing_catalog_rolls_back_and_legacy_refunds_are_conservative(self):
+        self.variant_return_fixture()
+        body={'action':'create','order_id':10,'items':[{'order_item_id':101,'quantity':1}],'received_confirmed':True,'restock':True,'reason':'Resellable goods inspected'}
+        self.sql("UPDATE product_variants SET sku='REASSIGNED' WHERE id=501")
+        self.assertEqual(self.finance_post('admin_returns.php',body)[0],409)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM order_returns')[0][0],0)
+        self.sql('DELETE FROM product_variants WHERE id=501')
+        self.assertEqual(self.finance_post('admin_returns.php',body)[0],409)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM order_returns')[0][0],0)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],8)
+        self.assertEqual(self.finance_post('admin_returns.php',{**body,'restock':False})[0],200)
+        self.assertEqual(self.sql('SELECT order_item_id,restock FROM order_returns'),[(101,0)])
+        self.sql("DELETE FROM order_returns")
+        self.sql("INSERT INTO order_returns(order_id,product_id,quantity,status,reason) VALUES(10,1,1,'processed','Historical unassigned receipt')")
+        self.assertEqual(json.loads(self.request('/api/admin_refund.php?order_id=10',user=2)[1])['data']['confirmed_return_value'],72)
+
+    def test_customer_staff_journey_checkout_to_inspection_handover_return_and_cash_refund(self):
+        self.picking_fixture();self.sql("UPDATE orders SET status='cancelled'")
+        self.add_coupon(value=10)
+        self.sql("INSERT INTO product_variants(id,product_id,sku,attributes,price_modifier,stock_quantity) VALUES(501,1,'SENSOR-PRO','{}',20,2),(502,1,'SENSOR-STD','{}',0,2)")
+        order=self.checkout(items=[{'id':1,'variant_id':501,'quantity':1},{'id':1,'variant_id':502,'quantity':1}],coupon_code='ADMIN10')
+        oid=order['order_id'];self.assertEqual(self.sql('SELECT total_amount,status FROM orders WHERE id=?',(oid,))[0],(198,'pending'))
+        self.sql('UPDATE test_gateway SET amount=19800')
+        status,text,_=self.request('/api/verify_payment.php','POST',{'reference':order['payment_reference'],'order_id':oid});self.assertEqual(status,200,text)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],8)
+        self.assertEqual(self.picking_post('availability',order=None,mode='start')[0],200)
+        self.assertEqual(self.picking_post('accept',order=oid)[0],200)
+        lines=[{'line_id':i,'quantity':q} for i,q in self.sql('SELECT id,quantity FROM order_items WHERE order_id=? ORDER BY id',(oid,))]
+        self.assertEqual(self.picking_post('submit',order=oid,lines=lines)[0],200)
+        self.assertEqual(self.picking_post('claim_inspection',order=oid)[0],409)
+        self.assertEqual(self.picking_post('claim_inspection',order=oid,user=2)[0],200)
+        self.assertEqual(self.picking_post('pack',order=oid,user=2,reviewed=True)[0],409)
+        self.assertEqual(self.picking_post('inspect',order=oid,user=2,reviewed=True,reason='Independently checked both sensor variants and quantities',lines=lines)[0],200)
+        self.assertEqual(self.picking_post('pack',order=oid,user=2,reviewed=True)[0],200)
+        self.assertEqual(self.picking_post('dispatch',order=oid,user=2,reviewed=True)[0],200)
+        otp=self.sql('SELECT delivery_otp FROM orders WHERE id=?',(oid,))[0][0]
+        self.assertEqual(self.tool_post('admin_orders.php',{'action':'verify_delivery','id':oid,'otp':'wrong'})[0],400)
+        status,result=self.tool_post('admin_orders.php',{'action':'verify_delivery','id':oid,'otp':otp});self.assertEqual(status,200,result)
+        progress=json.loads(self.request('/api/orders.php?order_id='+str(oid))[1])['data']['progress'];self.assertEqual(progress['current'],'delivered')
+        choices=json.loads(self.request('/api/customer_return_request.php?select_items=1&order_id='+str(oid))[1])['data']['items']
+        premium=next(l for l in choices if l['variant_sku']=='SENSOR-PRO')
+        request={'order_id':oid,'items':[{'order_item_id':premium['order_item_id'],'quantity':1}],'reason':'Pro connector failed after collection'}
+        status,result=self.tool_post('customer_return_request.php',request,1);self.assertEqual(status,200,result);rid=result['data']['return_ids'][0]
+        approval={'action':'approve','return_id':rid,'order_item_id':premium['order_item_id'],'received_confirmed':True,'restock':False,'reason':'Fault confirmed, Pro sensor quarantined','idempotency_key':'journey-inspection'}
+        self.assertEqual(self.tool_post('admin_returns.php',approval)[0],200)
+        self.sql("INSERT INTO pos_shifts(id,cashier_id,status,opening_cash) VALUES(1,2,'open',500)")
+        refund={'order_id':oid,'amount':108,'method':'cash','note':'Inspected Pro return paid in cash','idempotency_key':'journey-cash-refund'}
+        self.assertEqual(self.tool_post('admin_refund.php',refund)[0],200);self.assertEqual(self.tool_post('admin_refund.php',refund)[0],200)
+        self.assertEqual(self.sql("SELECT COUNT(*),SUM(amount) FROM pos_ledger WHERE transaction_type='refund'")[0],(1,108))
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],8)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM product_variants ORDER BY id'),[(1,),(1,)])
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()

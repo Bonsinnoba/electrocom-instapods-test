@@ -6,6 +6,23 @@ header("Content-Type: application/json");
 $actor = authenticate($pdo);
 try {
     if ($_SERVER["REQUEST_METHOD"] === "GET") {
+        if (($_GET["select_items"] ?? "") === "1") {
+            $id = adminOrderId($_GET["order_id"] ?? "");
+            $q = $pdo->prepare(
+                "SELECT id,status,order_type,created_at,delivered_at FROM orders WHERE id=? AND user_id=?",
+            );
+            $q->execute([$id, $actor]);
+            $order = $q->fetch(PDO::FETCH_ASSOC);
+            if (!$order) {
+                sendResponse(false, "Order not found.", null, 404);
+            }
+            sendResponse(
+                true,
+                "Purchased return lines loaded.",
+                ["id" => $id, "items" => adminReturnLines($pdo, $id)] +
+                    adminReturnEligibility($order),
+            );
+        }
         $where = "o.user_id=?";
         $args = [$actor];
         if (isset($_GET["order_id"])) {
@@ -13,7 +30,7 @@ try {
             $args[] = adminOrderId($_GET["order_id"]);
         }
         $st = $pdo->prepare(
-            "SELECT r.*,p.name product_name FROM order_returns r JOIN orders o ON o.id=r.order_id JOIN products p ON p.id=r.product_id WHERE $where ORDER BY r.id DESC LIMIT 200",
+            "SELECT r.*,p.name product_name,oi.variant_sku,oi.selected_color FROM order_returns r JOIN orders o ON o.id=r.order_id JOIN products p ON p.id=r.product_id LEFT JOIN order_items oi ON oi.id=r.order_item_id AND oi.order_id=r.order_id WHERE $where ORDER BY r.id DESC LIMIT 200",
         );
         $st->execute($args);
         sendResponse(true, "Requests loaded.", $st->fetchAll(PDO::FETCH_ASSOC));
@@ -34,14 +51,7 @@ try {
     if (!is_array($items) || !$items || count($items) > 100) {
         throw new InvalidArgumentException("Select return items.");
     }
-    $quantities = [];
-    foreach ($items as $line) {
-        $pid = adminWholeNumber($line["product_id"] ?? 0, "Product ID", 1);
-        $qty = adminWholeNumber($line["quantity"] ?? 0, "Quantity", 1);
-        $quantities[$pid] = ($quantities[$pid] ?? 0) + $qty;
-    }
-    ksort($quantities);
-    $hash = hash("sha256", json_encode([$orderId, $quantities, $reason]));
+    $hash = hash("sha256", json_encode([$orderId, $items, $reason]));
     $key = isset($data["idempotency_key"]) ? adminOperationKey($data) : $hash;
     $pdo->beginTransaction();
     $st = $pdo->prepare(
@@ -69,20 +79,18 @@ try {
             "This order is outside its return eligibility window.",
         );
     }
-    $available = [];
-    foreach (adminReturnLines($pdo, $orderId) as $line) {
-        $available[$line["product_id"]] = $line["returnable_qty"];
-    }
+    $selected = adminSelectReturnLines($pdo, $orderId, $items);
     $ids = [];
-    foreach ($quantities as $pid => $qty) {
-        if ($qty > ($available[$pid] ?? 0)) {
-            throw new InvalidArgumentException(
-                "Return quantity exceeds the remaining purchased quantity.",
-            );
-        }
+    foreach ($selected as $line) {
         $pdo->prepare(
-            "INSERT INTO order_returns(order_id,product_id,quantity,reason,status,restock) VALUES (?,?,?,?,'pending',0)",
-        )->execute([$orderId, $pid, $qty, $reason]);
+            "INSERT INTO order_returns(order_id,product_id,order_item_id,quantity,reason,status,restock) VALUES (?,?,?,?,?,'pending',0)",
+        )->execute([
+            $orderId,
+            $line["product_id"],
+            $line["order_item_id"],
+            $line["quantity"],
+            $reason,
+        ]);
         $ids[] = (int) $pdo->lastInsertId();
     }
     $pdo->prepare(

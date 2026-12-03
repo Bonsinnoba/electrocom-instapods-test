@@ -140,7 +140,7 @@ try {
         $lines = $st->fetchAll(PDO::FETCH_ASSOC);
         $remaining = [];
         foreach (adminReturnLines($pdo, $orderId) as $l) {
-            $remaining[$l["product_id"]] = $l["returnable_qty"];
+            $remaining[$l["product_id"]] = $l["product_returnable_qty"];
         }
         $targets =
             $choice === "cancel_order"

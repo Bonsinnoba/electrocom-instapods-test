@@ -846,3 +846,10 @@ export const fetchFlashSaleBannerSettings = async () => {
         return null;
     }
 };
+
+export const fetchReturnItems = async (orderId) => {
+    const response = await apiFetch(`${API_BASE_URL}/customer_return_request.php?select_items=1&order_id=${encodeURIComponent(orderId)}`, getFetchOptions());
+    const result = await response.json();
+    if (!response.ok || !result.success) throw new Error(result.message || 'Unable to load return items.');
+    return result.data;
+};

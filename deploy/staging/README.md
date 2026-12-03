@@ -137,3 +137,5 @@ Content/system workflow upgrades require `docker compose run --rm --no-deps app 
 Review/pickup upgrades require `docker compose run --rm --no-deps app php tools/migrate_review_pickup.php --apply` before replacing the app. See `docs/admin-review-pickup-workflows.md`. This also fixes the public business-hours whitelist and in-app campaign status display; existing campaigns are not resent.
 
 Homepage media upgrades require `docker compose run --rm --no-deps --user www-data app php tools/migrate_homepage_media.php --apply` before replacing the app container. See `docs/admin-homepage-media-workflows.md`. The migration retains saved slides/logos, publication state and ordering; legacy destructive upload/delete actions are retired.
+
+Exact-variant return upgrades require `docker compose run --rm --no-deps --user www-data app php tools/migrate_return_lines.php --apply` before replacing the app. Historical requests remain unassigned until inspected; see `docs/exact-variant-returns.md`.

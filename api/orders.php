@@ -143,7 +143,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 
             // Get items
             $itemStmt = $pdo->prepare("
-                SELECT p.name, oi.quantity as qty, oi.price_at_purchase as price, p.image_url,oi.variant_id,oi.variant_sku,oi.selected_attributes,oi.selected_color
+                SELECT oi.id order_item_id,oi.product_id,p.name, oi.quantity as qty, oi.price_at_purchase as price, p.image_url,oi.variant_id,oi.variant_sku,oi.selected_attributes,oi.selected_color
                 FROM order_items oi
                 JOIN products p ON oi.product_id = p.id
                 WHERE oi.order_id = ?

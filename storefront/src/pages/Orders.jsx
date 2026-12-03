@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Package, Truck, CheckCircle, Clock, ExternalLink, Calendar, Hash, MapPin, Loader, FileText, RotateCcw, X, XCircle } from 'lucide-react';
 import { formatDateTime } from '../utils/dateFormatter';
 import { useUser } from '../hooks/useUser';
-import { fetchOrders, downloadInvoice, requestReturn, fetchMyReturns, cancelOrder } from '../services/api';
+import { fetchOrders, fetchReturnItems, downloadInvoice, requestReturn, fetchMyReturns, cancelOrder } from '../services/api';
 import { useSettings } from '../hooks/useSettings';
 import OrderTimeline from '../components/OrderTimeline';
 import OrderTrackingModal from '../components/OrderTrackingModal';
@@ -104,10 +104,13 @@ export default function Orders() {
     setIsTrackingOpen(true);
   };
 
-  const openReturnModal = (order) => {
-    setReturnModalOrder(order);
-    setSelectedReturnItems({});
-    setReturnReason('');
+  const openReturnModal = async (order) => {
+    try {
+      const detail = await fetchReturnItems(order.id);
+      if (!detail.eligible) throw new Error('This order is outside its return window. Contact support for help.');
+      setReturnModalOrder({ ...order, ...detail });
+      setSelectedReturnItems({}); setReturnReason('');
+    } catch (error) { addToast(error.message, 'error'); }
   };
 
   const closeReturnModal = () => {
@@ -162,7 +165,7 @@ export default function Orders() {
     if (!returnModalOrder) return;
     
     const itemsPayload = Object.keys(selectedReturnItems).map(pid => ({
-      product_id: parseInt(pid, 10),
+      ...(pid.startsWith('line:') ? { order_item_id: Number(pid.slice(5)) } : { product_id: Number(pid.replace('product:', '')) }),
       quantity: selectedReturnItems[pid]
     })).filter(i => i.quantity > 0);
 
@@ -304,7 +307,7 @@ export default function Orders() {
               background: s.bg, color: s.color, borderRadius: '10px', padding: '8px 12px',
               fontSize: '12px', fontWeight: 700
             }}>
-              <div>{s.label} — {ret.product_name} × {ret.quantity}</div>
+              <div>{s.label} — {ret.product_name}{ret.variant_sku ? ` · ${ret.variant_sku}` : ''} × {ret.quantity}</div>
               {ret.status === 'rejected' && ret.resolution_note && (
                 <div style={{ fontWeight: 500, marginTop: '4px', color: 'var(--text-muted)' }}>
                   Reason: {ret.resolution_note}
@@ -465,7 +468,7 @@ export default function Orders() {
 
       {/* Return Request Modal */}
       {returnModalOrder && (
-        <div style={{
+        <div role="dialog" aria-modal="true" aria-labelledby="return-request-title" style={{
           position: 'fixed',
           inset: 0,
           background: 'rgba(0, 0, 0, 0.5)',
@@ -485,9 +488,10 @@ export default function Orders() {
             padding: '24px'
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-              <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 800 }}>Request Return</h2>
+              <h2 id="return-request-title" style={{ margin: 0, fontSize: '20px', fontWeight: 800 }}>Request Return</h2>
               <button
                 onClick={closeReturnModal}
+                aria-label="Close return request"
                 style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '8px' }}
               >
                 <X size={20} />
@@ -507,17 +511,20 @@ export default function Orders() {
               </label>
               {returnModalOrder.items && Array.isArray(returnModalOrder.items) ? (
                 returnModalOrder.items.map((item, idx) => {
-                  const pid = item.product_id || item.id;
-                  const maxQty = item.quantity || item.qty || 1;
+                  const pid = item.order_item_id ? `line:${item.order_item_id}` : `product:${item.product_id || item.id}`;
+                  const maxQty = Number(item.returnable_qty ?? item.quantity ?? item.qty ?? 1);
                   return (
                     <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px', background: 'var(--bg-main)', borderRadius: '8px', marginBottom: '8px' }}>
                       <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: 600, fontSize: '14px' }}>{item.name || item.product_name}</div>
+                        <div style={{ fontWeight: 600, fontSize: '14px' }}>{item.line_label || item.name || item.product_name}</div>
+                        {(item.variant_sku || item.selected_color) && <div>{[item.variant_sku, item.selected_color].filter(Boolean).join(' · ')}</div>}
                         <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Max: {maxQty}</div>
                       </div>
                       <input
                         type="number"
                         min="0"
+                        aria-label={`Return quantity for ${item.line_label || item.name || item.product_name}`}
+                        disabled={maxQty === 0}
                         max={maxQty}
                         value={selectedReturnItems[pid] || 0}
                         onChange={(e) => {

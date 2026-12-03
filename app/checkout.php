@@ -149,26 +149,3 @@ function availableVariantStock(
     $q->execute([$productId, $variant["id"], $parentStock < 10 ? 5 : 20]);
     return max(0, (int) $variant["stock_quantity"] - (int) $q->fetchColumn());
 }
-/** A mixed-variant return must be quarantined until its exact variant is identified. */
-function restockOrderVariant(
-    PDO $pdo,
-    int $orderId,
-    int $productId,
-    int $quantity,
-): void {
-    $q = $pdo->prepare(
-        "SELECT DISTINCT variant_id FROM order_items WHERE order_id=? AND product_id=?",
-    );
-    $q->execute([$orderId, $productId]);
-    $ids = $q->fetchAll(PDO::FETCH_COLUMN);
-    if (count($ids) > 1 && count(array_filter($ids))) {
-        throw new InvalidArgumentException(
-            "Mixed variants require quarantine and an exact variant inventory adjustment after inspection.",
-        );
-    }
-    if (count($ids) === 1 && $ids[0]) {
-        $pdo->prepare(
-            "UPDATE product_variants SET stock_quantity=stock_quantity+? WHERE id=? AND product_id=?",
-        )->execute([$quantity, $ids[0], $productId]);
-    }
-}
