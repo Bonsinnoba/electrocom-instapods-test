@@ -292,72 +292,6 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
             </div>
 
             <div className="store-product-purchase">
-            <div className="store-product-meta-line"><span>{product.category || 'Components & tools'}</span>{product.product_code && <span>Part #{product.product_code}</span>}</div>
-            <h2 className="product-title" style={{ marginBottom: '4px' }}>{product.name}</h2>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
-                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px' }}>
-                    <p className="product-price" style={{
-                      margin: 0,
-                      color: isSaleActive ? 'var(--success)' : 'inherit',
-                      fontWeight: 800
-                    }}>
-                      {formatPrice(currentPrice)}
-                    </p>
-                    {isSaleActive && (
-                      <p style={{
-                        fontSize: '16px',
-                        margin: 0,
-                        color: 'var(--text-muted)',
-                        textDecoration: 'line-through',
-                        opacity: 0.6
-                      }}>
-                        {formatPrice(basePrice + (selectedVariant ? parseFloat(selectedVariant.price_modifier) : 0))}
-                      </p>
-                    )}
-                  </div>
-                  {isSaleActive && (
-                    <div style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      marginTop: '4px',
-                      color: 'var(--danger)',
-                      fontSize: '13px',
-                      fontWeight: 700
-                    }}>
-                      <Info size={14} /> Flash Sale: {discount}% OFF
-                      {product.sale_ends_at && (
-                        <span style={{ fontWeight: 400, opacity: 0.8 }}>
-                          (Ends {new Date(product.sale_ends_at).toLocaleDateString()})
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'var(--warning-bg)', padding: '6px 14px', borderRadius: '100px', alignSelf: 'flex-start', marginTop: '6px' }}>
-                    <div style={{ display: 'flex', gap: '2px' }}>
-                        {[1, 2, 3, 4, 5].map(s => (
-                            <Star
-                                key={s}
-                                size={14}
-                                fill={s <= Math.round(product.rating || 0) ? "var(--warning)" : "transparent"}
-                                color={s <= Math.round(product.rating || 0) ? "var(--warning)" : "var(--text-muted)"}
-                            />
-                        ))}
-                    </div>
-                    <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--warning)' }}>{Number(product.rating) > 0 ? Number(product.rating).toFixed(1) : 'Not rated'}</span>
-                </div>
-            </div>
-
-            {product.description && (
-              <div style={{ margin: '12px 0 10px' }}>
-                <p style={{ fontSize: '14px', lineHeight: 1.5, color: 'var(--text-muted)', margin: 0 }}>
-                  {productSummary(product.description)}
-                </p>
-              </div>
-            )}
-
             <div className="store-product-stock" role="status"><span className={isOutOfStock ? 'unavailable' : ''}>{isOutOfStock ? 'Currently out of stock' : availableStock == null ? 'Available to order' : `${availableStock} in stock`}</span>{product.product_code && <span>SKU {product.product_code}</span>}</div>
             {/* Config & Actions Group */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', width: '100%' }}>
@@ -573,6 +507,74 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
             </div>
           </div>
           <div className="product-modal-details" role="region" aria-label="Product information" tabIndex={0} style={{minWidth:0}}>
+            <div className="store-product-overview">
+            <div className="store-product-meta-line"><span>{product.category || 'Components & tools'}</span>{product.product_code && <span>Part #{product.product_code}</span>}</div>
+            <h2 className="product-title" style={{ marginBottom: '4px' }}>{product.name}</h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column' }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px' }}>
+                    <p className="product-price" style={{
+                      margin: 0,
+                      color: isSaleActive ? 'var(--success)' : 'inherit',
+                      fontWeight: 800
+                    }}>
+                      {formatPrice(currentPrice)}
+                    </p>
+                    {isSaleActive && (
+                      <p style={{
+                        fontSize: '16px',
+                        margin: 0,
+                        color: 'var(--text-muted)',
+                        textDecoration: 'line-through',
+                        opacity: 0.6
+                      }}>
+                        {formatPrice(basePrice + (selectedVariant ? parseFloat(selectedVariant.price_modifier) : 0))}
+                      </p>
+                    )}
+                  </div>
+                  {isSaleActive && (
+                    <div style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      marginTop: '4px',
+                      color: 'var(--danger)',
+                      fontSize: '13px',
+                      fontWeight: 700
+                    }}>
+                      <Info size={14} /> Flash Sale: {discount}% OFF
+                      {product.sale_ends_at && (
+                        <span style={{ fontWeight: 400, opacity: 0.8 }}>
+                          (Ends {new Date(product.sale_ends_at).toLocaleDateString()})
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'var(--warning-bg)', padding: '6px 14px', borderRadius: '100px', alignSelf: 'flex-start', marginTop: '6px' }}>
+                    <div style={{ display: 'flex', gap: '2px' }}>
+                        {[1, 2, 3, 4, 5].map(s => (
+                            <Star
+                                key={s}
+                                size={14}
+                                fill={s <= Math.round(product.rating || 0) ? "var(--warning)" : "transparent"}
+                                color={s <= Math.round(product.rating || 0) ? "var(--warning)" : "var(--text-muted)"}
+                            />
+                        ))}
+                    </div>
+                    <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--warning)' }}>{Number(product.rating) > 0 ? Number(product.rating).toFixed(1) : 'Not rated'}</span>
+                </div>
+            </div>
+
+            {product.description && (
+              <div style={{ margin: '12px 0 10px' }}>
+                <p style={{ fontSize: '14px', lineHeight: 1.5, color: 'var(--text-muted)', margin: 0 }}>
+                  {productSummary(product.description)}
+                </p>
+              </div>
+            )}
+
+            </div>
             <div className="product-info-tabs">
               <div className="store-product-reference">
               {(product.datasheet_url || product.directions) && (

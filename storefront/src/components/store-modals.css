@@ -113,3 +113,7 @@
  .storefront-refresh .store-product-dialog .product-modal-header{flex-shrink:0;position:relative;}
  .storefront-refresh .store-product-dialog .product-modal-content{flex:1;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain;padding-bottom:0;}
 }
+
+.storefront-refresh .store-product-overview{display:flex;flex-direction:column;gap:12px;padding:18px 0;border-bottom:1px solid var(--store-line);}
+.storefront-refresh .store-product-overview>.product-title{font-size:25px;}
+.storefront-refresh .store-product-overview>.product-title+div{flex-wrap:wrap;}
