@@ -12,6 +12,8 @@ try {
     ensure(strlen($clean['bytes'])<strlen($png)/10,'Large source should shrink substantially');
     $rgba=imagecreatetruecolor(32,32);imagealphablending($rgba,false);imagesavealpha($rgba,true);imagefill($rgba,0,0,imagecolorallocatealpha($rgba,0,0,0,127));ob_start();imagepng($rgba);$transparent=ob_get_clean();imagedestroy($rgba);
     $alpha=imagecreatefromstring(optimizeRasterBytes($transparent)['bytes']);ensure(((imagecolorat($alpha,0,0)>>24)&127)>100,'Transparent product background must survive');imagedestroy($alpha);
+    $palette=imagecreate(32,32);$clear=imagecolorallocate($palette,0,0,0);imagecolortransparent($palette,$clear);ob_start();imagepng($palette);$indexed=ob_get_clean();imagedestroy($palette);
+    ensure(getimagesizefromstring(optimizeRasterBytes($indexed)['bytes'])['mime']==='image/webp','Indexed PNG must encode as WebP');
     // Oversized IHDR is rejected before any decompression allocation.
     $oversized=substr_replace($png,pack('NN',8000,8000),16,8);
     foreach([$oversized,'<?php echo "payload"; ?>',substr($png,0,40)] as $invalid){$rejected=false;try{optimizeRasterBytes($invalid);}catch(InvalidArgumentException $e){$rejected=true;}ensure($rejected,'Invalid or oversized image must be rejected');}

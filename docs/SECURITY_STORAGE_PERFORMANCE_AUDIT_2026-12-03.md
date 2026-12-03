@@ -6,6 +6,7 @@ Date: 3 December 2026. Scope: repository backend, storefront/admin authenticatio
 
 | Priority | Finding | Resolution |
 |---|---|---|
+| Critical (build tools) | cross-spawn Windows command-injection advisory; Terser source-map disclosure advisory (moderate) | Patched both lockfiles to cross-spawn 7.1.0 and Terser 5.51.3. Production server is Linux; no exploitation was established. |
 | High | Storefront JWTs persisted in base64 localStorage; cached identity could populate private UI before server confirmation | Tokens now live only in tab memory. Legacy persisted tokens/profile caches are removed. Reload restores through the HttpOnly refresh cookie and confirms identity. Memory tokens are bound to the browser account-change epoch. Stored display metadata excludes email, address and phone. |
 | Medium | Profile-image endpoint trusted browser-provided strings | Reject unsupported data, malformed images and oversized payloads; decode/re-encode to WebP at a 256px maximum edge. |
 | Medium | Product/hero/partner raster uploads retained original bytes; generic optimizer lacked decoded-memory limits | JPEG/PNG/WebP uploads are decoded, bounded to 12MP/8,000px per side and estimated memory headroom, stripped by re-encoding, resized within 1920x1920, and encoded as WebP. Animation/video paths remain unchanged. Existing stored assets are not rewritten. |
@@ -37,7 +38,7 @@ Date: 3 December 2026. Scope: repository backend, storefront/admin authenticatio
 - Raster tests: 2,400x1,600 generated PNG (53,937 bytes) to 256x171 WebP (978 bytes), preserved alpha, malformed/pixel-bomb rejection, and converted output path. This synthetic reduction is not a forecast for all live photos.
 - Cache test: valid arrays remain usable, serialized object wakeup is blocked, corrupted cache data is a miss.
 - Targeted storefront lint and production build passed. PHP syntax checks passed.
-- Production dependency locks: storefront **0** production npm advisories; admin **2 low** entries; Composer **0** advisories and no abandoned packages at audit time.
+- Dependency locks, including development packages after patching: storefront **0** npm advisories; admin **2 low** entries; Composer **0** advisories and no abandoned packages at audit time.
 - Read-only live baseline: protected status endpoint rejects guests, API data paths are blocked, application source is never executed/served outside routing. PHP 8.4.28, GD/WebP available, 128MB PHP memory limit. A previous private-path request returned SPA HTML, not PHP source; private prefixes now return 404 explicitly.
 - Live provider email/SMS/payment/OAuth delivery tests remain deferred. No real purchases or outbound messages were made. No secrets are included in this report.
 
@@ -47,4 +48,6 @@ Date: 3 December 2026. Scope: repository backend, storefront/admin authenticatio
 - [OWASP HTML5 Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html)
 - [OWASP File Upload Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html)
 - [Caddy request-body limits](https://caddyserver.com/docs/caddyfile/directives/request_body)
+- [cross-spawn Windows command injection](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)
+- [Terser source-map disclosure](https://github.com/advisories/GHSA-6jpm-p5cq-9q44)
 - [Quill HTML export advisory](https://github.com/advisories/GHSA-v3m3-f69x-jf25)

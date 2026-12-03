@@ -57,6 +57,8 @@ class ImageOptimizer {
         // Save optimized image
         if ($convertToWebP && function_exists('imagewebp')) {
             $destinationPath = preg_replace('/\.(jpg|jpeg|png|gif)$/i', '.webp', $destinationPath);
+            if (!imageistruecolor($image)) imagepalettetotruecolor($image);
+            imagealphablending($image,false); imagesavealpha($image,true);
             imagewebp($image, $destinationPath, $this->webpQuality);
         } else {
             $this->saveImage($image, $destinationPath, $mime);
