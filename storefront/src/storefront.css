@@ -1884,3 +1884,23 @@
   font-weight: 700;
   z-index: 2;
 }
+
+/* Compact, aligned native sort controls on every viewport. */
+.storefront-refresh .shop-toolbar-actions { align-items: stretch; min-width: 0; }
+.storefront-refresh .shop-sort-control { box-sizing: border-box; height: 40px; min-height: 40px; padding: 0 10px; gap: 8px; background: var(--store-paper); border-color: var(--store-line); }
+.storefront-refresh .shop-sort-control select { box-sizing: border-box; height: 38px; min-height: 0; min-width: 0; max-width: 100%; margin: 0; padding: 0 22px 0 0; border: 0; border-radius: 0; background-color: transparent; color: var(--store-ink); font-size: 12px; font-weight: 500; line-height: normal; box-shadow: none; }
+.storefront-refresh .shop-sort-control:focus-within { outline: 2px solid var(--primary-blue); outline-offset: 2px; }
+.storefront-refresh .shop-sort-control option { background: var(--store-paper); color: var(--store-ink); }
+.storefront-refresh .shop-mobile-filter-button { box-sizing: border-box; height: 40px; min-height: 40px; padding: 0 12px; border-radius: 6px; font-size: 12px; font-weight: 500; }
+.storefront-refresh .reset-password-page { width: 100%; max-width: 480px !important; box-sizing: border-box; margin: 24px auto !important; padding: 24px !important; border-radius: 8px !important; background: var(--store-paper) !important; border-color: var(--store-line) !important; box-shadow: none !important; }
+.storefront-refresh .reset-password-page > div:first-child { text-align: left !important; margin-bottom: 8px !important; }
+.storefront-refresh .reset-password-page > div:first-child > div { margin-left: 0 !important; width: 40px !important; height: 40px !important; border-radius: 8px !important; }
+.storefront-refresh .reset-password-page h1 { font-size: 26px !important; font-weight: 600 !important; }
+.storefront-refresh .reset-password-page :is(input,button) { max-width: 100%; box-sizing: border-box; }
+.storefront-refresh .store-order-success { width: 100%; max-width: 640px; margin: 0 auto; padding: 32px 20px !important; min-height: 0 !important; overflow-wrap: anywhere; }
+.storefront-refresh .store-order-success h1 { font-size: 28px !important; font-weight: 600 !important; }
+.storefront-refresh .store-order-success > p { font-size: 14px !important; }
+.storefront-refresh .store-order-success > div:first-child { width: 56px !important; height: 56px !important; margin-bottom: 20px !important; }
+.storefront-refresh .store-order-success > div:first-child svg { width: 28px; height: 28px; }
+.storefront-refresh .store-order-success :is(a,button) { min-width: 0; font-size: 13px; }
+@media (max-width: 640px) { .storefront-refresh .shop-sort-control { flex: 1 1 0; } .storefront-refresh .shop-mobile-filter-button { flex: 1 1 0; } .storefront-refresh .shop-sort-control select { width: 100%; } }

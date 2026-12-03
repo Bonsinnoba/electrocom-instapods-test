@@ -43,8 +43,8 @@ export function HelpScreenshot({ file, title, urlBar, children }) {
       {file && (
         <figcaption className="help-illustration-caption">
           {showImage
-            ? 'Screenshot from your team (public/help folder).'
-            : 'Illustrated preview — add ' + file + ' under public/help/ to use your own screenshot.'}
+            ? 'Screen reference.'
+            : 'Illustrated guide. Your records may look different.'}
         </figcaption>
       )}
     </figure>

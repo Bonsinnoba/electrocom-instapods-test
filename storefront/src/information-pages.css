@@ -44,3 +44,9 @@
 
 .storefront-refresh .store-information-body :is(p,li,td) { color: inherit; }
 .storefront-refresh .store-information-page .store-page-eyebrow { color: var(--store-muted) !important; }
+
+.store-information-note { margin: 24px 0 0; color: var(--store-muted); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.store-information-note a { color: var(--primary-blue); }
+.store-cms-page .store-information-body :is(h2,h3,h4) { color: var(--store-ink); margin: 24px 0 12px; }
+.store-cms-page .store-information-body :is(pre,table) { max-width: 100%; overflow: auto; }
+.store-cms-page .store-information-body iframe { width: 100%; aspect-ratio: 16 / 9; min-height: 180px; border: 0; }

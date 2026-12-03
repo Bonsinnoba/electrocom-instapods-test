@@ -32,20 +32,20 @@ export default function OrderSuccess() {
   }, [orderRef]);
 
   return (
-    <div className="animate-fade-in" style={{ 
-      display: 'flex', 
-      flexDirection: 'column', 
-      alignItems: 'center', 
-      justifyContent: 'center', 
+    <div className="store-order-success animate-fade-in" style={{
+      display: 'flex',
+      flexDirection: 'column',
+      alignItems: 'center',
+      justifyContent: 'center',
       padding: '80px 20px',
       textAlign: 'center',
       minHeight: '60vh'
     }}>
-      <div style={{ 
-        width: '80px', 
-        height: '80px', 
-        borderRadius: '50%', 
-        background: 'rgba(34, 197, 94, 0.1)', 
+      <div style={{
+        width: '80px',
+        height: '80px',
+        borderRadius: '50%',
+        background: 'rgba(34, 197, 94, 0.1)',
         color: '#22c55e',
         display: 'flex',
         alignItems: 'center',
@@ -61,11 +61,11 @@ export default function OrderSuccess() {
       </p>
 
       {orderRef && (
-        <div style={{ 
-          marginTop: '32px', 
-          padding: '16px 24px', 
-          background: 'var(--bg-surface)', 
-          borderRadius: '16px', 
+        <div style={{
+          marginTop: '32px',
+          padding: '16px 24px',
+          background: 'var(--bg-surface)',
+          borderRadius: '16px',
           border: '1px solid var(--border-light)',
           display: 'flex',
           flexDirection: 'column',
@@ -77,11 +77,11 @@ export default function OrderSuccess() {
       )}
 
       {orderData && orderData.pickup_location && (
-        <div style={{ 
-          marginTop: '24px', 
-          padding: '20px', 
-          background: 'rgba(59, 130, 246, 0.05)', 
-          borderRadius: '16px', 
+        <div style={{
+          marginTop: '24px',
+          padding: '20px',
+          background: 'rgba(59, 130, 246, 0.05)',
+          borderRadius: '16px',
           border: '1px solid rgba(59, 130, 246, 0.2)',
           maxWidth: '500px',
           width: '100%'
@@ -129,9 +129,9 @@ export default function OrderSuccess() {
         </div>
       )}
 
-      <div style={{ 
-        display: 'flex', 
-        gap: '16px', 
+      <div style={{
+        display: 'flex',
+        gap: '16px',
         marginTop: '48px',
         width: '100%',
         maxWidth: '400px'
@@ -146,9 +146,9 @@ export default function OrderSuccess() {
         </Link>
       </div>
 
-      <Link to="/" style={{ 
-        marginTop: '24px', 
-        color: 'var(--text-muted)', 
+      <Link to="/" style={{
+        marginTop: '24px',
+        color: 'var(--text-muted)',
         fontSize: '14px',
         display: 'flex',
         alignItems: 'center',

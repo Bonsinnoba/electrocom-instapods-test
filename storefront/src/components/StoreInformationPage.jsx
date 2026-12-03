@@ -13,9 +13,11 @@ const links = [
   { to: '/shipping-info', label: 'Delivery information', icon: Truck },
 ];
 
-export default function StoreInformationPage({ slug, title, description, accordion = false, children }) {
-  const [content, setContent] = useState({ sections: [], loading: true, error: false });
+export default function StoreInformationPage({ slug, title, description, accordion = false, staticSections, children }) {
+  const [fetchedContent, setContent] = useState({ sections: [], loading: true, error: false });
+  const content = staticSections ? {sections: staticSections, loading: false, error: false} : fetchedContent;
   useEffect(() => {
+    if (staticSections) return undefined;
     const controller = new AbortController();
     const base = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api').replace(/\/$/, '');
     fetch(`${base}/cms.php?slug=${encodeURIComponent(slug)}`, {
@@ -33,7 +35,7 @@ export default function StoreInformationPage({ slug, title, description, accordi
       if (error.name !== 'AbortError') setContent({ sections: [], loading: false, error: true });
     });
     return () => controller.abort();
-  }, [slug]);
+  }, [slug, staticSections]);
 
   return <div className="store-information-page">
     <StorePageHeader eyebrow="Good to know" title={title} description={description} />

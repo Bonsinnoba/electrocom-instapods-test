@@ -65,7 +65,7 @@ function Callout({ type = 'note', children }) {
 
 function Section({ id, icon, title, children }) {
   return (
-    <section id={id} className="help-section card glass" style={{ padding: '28px 32px' }}>
+    <section id={id} className="help-section card">
       <h2 className="help-section-title">
         <span className="help-section-icon">{icon}</span>
         {title}
@@ -143,51 +143,11 @@ export default function HelpCenter() {
 
   return (
     <div className="help-page animate-fade-in">
-      <header className="help-hero card glass" style={{ padding: '32px 36px', marginBottom: '28px' }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '20px', flexWrap: 'wrap' }}>
-          <div
-            style={{
-              width: 56,
-              height: 56,
-              borderRadius: 16,
-              background: 'rgba(var(--accent-blue-rgb), 0.12)',
-              color: 'var(--primary-blue)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <BookOpen size={28} />
-          </div>
-          <div style={{ flex: 1, minWidth: 240 }}>
-            <h1 style={{ fontSize: 'clamp(26px, 4vw, 34px)', fontWeight: 900, marginBottom: 8, letterSpacing: '-0.02em' }}>
-              Admin help &amp; how-to
-            </h1>
-            <p style={{ color: 'var(--text-muted)', fontSize: 15, lineHeight: 1.6, maxWidth: 720 }}>
-              Task-based guides for your role. Each topic includes a <strong>window-style illustration</strong> (and will show your
-              own screenshot if you add images under <code style={{ fontSize: 13 }}>public/help/</code> — see the README there).
-            </p>
-            <div
-              style={{
-                marginTop: 16,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                padding: '12px 14px',
-                borderRadius: 12,
-                background: 'var(--info-bg)',
-                border: '1px solid var(--border-light)',
-                fontSize: 13,
-                color: 'var(--text-main)',
-              }}
-            >
-              <Lightbulb size={18} color="var(--accent-gold)" style={{ flexShrink: 0 }} />
-              <span>
-                Signed in as <strong>{role}</strong>. Sections below match what you can usually access; links open the real screen in this app.
-              </span>
-            </div>
-          </div>
-        </div>
+      <header className="help-hero">
+        <span className="admin-eyebrow">Help &amp; guidance</span>
+        <h1>Admin help &amp; how-to</h1>
+        <p>Step-by-step guidance for managing the store and completing daily tasks.</p>
+        <div className="help-role-note"><Lightbulb size={16} aria-hidden="true"/><span>Signed in as <strong>{role}</strong>. Guides below match your available tools.</span></div>
       </header>
 
       <div className="help-layout">

@@ -1,0 +1,11 @@
+/* Viewport and nested native controls follow the active theme. */
+:root { color-scheme: light; --scrollbar-track: #edf1f5; --scrollbar-thumb: #9aa8b7; --scrollbar-thumb-hover: #6e8194; scrollbar-gutter: stable; }
+:root.dark-mode { color-scheme: dark; --scrollbar-track: #14202d; --scrollbar-thumb: #52657a; --scrollbar-thumb-hover: #7890a6; }
+* { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track); }
+@supports not (scrollbar-width: thin) {
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: var(--scrollbar-track); }
+  ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border: 2px solid var(--scrollbar-track); border-radius: 8px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
+  ::-webkit-scrollbar-button { display: none; }
+}

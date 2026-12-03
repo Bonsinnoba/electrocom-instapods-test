@@ -1304,3 +1304,18 @@ select.input-premium {
     transform: translateY(-1px);
     box-shadow: 0 4px 12px rgba(var(--primary-blue-rgb), 0.15);
 }
+
+/* Match Help Center to the rebuilt administration tools. */
+.help-hero { padding-bottom: 22px; margin-bottom: 24px; border-bottom: 1px solid var(--border-light); }
+.help-hero h1 { font-size: 26px; font-weight: 600; margin: 8px 0; letter-spacing: -.5px; }
+.help-hero > p { font-size: 13px; line-height: 1.7; color: var(--text-muted); margin: 0; }
+.help-role-note { display: flex; align-items: flex-start; gap: 8px; margin-top: 16px; font-size: 12px; color: var(--text-muted); }
+.help-role-note svg { flex-shrink: 0; }
+.help-layout { grid-template-columns: 200px minmax(0,1fr); }
+.help-articles, .help-section, .help-illustration { min-width: 0; }
+.help-section { padding: 24px; overflow-wrap: anywhere; }
+.help-section-title { font-size: 18px; font-weight: 600; }
+.help-lead, .help-steps { font-size: 13px; }
+.help-browser { border-radius: 8px; box-shadow: none; }
+@media(max-width:960px) { .help-layout { grid-template-columns: minmax(0,1fr); } }
+@media(max-width:480px) { .help-section { padding: 16px; } .help-hero h1 { font-size: 23px; } }
