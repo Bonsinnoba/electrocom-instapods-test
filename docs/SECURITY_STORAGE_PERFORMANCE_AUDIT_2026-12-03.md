@@ -42,6 +42,10 @@ Date: 3 December 2026. Scope: repository backend, storefront/admin authenticatio
 - Read-only live baseline: protected status endpoint rejects guests, API data paths are blocked, application source is never executed/served outside routing. PHP 8.4.28, GD/WebP available, 128MB PHP memory limit. A previous private-path request returned SPA HTML, not PHP source; private prefixes now return 404 explicitly.
 - Live provider email/SMS/payment/OAuth delivery tests remain deferred. No real purchases or outbound messages were made. No secrets are included in this report.
 
+## Deployment verification
+
+Deployed to the Oracle test environment on 3 December 2026. HTTPS configuration validated before replacement. Live probes confirmed all configured security headers; HTML `no-cache`; hashed JavaScript `immutable` caching with gzip (30,952 transfer bytes / 108,835 decoded bytes); guest analytics/status access returns 401; private app/data/tools paths return 404; declared request bodies above the edge limit return 413. Operational health returned `ok`, with provider delivery still intentionally deferred. No live authenticated customer actions or provider deliveries were used for these probes.
+
 ## Reference baseline
 
 - [OWASP Session Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
