@@ -128,14 +128,14 @@ function checkoutLinePrice(
     bool $lock = false,
 ): float {
     $variant = checkoutVariant($pdo, $item, $lock);
-    return round(
-        max(
-            0,
-            getEffectivePrice($product) +
-                (float) ($variant["price_modifier"] ?? 0),
-        ),
-        2,
-    );
+    if ($variant === null) {
+        $options = $pdo->prepare('SELECT id FROM product_variants WHERE product_id=? LIMIT 1');
+        $options->execute([$item['id']]);
+        if ($options->fetchColumn()) throw new InvalidArgumentException('Choose a product variant before checkout.');
+    }
+    $priced=$product;
+    $priced['price']=max(0,(float)$product['price']+(float)($variant['price_modifier']??0));
+    return round(getEffectivePrice($priced),2);
 }
 function availableVariantStock(
     PDO $pdo,

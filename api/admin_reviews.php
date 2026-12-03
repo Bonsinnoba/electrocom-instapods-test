@@ -3,6 +3,7 @@ require __DIR__ . "/../app/cors_middleware.php";
 require __DIR__ . "/../app/db.php";
 require __DIR__ . "/../app/security.php";
 require __DIR__ . "/../app/admin_review_pickup.php";
+require_once __DIR__.'/../app/review_images.php';
 header("Content-Type: application/json");
 header("Cache-Control: no-store");
 $actor = requireRole(["super", "store_manager", "accountant"], $pdo);
@@ -35,6 +36,7 @@ if ($_SERVER["REQUEST_METHOD"] === "GET") {
     $stmt->execute($args);
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
     foreach ($rows as &$row) {
+        $row["images"]=reviewImages($pdo,(int)$row["id"]);
         $row["version"] = reviewVersion($row);
     }
     sendResponse(true, "Reviews loaded.", [
@@ -79,6 +81,7 @@ try {
     );
     $stmt->execute([$id]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if($row)$row["images"]=reviewImages($pdo,(int)$row["id"]);
     if (
         !$row ||
         !is_string($body["expected_version"] ?? null) ||

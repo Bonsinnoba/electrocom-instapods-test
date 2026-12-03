@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
-import { adminToolRequest } from "../services/api";
+import { adminToolRequest, fetchReviewPicture } from "../services/api";
 import {
   ToolHeading,
   ToolSearch,
@@ -12,9 +12,22 @@ import {
   Badge,
   Pagination,
 } from "../components/tools/ToolUI";
+function ReviewPictures({ images }) {
+  const [urls, setUrls] = useState([]);
+  const [failed, setFailed] = useState(false);
+  const ids = (images || []).map(image => image.id).join(',');
+  useEffect(() => {
+    let active = true; const created = []; setFailed(false); setUrls([]);
+    Promise.all(ids.split(',').filter(Boolean).map(async id => { const blob = await fetchReviewPicture(id); const url = URL.createObjectURL(blob); if (active) created.push(url); else URL.revokeObjectURL(url); return url; }))
+      .then(values => { if (active) setUrls(values); }).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; created.forEach(url => URL.revokeObjectURL(url)); };
+  }, [ids]);
+  return <div>{failed && <p role="alert">Pictures could not be loaded. Reopen this review to retry.</p>}<div style={{display:'grid',gridTemplateColumns:'repeat(3,minmax(0,1fr))',gap:8,marginTop:12}}>{urls.map((url,i) => <a key={url} href={url} target="_blank" rel="noopener noreferrer" aria-label={`Enlarge review picture ${i+1}`}><img src={url} alt={`Review picture ${i+1}`} style={{width:'100%',height:120,objectFit:'cover',borderRadius:8}} /></a>)}</div></div>;
+}
 export default function ReviewManager() {
   const { user } = useAuth(),
     canEdit = ["super", "store_manager"].includes(user?.role);
+  const [photoReview, setPhotoReview] = useState(null);
   const [data, setData] = useState(null),
     [query, setQuery] = useState(""),
     [visibility, setVisibility] = useState("all"),
@@ -149,6 +162,7 @@ export default function ReviewManager() {
                       }}
                     >
                       {r.comment || "No written comment"}
+                      {r.images?.length > 0 && <button className="btn" onClick={() => setPhotoReview(r)}>View {r.images.length} picture{r.images.length === 1 ? '' : 's'}</button>}
                     </td>
                     <td>
                       <Badge tone={Number(r.is_hidden) ? "neutral" : "success"}>
@@ -186,6 +200,7 @@ export default function ReviewManager() {
           />
         </>
       )}
+      {photoReview && <ToolDialog title="Customer review pictures" onClose={() => setPhotoReview(null)}><p>{photoReview.product_name} · {photoReview.user_name}</p><ReviewPictures images={photoReview.images} /></ToolDialog>}
       {selected && (
         <ToolDialog
           title={Number(selected.is_hidden) ? "Restore review" : "Hide review"}
@@ -215,6 +230,7 @@ export default function ReviewManager() {
               {selected.product_name} · {selected.rating} / 5
             </strong>
             <div className="tool-message-preview">{selected.comment}</div>
+            <ReviewPictures images={selected.images} />
             <p>
               The original review is retained. The backend recalculates the
               public average in the same transaction.

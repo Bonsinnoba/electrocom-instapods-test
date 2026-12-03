@@ -13,6 +13,7 @@ import { useUser } from "../hooks/useUser";
 import { useCart } from "../hooks/useCart";
 import { useNotifications } from "../hooks/useNotifications";
 import { useComparison } from "../hooks/useComparison";
+import { variantPricing } from "../utils/productPricing";
 import { productSummary } from "../utils/productSummary";
 
 function ProductCard({
@@ -32,6 +33,7 @@ function ProductCard({
   product_code,
   specs,
   viewMode = "grid",
+  variants = [],
 }) {
   const [imgLoaded, setImgLoaded] = useState(false);
   const [isNotifying, setIsNotifying] = useState(false);
@@ -39,11 +41,11 @@ function ProductCard({
   const safeRating = parseFloat(rating) || 0;
   const summary = productSummary(description, specs);
 
-  const discount = parseInt(discount_percent) || 0;
-  const isSaleActive =
-    discount > 0 && (!sale_ends_at || new Date(sale_ends_at) > new Date());
-  const discountedPrice = isSaleActive ? price * (1 - discount / 100) : price;
-  const effectivePrice = isSaleActive ? discountedPrice : price;
+  const discount = variantPricing({price, discount_percent, sale_ends_at}).discount;
+  const isSaleActive = discount > 0;
+  const optionPrices = variants.map(v => variantPricing({price, discount_percent, sale_ends_at}, v));
+  const shownPrice = optionPrices.length ? optionPrices.reduce((a,b) => a.price <= b.price ? a : b) : variantPricing({price, discount_percent, sale_ends_at});
+  const effectivePrice = shownPrice.price;
   const stockQty = Number.isFinite(Number(stock_quantity))
     ? Number(stock_quantity)
     : null;
@@ -81,6 +83,7 @@ function ProductCard({
   const handleAddToCart = (e) => {
     e.stopPropagation();
     if (isOutOfStock) return;
+    if (variants.length) { onClick?.(); return; }
     if (!user) {
       if (openAuthModal) openAuthModal("signin");
       return;
@@ -289,8 +292,8 @@ function ProductCard({
         </div>
         <div className="store-product-bottom">
           <div className="store-product-prices">
-            <strong>{formatPrice(effectivePrice)}</strong>
-            {isSaleActive && <del>{formatPrice(price)}</del>}
+            <strong>{variants.length > 0 ? "From " : ""}{formatPrice(effectivePrice)}</strong>
+            {isSaleActive && <del>{formatPrice(shownPrice.original)}</del>}
           </div>
           <button
             type="button"

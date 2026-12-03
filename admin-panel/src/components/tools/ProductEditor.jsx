@@ -25,6 +25,7 @@ export const productDraft = (p) => ({
   gallery: p?.gallery || [],
   variants: (p?.variants || []).map((v) => ({
     ...v,
+    unit_price: Math.round((Number(p?.price || 0) + Number(v.price_modifier || 0)) * 100) / 100,
     attributes:
       Array.isArray(v.attributes) && !v.attributes.length ? {} : v.attributes,
   })),
@@ -51,7 +52,7 @@ export function productPayload(d, original) {
         stock_quantity: numberValue(v.stock_quantity, "Variant stock", {
           whole: true,
         }),
-        price_modifier: Number(v.price_modifier),
+        price_modifier: Math.round((numberValue(v.unit_price, "Variant price") - Number(d.price)) * 100) / 100,
       };
     }),
     price: numberValue(d.price, "Price"),
@@ -402,22 +403,21 @@ export default function ProductEditor({
         {tab === "Variants" && (
           <>
             <p className="tool-note">
-              Existing variant IDs are preserved. Price modifiers are added to
-              the base price.
+              Set each variant’s full selling price. Any active product discount applies to that price. Existing variant IDs are preserved.
             </p>
             {draft.variants.map((v, i) => (
               <div className="tool-section" key={v.id || `new-${i}`}>
                 <div className="tool-form-grid">
                   {[
                     ["SKU", "sku"],
-                    ["Price modifier", "price_modifier"],
+                    ["Variant price (GHS)", "unit_price"],
                     ["Variant stock", "stock_quantity"],
                     ["Image URL", "image_url"],
                   ].map(([label, k]) => (
                     <Field key={k} label={label}>
                       <input
                         type={
-                          ["price_modifier", "stock_quantity"].includes(k)
+                          ["unit_price", "stock_quantity"].includes(k)
                             ? "number"
                             : "text"
                         }
@@ -479,6 +479,7 @@ export default function ProductEditor({
                     sku: "",
                     attributes: {},
                     price_modifier: 0,
+                    unit_price: Number(draft.price) || 0,
                     stock_quantity: 0,
                     image_url: "",
                   },

@@ -139,3 +139,5 @@ Review/pickup upgrades require `docker compose run --rm --no-deps app php tools/
 Homepage media upgrades require `docker compose run --rm --no-deps --user www-data app php tools/migrate_homepage_media.php --apply` before replacing the app container. See `docs/admin-homepage-media-workflows.md`. The migration retains saved slides/logos, publication state and ordering; legacy destructive upload/delete actions are retired.
 
 Exact-variant return upgrades require `docker compose run --rm --no-deps --user www-data app php tools/migrate_return_lines.php --apply` before replacing the app. Historical requests remain unassigned until inspected; see `docs/exact-variant-returns.md`.
+
+Variant prices and review pictures require `docker compose run --rm --no-deps --user www-data app php tools/migrate_review_images.php --apply` before replacing the app. The additive migration is safe to replay. Review files live in the persistent private `api/data/review_images` directory; back up this directory alongside the database. See `docs/variant-pricing-review-pictures.md`.

@@ -37,7 +37,7 @@ function reviewVersion(array $row): string
 {
     return hash(
         "sha256",
-        json_encode(
+        json_encode([array_column($row["images"]??[],"id"),
             array_map(fn($k) => (string) ($row[$k] ?? ""), [
                 "id",
                 "rating",
@@ -45,7 +45,7 @@ function reviewVersion(array $row): string
                 "created_at",
                 "is_hidden",
             ]),
-        ),
+        ]),
     );
 }
 function pickupInput(array $body): array

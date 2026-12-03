@@ -615,10 +615,10 @@ export const fetchProductReviews = async (productId) => {
     }
 };
 
-export const submitReview = async (productId, rating, comment) => {
+export const submitReview = async (productId, rating, comment, images) => {
     const response = await apiFetch(`${API_BASE_URL}/reviews.php`, getFetchOptions({
         method: 'POST',
-        body: JSON.stringify({ product_id: productId, rating, comment }),
+        body: JSON.stringify({ product_id: productId, rating, comment, ...(images === undefined ? {} : { images }) }),
     }));
     return await response.json();
 };

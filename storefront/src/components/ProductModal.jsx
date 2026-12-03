@@ -4,6 +4,8 @@ import { useWishlist } from '../hooks/useWishlist';
 import { useSettings } from '../hooks/useSettings';
 import { useUser } from '../hooks/useUser';
 import { fetchProductReviews, submitReview, formatImageUrl } from '../services/api';
+import { prepareReviewPicture } from '../utils/reviewPictures';
+import { variantPricing } from '../utils/productPricing';
 import { productSummary } from '../utils/productSummary';
 import { useModalFocus } from '../hooks/useModalFocus';
 import './store-modals.css';
@@ -11,6 +13,7 @@ import './store-modals.css';
 
 function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, onAddToWishlist, onProductClick }) {
   const dialogRef = useRef(null);
+  const reviewGeneration = useRef(0);
   useModalFocus(dialogRef, isOpen && Boolean(product), onClose);
   const [quantity, setQuantity] = useState(1);
   const [selectedColor, setSelectedColor] = useState(product?.colors?.[0] || 'Default');
@@ -27,9 +30,14 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
   const [reviewComment, setReviewComment] = useState('');
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
   const [reviewMessage, setReviewMessage] = useState('');
+  const [reviewPictures, setReviewPictures] = useState([]);
+  const [picturesBusy, setPicturesBusy] = useState(false);
+  const [removePostedPictures, setRemovePostedPictures] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+    reviewGeneration.current += 1;
+    setPicturesBusy(false); setReviewSubmitting(false);
     if (product) {
       setActiveImage(product.variants?.[0]?.image_url ? formatImageUrl(product.variants[0].image_url) : product.image);
       setQuantity(1);
@@ -37,6 +45,7 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
       setSelectedVariant(product.variants?.[0] || null);
       setReviewMessage('');
       setReviewComment('');
+      setReviewPictures([]); setRemovePostedPictures(false);
       setReviewRating(5);
       setReviews([]);
       setReviewStats({ average_rating: 0, total_reviews: 0 });
@@ -50,26 +59,38 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
     return () => { cancelled = true; };
   }, [product]);
 
+  const addReviewPictures = async event => {
+    const files = Array.from(event.target.files || []); event.target.value = '';
+    if (reviewPictures.length + files.length > 3) { setReviewMessage('You can attach a maximum of three pictures.'); return; }
+    const generation = reviewGeneration.current;
+    setPicturesBusy(true); setReviewMessage('');
+    try { const pictures = await Promise.all(files.map(prepareReviewPicture)); if (generation === reviewGeneration.current) setReviewPictures(previous => [...previous, ...pictures]); }
+    catch (error) { if (generation === reviewGeneration.current) setReviewMessage(error.message); } finally { if (generation === reviewGeneration.current) setPicturesBusy(false); }
+  };
   const handleSubmitReview = async () => {
     if (!reviewComment.trim()) return;
+    const generation = reviewGeneration.current;
     setReviewSubmitting(true);
     setReviewMessage('');
     try {
-      const result = await submitReview(product.id, reviewRating, reviewComment);
+      const result = await submitReview(product.id, reviewRating, reviewComment, reviewPictures.length ? reviewPictures : removePostedPictures ? [] : undefined);
+      if (generation !== reviewGeneration.current) return;
       if (result.success) {
         setReviewMessage('Review submitted!');
+        setReviewPictures([]); setRemovePostedPictures(false);
         setReviewComment('');
         // Refresh reviews
         const data = await fetchProductReviews(product.id);
+        if (generation !== reviewGeneration.current) return;
         setReviews(data.reviews || []);
         setReviewStats({ average_rating: data.average_rating, total_reviews: data.total_reviews });
       } else {
         setReviewMessage(result.error || 'Failed to submit review');
       }
     } catch {
-      setReviewMessage('Failed to submit review. Please try again.');
+      if (generation === reviewGeneration.current) setReviewMessage('Failed to submit review. Please try again.');
     } finally {
-      setReviewSubmitting(false);
+      if (generation === reviewGeneration.current) setReviewSubmitting(false);
     }
   };
 
@@ -168,11 +189,10 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
   };
 
   const discount = parseInt(product.discount_percent) || 0;
-  const isSaleActive = discount > 0 && (!product.sale_ends_at || new Date(product.sale_ends_at) > new Date());
+  const isSaleActive = variantPricing(product,selectedVariant).discount > 0;
 
   const basePrice = parseFloat(product.price);
-  const effectiveBasePrice = isSaleActive ? basePrice * (1 - discount / 100) : basePrice;
-  const currentPrice = Math.max(0, effectiveBasePrice + (selectedVariant ? parseFloat(selectedVariant.price_modifier) : 0));
+  const currentPrice = variantPricing(product, selectedVariant).price;
 
   const handleAddToWishlist = () => {
     setIsSaving(true);
@@ -362,7 +382,7 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                           >
                             {isSelected && <CheckCircle size={14} className="animate-scale-in" />}
                             <span>{label}</span>
-                            {parseFloat(v.price_modifier) > 0 && (
+                            {(
                               <span style={{
                                 fontSize: '11px',
                                 opacity: 0.8,
@@ -372,7 +392,7 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                                 borderRadius: '6px',
                                 marginLeft: '4px'
                               }}>
-                                +{formatPrice(parseFloat(v.price_modifier))}
+                                {formatPrice(variantPricing(product, v).price)}
                               </span>
                             )}
                           </button>
@@ -718,6 +738,7 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                             ))}
                           </div>
                         </div>
+                        {r.images?.length > 0 && <div className="review-picture-grid">{r.images.map((picture, index) => <a key={picture.id} href={formatImageUrl(picture.url)} target="_blank" rel="noopener noreferrer" aria-label={`Enlarge customer picture ${index + 1}`}><img loading="lazy" src={formatImageUrl(picture.url)} alt={`Customer review picture ${index + 1}`} /></a>)}</div>}
                         {r.comment && <p style={{ margin: 0, fontSize: '13px', lineHeight: 1.5, color: 'var(--text-muted)' }}>{r.comment}</p>}
                         <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px', display: 'block' }}>{new Date(r.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
                       </div>
@@ -746,12 +767,19 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                       rows={3}
                       style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid var(--border-light)', background: 'var(--bg-surface)', color: 'var(--text-main)', fontSize: '13px', resize: 'vertical', fontFamily: 'inherit' }}
                     />
+                    <label className="review-picture-upload">Pictures (optional, maximum 3)
+                      <input type="file" accept="image/jpeg,image/png,image/webp" multiple aria-label="Add up to three review pictures" disabled={reviewSubmitting || picturesBusy || reviewPictures.length >= 3} onChange={addReviewPictures} />
+                    </label>
+                    <small>Pictures appear publicly with your review. New pictures replace earlier ones. JPEG, PNG or WebP; up to 10 MB before resizing.</small>
+                    <div className="review-picture-grid">{reviewPictures.map((picture, index) => <div key={`${index}-${picture}`}><img src={picture} alt={`Selected review picture ${index + 1}`} /><button type="button" disabled={reviewSubmitting} aria-label={`Remove selected picture ${index + 1}`} onClick={() => setReviewPictures(previous => previous.filter((_, i) => i !== index))}>Remove</button></div>)}</div>
+                    <label className="review-picture-upload"><input type="checkbox" checked={removePostedPictures} onChange={event => setRemovePostedPictures(event.target.checked)} disabled={reviewSubmitting || reviewPictures.length > 0} /> Remove photos from my earlier review</label>
+                    {picturesBusy && <p role="status">Preparing pictures…</p>}
                     {reviewMessage && (
                       <p style={{ fontSize: '12px', color: reviewMessage === 'Review submitted!' ? 'var(--success)' : 'var(--danger)', margin: '8px 0 0' }}>{reviewMessage}</p>
                     )}
                     <button
                       onClick={handleSubmitReview}
-                      disabled={reviewSubmitting || !reviewComment.trim()}
+                      disabled={reviewSubmitting || picturesBusy || !reviewComment.trim()}
                       className="btn-primary"
                       style={{ marginTop: '10px', padding: '10px 16px', fontSize: '13px', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '6px', width: '100%', justifyContent: 'center' }}
                     >

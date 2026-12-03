@@ -15,19 +15,21 @@ import {
   Badge,
 } from "../components/tools/ToolUI";
 const money = (c) => formatPrice(c / 100);
-function posUnitCents(p) {
+const lineKey = l => `${l.id}-${l.variant_id || 0}`;
+function posUnitCents(p, variant = null) {
   const active =
     Number(p.discount_percent) > 0 &&
     (!p.sale_ends_at ||
       Date.parse(p.sale_ends_at.replace(" ", "T") + "Z") > Date.now());
   return Math.round(
-    Number(p.price) * 100 * (active ? 1 - Number(p.discount_percent) / 100 : 1),
+    (Number(p.price) + Number(variant?.price_modifier || 0)) * 100 * (active ? 1 - Number(p.discount_percent) / 100 : 1),
   );
 }
 export default function POSInterface() {
   const { user } = useAuth(),
     navigate = useNavigate(),
     search = useRef(null);
+  const [variantProduct, setVariantProduct] = useState(null);
   const [products, setProducts] = useState([]),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
@@ -110,33 +112,17 @@ export default function POSInterface() {
     ...line,
     product: products.find((p) => String(p.id) === String(line.id)),
   }));
-  const preview = lines.reduce((sum, l) => {
-    const p = l.product;
-    if (!p) return sum;
-    const active =
-      Number(p.discount_percent) > 0 &&
-      (!p.sale_ends_at ||
-        Date.parse(p.sale_ends_at.replace(" ", "T") + "Z") > Date.now());
-    return (
-      sum +
-      Math.round(
-        Number(p.price) *
-          100 *
-          (active ? 1 - Number(p.discount_percent) / 100 : 1),
-      ) *
-        l.quantity
-    );
-  }, 0);
-  const add = (p) =>
-    setCart((prev) => {
-      const old = prev.find((l) => l.id === p.id);
-      if ((old?.quantity || 0) >= stockDetails(p).available) return prev;
-      return old
-        ? prev.map((l) =>
-            l.id === p.id ? { ...l, quantity: l.quantity + 1 } : l,
-          )
-        : [...prev, { id: p.id, quantity: 1 }];
-    });
+  const preview = lines.reduce((sum,l)=>sum+(l.product ? posUnitCents(l.product,l.product.variants?.find(v=>Number(v.id)===Number(l.variant_id)))*l.quantity : 0),0);
+  const add = (p,variant=null) => {
+    if(p.variants?.length && !variant){setVariantProduct(p);return;}
+    const entry={id:p.id,variant_id:variant?Number(variant.id):null,quantity:1};
+    setCart(prev=>{
+      const old=prev.find(l=>lineKey(l)===lineKey(entry));
+      const total=prev.filter(l=>l.id===p.id).reduce((n,l)=>n+l.quantity,0);
+      if(total>=stockDetails(p).available || (variant && (old?.quantity||0)>=Number(variant.stock_quantity)))return prev;
+      return old?prev.map(l=>lineKey(l)===lineKey(entry)?{...l,quantity:l.quantity+1}:l):[...prev,entry];
+    });setVariantProduct(null);
+  };
   const begin = async () => {
     setBusy(true);
     setError("");
@@ -489,7 +475,7 @@ export default function POSInterface() {
                     />
                   )}
                   <strong>{p.name}</strong>
-                  <span>{money(posUnitCents(p))}</span>
+                  <span>{p.variants?.length ? `From ${money(Math.min(...p.variants.map(v=>posUnitCents(p,v))))}` : money(posUnitCents(p))}</span>
                   <small>
                     {p.product_code || `#${p.id}`} · {stockDetails(p).available}{" "}
                     available
@@ -505,10 +491,10 @@ export default function POSInterface() {
             <p className="tool-note">Choose products to start a sale.</p>
           ) : (
             lines.map((l) => (
-              <div className="tool-pick-row" key={l.id}>
+              <div className="tool-pick-row" key={lineKey(l)}>
                 <div>
                   <strong>
-                    {l.product?.name || `Unavailable product #${l.id}`}
+                    {l.product?.name || `Unavailable product #${l.id}`} {l.product?.variants?.find(v=>Number(v.id)===Number(l.variant_id))?.sku}
                   </strong>
                   <small>
                     {l.product
@@ -526,7 +512,7 @@ export default function POSInterface() {
                     onChange={(e) =>
                       setCart(
                         cart.map((x) =>
-                          x.id === l.id
+                          lineKey(x) === lineKey(l)
                             ? { ...x, quantity: Number(e.target.value) }
                             : x,
                         ),
@@ -536,7 +522,7 @@ export default function POSInterface() {
                   <button
                     className="btn"
                     aria-label={`Remove ${l.product?.name || l.id}`}
-                    onClick={() => setCart(cart.filter((x) => x.id !== l.id))}
+                    onClick={() => setCart(cart.filter((x) => lineKey(x) !== lineKey(l)))}
                   >
                     ×
                   </button>
@@ -602,6 +588,7 @@ export default function POSInterface() {
           </div>
         </aside>
       </div>
+      {variantProduct && <ToolDialog title="Choose product variant" onClose={()=>setVariantProduct(null)}><p>{variantProduct.name}</p><div className="tool-form-grid">{variantProduct.variants.map(v=><button type="button" className="btn" key={v.id} disabled={Number(v.stock_quantity)<=0} onClick={()=>add(variantProduct,v)}>{v.sku || Object.values(v.attributes||{}).join(' · ') || 'Variant'} · {money(posUnitCents(variantProduct,v))}</button>)}</div></ToolDialog>}
       {modal && (
         <ToolDialog
           title={
@@ -715,7 +702,7 @@ export default function POSInterface() {
                   </thead>
                   <tbody>
                     {draft.quote.lines.map((l) => (
-                      <tr key={l.id}>
+                      <tr key={lineKey(l)}>
                         <td>{l.name}</td>
                         <td>{l.quantity}</td>
                         <td>{money(l.unit_cents)}</td>

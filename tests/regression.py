@@ -93,10 +93,10 @@ class Regression(unittest.TestCase):
             }))
             (cls.site / 'app/config.php').write_text("<?php $config = json_decode(file_get_contents(dirname(__DIR__) . '/fixture-config.json'), true); $GLOBALS['config'] = $config; return $config;")
             (cls.site / 'api/test_real_boot.php').write_text("<?php require __DIR__ . '/../app/real_db.php'; echo json_encode(['success'=>true]);")
-        cls.php = [str(php), '-n', '-d', f'extension_dir={php.parent / "ext"}', '-d', 'extension=pdo_mysql', '-d', 'extension=mbstring', '-d', 'extension=fileinfo']
+        cls.php = [str(php), '-n', '-d', f'extension_dir={php.parent / "ext"}', '-d', 'extension=pdo_mysql', '-d', 'extension=mbstring', '-d', 'extension=fileinfo', '-d', 'extension=gd']
         cls.env = env
         cls.server = subprocess.Popen([str(php), '-n', '-d', f'extension_dir={php.parent / "ext"}',
-            '-d', 'extension=pdo_sqlite', '-d', 'extension=pdo_mysql', '-d', 'extension=mbstring', '-d', 'extension=fileinfo', '-d', 'display_errors=0', '-S', f'127.0.0.1:{cls.port}', 'index.php'],
+            '-d', 'extension=pdo_sqlite', '-d', 'extension=pdo_mysql', '-d', 'extension=mbstring', '-d', 'extension=fileinfo', '-d', 'extension=gd', '-d', 'display_errors=0', '-S', f'127.0.0.1:{cls.port}', 'index.php'],
             cwd=cls.site, stdout=cls.log, stderr=cls.log, env=env)
         for _ in range(100):
             try:
@@ -179,7 +179,7 @@ class Regression(unittest.TestCase):
         self.sql("CREATE TABLE categories (id INTEGER PRIMARY KEY,name TEXT UNIQUE,slug TEXT UNIQUE,description TEXT,icon TEXT,display_order INTEGER,is_active INTEGER DEFAULT 1,updated_at TEXT)")
         self.sql("INSERT INTO categories (id,name,slug,display_order) VALUES (1,'Sensors','sensors',1),(2,'Modules','modules',2)")
         self.sql("UPDATE products SET category='Sensors',product_code='SKU-' || id,colors='[]',gallery='[]',included='[]',specs='{}'")
-        self.sql('CREATE TABLE product_variants (id INTEGER PRIMARY KEY,product_id INTEGER,sku TEXT,attributes TEXT,price_modifier NUMERIC,stock_quantity INTEGER,image_url TEXT)')
+        self.sql('CREATE TABLE IF NOT EXISTS product_variants (id INTEGER PRIMARY KEY,product_id INTEGER,sku TEXT,attributes TEXT,price_modifier NUMERIC,stock_quantity INTEGER,image_url TEXT)')
         self.sql("CREATE TABLE order_missing_items (id INTEGER PRIMARY KEY,order_id INTEGER,product_id INTEGER,product_name TEXT,qty_missing INTEGER,reason TEXT,reported_by INTEGER,status TEXT DEFAULT 'open')")
         self.sql("CREATE TABLE order_returns (id INTEGER PRIMARY KEY,order_id INTEGER,product_id INTEGER,order_item_id INTEGER,quantity INTEGER,reason TEXT,status TEXT DEFAULT 'processed',processed_by INTEGER,resolution_note TEXT,resolved_at TEXT,restock INTEGER DEFAULT 1,source_report_id INTEGER UNIQUE,created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
 
@@ -754,6 +754,7 @@ class Regression(unittest.TestCase):
         if ARGS.mysql_client:self.skipTest('Fixture uses disposable SQLite; native migration checked separately.')
         self.sql('ALTER TABLE products ADD COLUMN rating NUMERIC DEFAULT 0')
         self.sql("CREATE TABLE product_reviews (id INTEGER PRIMARY KEY,user_id INTEGER,product_id INTEGER,rating INTEGER,comment TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,is_hidden INTEGER DEFAULT 0)")
+        self.sql('CREATE TABLE product_review_images(id VARCHAR(32) PRIMARY KEY,review_id INTEGER,filename VARCHAR(40),position INTEGER,created_at TEXT DEFAULT CURRENT_TIMESTAMP)')
         self.sql("INSERT INTO product_reviews(id,user_id,product_id,rating,comment) VALUES (1,1,1,5,'Useful sensor'),(2,1,1,1,'Poor packaging')")
         self.sql("CREATE TABLE admin_audit_logs(id INTEGER PRIMARY KEY,actor_user_id INTEGER,actor_role TEXT,action TEXT,entity_type TEXT,entity_id TEXT,changes_json TEXT)")
         for key,kind in {'admin_version':'INTEGER DEFAULT 0','latitude':'NUMERIC','longitude':'NUMERIC','contact_person':'TEXT','contact_phone':'TEXT','pickup_instructions':'TEXT','what_to_bring':'TEXT','id_requirements':'TEXT','pickup_deadline_days':'INTEGER DEFAULT 7','creation_key':'TEXT','creation_hash':'TEXT'}.items():self.sql(f'ALTER TABLE pickup_locations ADD COLUMN {key} {kind}')
@@ -1680,7 +1681,7 @@ class Regression(unittest.TestCase):
         self.assertEqual(self.request('/api/reset_password.php','POST',{**body,'token':'123456'},user=None)[0],400)
 
     def test_variant_quote_checkout_reservation_payment_and_replay(self):
-        self.sql('CREATE TABLE product_variants(id INTEGER PRIMARY KEY,product_id INTEGER,sku VARCHAR(255),attributes TEXT,price_modifier NUMERIC,stock_quantity INTEGER)')
+        self.sql('CREATE TABLE IF NOT EXISTS product_variants(id INTEGER PRIMARY KEY,product_id INTEGER,sku VARCHAR(255),attributes TEXT,price_modifier NUMERIC,stock_quantity INTEGER)')
         self.add_coupon(value=10)
         self.assertEqual(self.coupon_quote([{'id':1,'quantity':1}])[0],200)
         self.sql("INSERT INTO product_variants(id,product_id,sku,attributes,price_modifier,stock_quantity) VALUES(51,1,'QA-RED','{\"Color\":\"Red\"}',20,2),(52,1,'QA-BLUE','{}',-10,2),(53,2,'FOREIGN','{}',999,1)")
@@ -1851,6 +1852,90 @@ class Regression(unittest.TestCase):
         self.assertEqual(self.sql("SELECT COUNT(*),SUM(amount) FROM pos_ledger WHERE transaction_type='refund'")[0],(1,108))
         self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],8)
         self.assertEqual(self.sql('SELECT stock_quantity FROM product_variants ORDER BY id'),[(1,),(1,)])
+
+    def picture_review_fixture(self):
+        self.review_pickup_fixture();self.sql('DELETE FROM product_reviews')
+        self.sql("INSERT INTO orders(id,user_id,status) VALUES(90,1,'delivered')")
+        self.sql('INSERT INTO order_items(order_id,product_id,quantity,price_at_purchase) VALUES(90,1,1,100)')
+        program='$i=imagecreatetruecolor(4,4);ob_start();imagejpeg($i);echo base64_encode(ob_get_clean()."<?php secret_tail ?>");'
+        image=subprocess.run(self.php+['-r',program],capture_output=True,text=True,check=True).stdout
+        return 'data:image/jpeg;base64,'+image
+
+    def test_review_pictures_limit_verified_purchase_reencoding_and_display(self):
+        image=self.picture_review_fixture();body={'product_id':1,'rating':5,'comment':'Accurate sensor with useful connectors','images':[image]*3}
+        self.assertEqual(self.tool_post('reviews.php',body,3)[0],403)
+        self.assertEqual(self.tool_post('reviews.php',{**body,'images':[image]*4},1)[0],400)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM product_review_images')[0][0],0)
+        status,result=self.tool_post('reviews.php',body,1);self.assertEqual(status,200,result)
+        review=json.loads(self.request('/api/reviews.php?product_id=1',user=None)[1])['data']['reviews'][0]
+        self.assertEqual(len(review['images']),3)
+        for picture in review['images']:
+            status,text,headers=self.request('/api/'+picture['url'],user=None);self.assertEqual(status,200)
+            self.assertIn(('Content-Type','image/jpeg'),headers)
+        for filename, in self.sql('SELECT filename FROM product_review_images'):
+            data=(self.site/'api/data/review_images'/filename).read_bytes();self.assertTrue(data.startswith(b'\xff\xd8'));self.assertNotIn(b'secret_tail',data)
+        self.assertEqual(self.request('/api/review_image.php?id=../app/config.php',user=None)[0],404)
+
+    def test_review_picture_replace_preserve_remove_and_hidden_visibility(self):
+        image=self.picture_review_fixture();body={'product_id':1,'rating':4,'comment':'Review with a measured result','images':[image]*3}
+        self.assertEqual(self.tool_post('reviews.php',body,1)[0],200)
+        before=self.sql('SELECT id,filename FROM product_review_images ORDER BY position')
+        self.assertEqual(self.tool_post('reviews.php',{k:v for k,v in body.items() if k!='images'},1)[0],200)
+        self.assertEqual(self.sql('SELECT id,filename FROM product_review_images ORDER BY position'),before)
+        old=json.loads(self.request('/api/admin_reviews.php',user=2)[1])['data']['items'][0]
+        self.assertEqual(self.tool_post('reviews.php',{**body,'images':[image]},1)[0],200)
+        self.sql('UPDATE product_reviews SET created_at=? WHERE id=?',(old['created_at'],old['id']))
+        self.assertEqual(self.tool_post('admin_reviews.php',{'action':'hide','id':old['id'],'expected_version':old['version'],'reviewed':True,'reason':'Review photos changed during moderation'})[0],409)
+        current=json.loads(self.request('/api/admin_reviews.php',user=2)[1])['data']['items'][0]
+        self.assertEqual(len(current['images']),1)
+        self.assertTrue(all(not(self.site/'api/data/review_images'/name).exists() for _,name in before))
+        self.assertEqual(self.tool_post('admin_reviews.php',{'action':'hide','id':current['id'],'expected_version':current['version'],'reviewed':True,'reason':'Contains unrelated private information'})[0],200)
+        url='/api/'+current['images'][0]['url']
+        self.assertEqual(self.request(url,user=None)[0],404)
+        self.assertEqual(self.request(url,user=4)[0],404)
+        self.assertEqual(self.request(url,user=2)[0],200)
+        self.assertEqual(json.loads(self.request('/api/reviews.php?product_id=1',user=None)[1])['data']['reviews'],[])
+        self.assertEqual(self.tool_post('reviews.php',{**body,'images':[]},1)[0],200)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM product_review_images')[0][0],0)
+        self.assertEqual(self.sql('SELECT is_hidden FROM product_reviews')[0][0],1)
+
+    def test_review_picture_invalid_payload_and_transaction_failure_leave_no_files(self):
+        image=self.picture_review_fixture();body={'product_id':1,'rating':4,'comment':'Attachment validation check','images':[image]}
+        for images in [[image]*4,['https://example.invalid/a.jpg'],['data:image/png;base64,PGh0bWw+']]:
+            self.assertEqual(self.tool_post('reviews.php',{**body,'images':images},1)[0],400)
+        self.sql("CREATE TRIGGER fail_review_photo BEFORE INSERT ON product_review_images BEGIN SELECT RAISE(ABORT,'fixture write failure'); END")
+        self.assertEqual(self.tool_post('reviews.php',body,1)[0],500)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM product_reviews')[0][0],0)
+        self.assertEqual(list((self.site/'api/data/review_images').glob('*.jpg')),[])
+
+    def test_pos_variant_prices_stock_and_purchased_identity_are_authoritative(self):
+        self.finance_fixture();self.sql("INSERT INTO pos_shifts(id,cashier_id,status,opening_cash) VALUES (1,2,'open',100)")
+        self.sql("UPDATE products SET price=100,discount_percent=20,sale_ends_at='2099-01-01' WHERE id=1")
+        self.sql("INSERT INTO product_variants(id,product_id,sku,attributes,price_modifier,stock_quantity) VALUES(51,1,'PRO','{}',50,2),(52,1,'LITE','{}',-25,2)")
+        base={'action':'quote','items':[{'id':1,'variant_id':51,'quantity':1,'price':1},{'id':1,'variant_id':52,'quantity':1,'price':999}],'discount_amount':0,'notes':'Variant counter sale','shift_id':1}
+        status,result=self.finance_post('pos_checkout.php',base);self.assertEqual(status,200,result);self.assertEqual(result['data']['total_cents'],18000)
+        for items in [[{'id':1,'quantity':1}],[{'id':1,'variant_id':51,'quantity':3}],[{'id':1,'variant_id':999,'quantity':1}],[{'id':1,'variant_id':51,'quantity':2,'selected_color':'red'},{'id':1,'variant_id':51,'quantity':2,'selected_color':'blue'}]]:
+            self.assertEqual(self.finance_post('pos_checkout.php',{**base,'items':items})[0],409)
+        sale={**base,'action':'sale','payment_method':'cash','cash_received':200,'expected_total_cents':18000,'idempotency_key':uuid.uuid4().hex}
+        status,result=self.tool_post('pos_checkout.php',sale);self.assertEqual(status,200,result)
+        self.assertEqual(self.sql('SELECT variant_id,variant_sku,price_at_purchase FROM order_items WHERE order_id=? ORDER BY variant_id',(result['data']['order_id'],)),[(51,'PRO',120),(52,'LITE',60)])
+        self.assertEqual(self.sql('SELECT stock_quantity FROM product_variants ORDER BY id'),[(1,),(1,)])
+        self.assertEqual(self.tool_post('pos_checkout.php',sale)[0],200)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM product_variants ORDER BY id'),[(1,),(1,)])
+
+    def test_variant_full_prices_receive_consistent_discounts_cart_quotes_and_checkout(self):
+        self.admin_tool_fixture();self.add_coupon(value=10)
+        self.sql("UPDATE products SET price=100,discount_percent=20,sale_ends_at='2099-01-01' WHERE id=1")
+        self.sql("INSERT INTO product_variants(id,product_id,sku,attributes,price_modifier,stock_quantity) VALUES(51,1,'PRO','{}',50,3),(52,1,'LITE','{}',-25,3)")
+        status,missing=self.coupon_quote([{'id':1,'quantity':1}]);self.assertEqual(status,400,missing)
+        items=[{'id':1,'variant_id':51,'quantity':1,'price':1},{'id':1,'variant_id':52,'quantity':1,'price':999}]
+        status,quote=self.coupon_quote(items);self.assertEqual(status,200,quote);self.assertEqual(quote['data']['discountAmount'],18)
+        order=self.checkout(items=items,coupon_code='ADMIN10')
+        self.assertEqual(self.sql('SELECT variant_id,price_at_purchase FROM order_items WHERE order_id=? ORDER BY variant_id',(order['order_id'],)),[(51,120),(52,60)])
+        self.assertEqual(self.sql('SELECT total_amount FROM orders WHERE id=?',(order['order_id'],))[0][0],162)
+        cart=[{'id':'1-51','product_id':1,'variant_id':51,'quantity':1,'price':1},{'id':'1-52','product_id':1,'variant_id':52,'quantity':1,'price':999}]
+        self.assertEqual(self.request('/api/cart_sync.php','POST',{'cart':cart})[0],200)
+        priced=json.loads(self.request('/api/cart_sync.php')[1])['cart'];self.assertEqual([line['price'] for line in priced],[120,60])
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()

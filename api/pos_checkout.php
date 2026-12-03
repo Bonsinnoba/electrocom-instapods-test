@@ -4,6 +4,7 @@ require_once __DIR__ . "/../app/security.php";
 require_once __DIR__ . "/../app/admin_finance_tools.php";
 require_once __DIR__ . "/../app/inventory_utils.php";
 require_once __DIR__ . "/../app/brand_settings.php";
+require_once __DIR__ . "/../app/checkout.php";
 header("Content-Type: application/json");
 $actor = requireRole(["super", "store_manager"], $pdo);
 try {
@@ -60,13 +61,11 @@ try {
     if (!is_array($items) || !$items || count($items) > 100) {
         throw new InvalidArgumentException("Select sale items.");
     }
-    $quantities = [];
-    foreach ($items as $line) {
-        $id = adminWholeNumber($line["id"] ?? 0, "Product ID", 1);
-        $qty = adminWholeNumber($line["quantity"] ?? 0, "Quantity", 1);
-        $quantities[$id] = ($quantities[$id] ?? 0) + $qty;
-    }
-    ksort($quantities);
+    foreach($items as &$line){if(!is_array($line))throw new InvalidArgumentException('Invalid sale item.');unset($line['selected_color']);}unset($line);
+    $items = normalizeCheckoutItems($items);
+    usort($items, fn($a,$b)=>[$a['id'],$a['variant_id']??0]<=>[$b['id'],$b['variant_id']??0]);
+    $productQuantities=[];
+    foreach($items as $line) $productQuantities[$line['id']]=($productQuantities[$line['id']]??0)+$line['quantity'];
     $discount = adminMoney($data["discount_amount"] ?? 0, "Discount", true);
     $note = trim((string) ($data["notes"] ?? ""));
     if (strlen($note) > 500 || ($discount > 0 && strlen($note) < 5)) {
@@ -96,7 +95,8 @@ try {
     }
     $lines = [];
     $subtotal = 0;
-    foreach ($quantities as $id => $qty) {
+    foreach ($items as $item) {
+        $id=$item['id'];$qty=$item['quantity'];
         $st = $pdo->prepare("SELECT * FROM products WHERE id=? FOR UPDATE");
         $st->execute([$id]);
         $p = $st->fetch(PDO::FETCH_ASSOC);
@@ -105,24 +105,19 @@ try {
                 "A product is no longer available for sale. Refresh the catalog.",
             );
         }
-        if (getAvailableStock($id, $pdo) < $qty) {
+        if (getAvailableStock($id, $pdo) < $productQuantities[$id]) {
             throw new InvalidArgumentException(
                 "Insufficient available stock for " . $p["name"] . ".",
             );
         }
-        $price = (float) $p["price"];
-        if (
-            (int) $p["discount_percent"] > 0 &&
-            (empty($p["sale_ends_at"]) ||
-                strtotime($p["sale_ends_at"] . " UTC") > time())
-        ) {
-            $price *= 1 - (int) $p["discount_percent"] / 100;
-        }
-        $unit = (int) round($price * 100);
+        $variant=checkoutVariant($pdo,$item,true);
+        if($variant && availableVariantStock($pdo,$id,$variant,(int)$p['stock_quantity'])<$qty) throw new InvalidArgumentException('Insufficient available variant stock.');
+        $unit=(int)round(checkoutLinePrice($pdo,$p,$item,true)*100);
         $subtotal += $unit * $qty;
         $lines[] = [
             "id" => $id,
-            "name" => $p["name"],
+            "name" => $p["name"] . ($variant ? " · " . $variant["sku"] : ""),
+            "variant_id"=>$variant["id"]??null,"variant_sku"=>$variant["sku"]??null,"selected_attributes"=>$variant["attributes"]??null,
             "quantity" => $qty,
             "unit_cents" => $unit,
         ];
@@ -239,13 +234,15 @@ try {
 
     foreach ($lines as $line) {
         $pdo->prepare(
-            "INSERT INTO order_items(order_id,product_id,quantity,price_at_purchase) VALUES (?,?,?,?)",
+            "INSERT INTO order_items(order_id,product_id,quantity,price_at_purchase,variant_id,variant_sku,selected_attributes) VALUES (?,?,?,?,?,?,?)",
         )->execute([
             $orderId,
             $line["id"],
             $line["quantity"],
             $line["unit_cents"] / 100,
+            $line["variant_id"],$line["variant_sku"],$line["selected_attributes"],
         ]);
+        if($line["variant_id"]) $pdo->prepare("UPDATE product_variants SET stock_quantity=stock_quantity-? WHERE id=? AND product_id=?")->execute([$line["quantity"],$line["variant_id"],$line["id"]]);
         $pdo->prepare(
             "UPDATE products SET stock_quantity=stock_quantity-?,version=COALESCE(version,0)+1 WHERE id=?",
         )->execute([$line["quantity"], $line["id"]]);

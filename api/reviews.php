@@ -2,6 +2,7 @@
 // backend/reviews.php
 require_once __DIR__ . '/../app/db.php';
 require_once __DIR__ . '/../app/security.php';
+require_once __DIR__.'/../app/review_images.php';
 
 header('Content-Type: application/json');
 
@@ -46,6 +47,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $stmt->execute([$productId]);
         $reviews = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
+        foreach($reviews as &$review)$review['images']=reviewImages($pdo,(int)$review['id']);unset($review);
         // Calculate average rating
         $avgStmt = $pdo->prepare("SELECT AVG(rating) as avg_rating, COUNT(*) as total FROM product_reviews WHERE product_id = ? AND is_hidden = 0");
         $avgStmt->execute([$productId]);
@@ -70,13 +72,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 // POST: Submit a review
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $userId = authenticate($pdo);
+    checkRateLimit($pdo,10,600,'review_submit');
 
     $content = trim(file_get_contents("php://input"));
+    if(strlen($content)>9*1024*1024)sendResponse(false,'Review attachments are too large.',null,413);
     $decoded = json_decode($content, true);
+    if(!is_array($decoded))sendResponse(false,'Invalid review.',null,400);
 
     $productId = (int)($decoded['product_id'] ?? 0);
     $rating = (int)($decoded['rating'] ?? 0);
-    $comment = sanitizeInput($decoded['comment'] ?? '');
+    if(!is_string($decoded['comment']??null)||strlen(trim($decoded['comment']))<1||strlen($decoded['comment'])>4000)sendResponse(false,'Write a review of 1–4000 characters.',null,400);
+    $comment = sanitizeInput($decoded['comment']);
+    $createdFiles=[];$retiredFiles=[];
 
     if ($productId <= 0 || $rating < 1 || $rating > 5) {
         http_response_code(400);
@@ -100,6 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
 
+        $pictures=array_key_exists('images',$decoded)?prepareReviewImages($decoded['images']):null;
         $pdo->beginTransaction();
         $pdo->prepare("SELECT id FROM products WHERE id=? FOR UPDATE")->execute([$productId]);
 
@@ -107,14 +115,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $existingCheck = $pdo->prepare("SELECT id FROM product_reviews WHERE user_id = ? AND product_id = ?");
         $existingCheck->execute([$userId, $productId]);
 
-        if ($existingCheck->fetch()) {
+        $existing=$existingCheck->fetch(PDO::FETCH_ASSOC);
+        if ($existing) {
+            $reviewId=(int)$existing['id'];
             // Update existing review
-            $stmt = $pdo->prepare("UPDATE product_reviews SET rating = ?, comment = ?, created_at = NOW() WHERE user_id = ? AND product_id = ?");
-            $stmt->execute([$rating, $comment, $userId, $productId]);
+            $stmt = $pdo->prepare("UPDATE product_reviews SET rating = ?, comment = ?, created_at = NOW() WHERE id = ?");
+            $stmt->execute([$rating, $comment, $reviewId]);
         } else {
             // Insert new review
             $stmt = $pdo->prepare("INSERT INTO product_reviews (user_id, product_id, rating, comment) VALUES (?, ?, ?, ?)");
             $stmt->execute([$userId, $productId, $rating, $comment]);
+            $reviewId=(int)$pdo->lastInsertId();
+        }
+
+        if($pictures!==null){
+            $q=$pdo->prepare('SELECT filename FROM product_review_images WHERE review_id=?');$q->execute([$reviewId]);$retiredFiles=$q->fetchAll(PDO::FETCH_COLUMN);
+            $pdo->prepare('DELETE FROM product_review_images WHERE review_id=?')->execute([$reviewId]);
+            $dir=__DIR__.'/data/review_images';if(!is_dir($dir)&&!mkdir($dir,0700,true))throw new RuntimeException('Picture storage unavailable.');
+            foreach($pictures as $position=>$bytes){$id=bin2hex(random_bytes(16));$filename=$id.'.jpg';$path=$dir.'/'.$filename;
+                $createdFiles[]=$path;if(file_put_contents($path,$bytes,LOCK_EX)!==strlen($bytes))throw new RuntimeException('Picture storage unavailable.');chmod($path,0600);
+                $pdo->prepare('INSERT INTO product_review_images(id,review_id,filename,position) VALUES(?,?,?,?)')->execute([$id,$reviewId,$filename,$position]);
+            }
         }
 
         // Update the product's average rating with row locking to prevent race conditions
@@ -129,18 +150,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $updateProduct->execute([$newAvg, $productId]);
         
         $pdo->commit();
+        $createdFiles=[];
+        foreach($retiredFiles as $filename)if(preg_match('/^[a-f0-9]{32}\.jpg$/D',$filename))@unlink(__DIR__.'/data/review_images/'.$filename);
 
         $userName = getUserName($userId, $pdo);
         logger('ok', 'REVIEWS', "User {$userName} reviewed product #{$productId} with {$rating} stars");
 
         echo json_encode(['success' => true, 'message' => 'Review submitted successfully', 'new_average' => $newAvg]);
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
+        foreach($createdFiles as $path)if(is_file($path))@unlink($path);
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
         error_log("Review submission error: " . $e->getMessage());
-        http_response_code(500);
-        echo json_encode(['success' => false, 'error' => 'Failed to submit review']);
+        http_response_code($e instanceof InvalidArgumentException?400:500);
+        echo json_encode(['success' => false, 'error' => $e instanceof InvalidArgumentException?$e->getMessage():'Failed to submit review']);
     }
     exit;
 }

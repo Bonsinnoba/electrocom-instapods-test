@@ -52,3 +52,5 @@ CREATE TABLE IF NOT EXISTS picking_inspections (id INT AUTO_INCREMENT PRIMARY KE
 CREATE TABLE IF NOT EXISTS picking_incidents (id INT AUTO_INCREMENT PRIMARY KEY,order_id INT NOT NULL,line_id INT NOT NULL,picker_id INT NOT NULL,kind VARCHAR(30) NOT NULL,source VARCHAR(20) NOT NULL DEFAULT 'inspection',details TEXT NOT NULL,state VARCHAR(20) NOT NULL DEFAULT 'pending',reviewer_id INT NULL,review_reason TEXT NULL,created_at DATETIME NOT NULL,reviewed_at DATETIME NULL,UNIQUE KEY picking_incident_line(order_id,line_id),INDEX picker_incident_score(picker_id,state));
 
 CREATE TABLE security_request_limits (bucket_key VARCHAR(64) PRIMARY KEY,requests INTEGER NOT NULL,expires_at DATETIME NOT NULL);
+
+CREATE TABLE product_variants (id INTEGER PRIMARY KEY,product_id INTEGER,sku VARCHAR(255),attributes TEXT,price_modifier DECIMAL(10,2),stock_quantity INTEGER,image_url TEXT);

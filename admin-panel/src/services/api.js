@@ -938,3 +938,9 @@ export const downloadAdminResource = async (path, fallbackName) => {
  if(!response.ok){let data={};try{data=await response.json();}catch{/* The server may return a non-JSON error. */}if(response.status===423)window.dispatchEvent(new CustomEvent('admin_pin_required',{detail:data}));throw new Error(data.message||'Unable to download this resource.');}
  const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=response.headers.get('content-disposition')?.match(/filename="([A-Za-z0-9_.-]+)"/)?.[1]||fallbackName;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
+
+export const fetchReviewPicture = async id => {
+  const response = await fetch(`${API_BASE_URL}/review_image.php?id=${encodeURIComponent(id)}`, { credentials: 'include', headers: getAuthHeaders() });
+  if (!response.ok) throw new Error('Unable to load the review picture.');
+  return response.blob();
+};

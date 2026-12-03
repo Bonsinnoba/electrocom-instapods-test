@@ -24,8 +24,8 @@ COPY composer.json composer.lock ./
 RUN composer install --no-dev --prefer-dist --no-interaction --no-progress
 
 FROM php:8.4-apache-bookworm
-RUN apt-get update && apt-get install -y --no-install-recommends libpng-dev libjpeg62-turbo-dev libfreetype6-dev libzip-dev libonig-dev default-mysql-client \
-    && docker-php-ext-configure gd --with-freetype --with-jpeg \
+RUN apt-get update && apt-get install -y --no-install-recommends libpng-dev libwebp-dev libjpeg62-turbo-dev libfreetype6-dev libzip-dev libonig-dev default-mysql-client \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
     && docker-php-ext-install -j2 pdo_mysql gd zip opcache mbstring \
     && a2enmod rewrite \
     && rm -rf /var/lib/apt/lists/*

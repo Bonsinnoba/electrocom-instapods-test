@@ -18,6 +18,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $row = $stmt->fetch();
     $cart = $row ? (json_decode($row['cart_data'], true) ?? []) : [];
 
+    require_once __DIR__.'/../app/checkout.php';
+    foreach($cart as &$line){
+        try{$canonical=normalizeCheckoutItems([$line])[0];$q=$pdo->prepare('SELECT price,discount_percent,sale_ends_at,status FROM products WHERE id=?');$q->execute([$canonical['id']]);$product=$q->fetch(PDO::FETCH_ASSOC);
+            if(!$product||$product['status']!=='active')throw new InvalidArgumentException('Unavailable product');
+            $variant=checkoutVariant($pdo,$canonical);$line['price']=checkoutLinePrice($pdo,$product,$canonical);$line['original_price']=max(0,(float)$product['price']+(float)($variant['price_modifier']??0));
+            $line['discount_percent']=$product['discount_percent'];$line['sale_ends_at']=$product['sale_ends_at'];
+            $line['product_id']=$canonical['id'];$line['variant_id']=$canonical['variant_id']??null;$line['variant_sku']=$variant['sku']??null;$line['unavailable']=false;
+        }catch(InvalidArgumentException $e){$line['unavailable']=true;}
+    }unset($line);
     echo json_encode(['success' => true, 'cart' => $cart]);
     exit;
 }
