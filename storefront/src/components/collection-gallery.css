@@ -33,7 +33,7 @@
 }
 @media(max-width: 700px) {
   .storefront-refresh .collection-gallery { padding: 10px 12px 8px; }
-  .collection-gallery-panels { height: 260px; }
+  .collection-gallery-panels { height: 195px; }
   .collection-gallery-panel { border-radius: 6px; }
   .collection-gallery-caption { left: 14px; right: 14px; bottom: 16px; }
   .storefront-refresh .collection-gallery-caption h2 { font-size: 21px; }
@@ -43,7 +43,7 @@
   .storefront-refresh .collection-gallery-cta :is(button,a) { padding: 7px 8px; font-size: 10px; gap: 5px; }
 }
 @media(max-width: 1024px) and (max-height: 500px) {
-  .collection-gallery-panels { height: 220px; }
+  .collection-gallery-panels { height: 165px; }
 }
 @media(prefers-reduced-motion: reduce) {
   .collection-gallery-panel, .collection-gallery-caption { transition: none; }
