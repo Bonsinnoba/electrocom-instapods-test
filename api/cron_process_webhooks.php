@@ -28,7 +28,7 @@ try {
     // Retry events that failed less than 5 times
     $stmt = $pdo->prepare("
         SELECT * FROM webhook_events 
-        WHERE (status IN ('pending', 'failed') OR (status='processing' AND updated_at<DATE_SUB(NOW(),INTERVAL 5 MINUTE))) 
+        WHERE (status IN ('pending', 'failed') OR (status='processing' AND updated_at<DATE_SUB(NOW(),INTERVAL 5 MINUTE)))
         AND attempts < 5
         ORDER BY created_at ASC 
         LIMIT ?
