@@ -640,7 +640,7 @@ export const downloadInvoice = async (orderId) => {
 export const validateCoupon = async (code, cartTotal, cartItems = []) => {
     const response = await apiFetch(`${API_BASE_URL}/coupons.php?action=validate`, getFetchOptions({
         method: 'POST',
-        body: JSON.stringify({ code, cartTotal, cartItems: cartItems.map(item => ({ id: item.product_id || item.id, variant_id: item.variant_id || null, selected_color: item.selected_color || null, quantity: Number(item.quantity) })) })
+        body: JSON.stringify({ code, cartTotal, cartItems: cartItems.map(item => ({ id: item.product_id || item.id, variant_id: item.variant_id || null, selected_color: item.selected_color || (item.selectedColor !== 'Default' ? item.selectedColor : null) || null, quantity: Number(item.quantity) })) })
     }));
     const result = await response.json();
     return { ...result, coupon: result.coupon || result.data, error: result.error || result.message };

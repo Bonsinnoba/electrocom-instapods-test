@@ -408,7 +408,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             echo json_encode(['success' => false, 'message' => 'A selected product is unavailable.']);
             exit;
         }
-        try { $itm['price'] = checkoutLinePrice($pdo,$priceData,$itm); } catch(InvalidArgumentException $e) { sendResponse(false,$e->getMessage(),null,400); }
+        try { $itm['price'] = checkoutLinePrice($pdo,$priceData,$itm); $itm['selected_color']=checkoutSelectedColor($pdo,$itm,checkoutVariant($pdo,$itm)); } catch(InvalidArgumentException $e) { sendResponse(false,$e->getMessage(),null,400); }
         $calculatedSubtotal += $itm['price'] * $qty;
     }
     unset($itm);
@@ -542,6 +542,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $variant=checkoutVariant($pdo,$item,true);
+            $item['selected_color']=checkoutSelectedColor($pdo,$item,$variant,true);
             if($variant) {
                 $requestedByVariant[$variant['id']]=($requestedByVariant[$variant['id']]??0)+$qty;
                 if(availableVariantStock($pdo,$pId,$variant,$phys)<$requestedByVariant[$variant['id']])throw new InvalidArgumentException('Insufficient stock for the selected variant.');

@@ -5,6 +5,7 @@ import { useSettings } from '../hooks/useSettings';
 import { useUser } from '../hooks/useUser';
 import { fetchProductReviews, submitReview, formatImageUrl } from '../services/api';
 import { prepareReviewPicture } from '../utils/reviewPictures';
+import { variantColor, productColorOptions, needsColorVariants, initialProductColor, firstProductVariant, productVariantOptions } from '../utils/productColors';
 import { variantPricing } from '../utils/productPricing';
 import { productSummary } from '../utils/productSummary';
 import { useModalFocus } from '../hooks/useModalFocus';
@@ -16,8 +17,8 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
   const reviewGeneration = useRef(0);
   useModalFocus(dialogRef, isOpen && Boolean(product), onClose);
   const [quantity, setQuantity] = useState(1);
-  const [selectedColor, setSelectedColor] = useState(product?.colors?.[0] || 'Default');
-  const [selectedVariant, setSelectedVariant] = useState(product?.variants?.[0] || null);
+  const [selectedColor, setSelectedColor] = useState(initialProductColor(product));
+  const [selectedVariant, setSelectedVariant] = useState(firstProductVariant(product));
   const [activeImage, setActiveImage] = useState(product?.image);
   const { isInWishlist } = useWishlist();
   const { formatPrice } = useSettings();
@@ -39,10 +40,11 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
     reviewGeneration.current += 1;
     setPicturesBusy(false); setReviewSubmitting(false);
     if (product) {
-      setActiveImage(product.variants?.[0]?.image_url ? formatImageUrl(product.variants[0].image_url) : product.image);
+      const initialVariant=firstProductVariant(product);
+      setActiveImage(initialVariant?.image_url ? formatImageUrl(initialVariant.image_url) : product.image);
       setQuantity(1);
-      setSelectedColor(product.colors?.[0] || 'Default');
-      setSelectedVariant(product.variants?.[0] || null);
+      setSelectedColor(initialProductColor(product));
+      setSelectedVariant(initialVariant);
       setReviewMessage('');
       setReviewComment('');
       setReviewPictures([]); setRemovePostedPictures(false);
@@ -159,13 +161,27 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
       .slice(0, 4);
   }
 
+  const colorOptions = productColorOptions(product);
+  const colorConfigurationNeeded = needsColorVariants(product);
+  const chooseVariant = variant => {
+    setSelectedVariant(variant); setSelectedColor(variantColor(variant) || initialProductColor(product)); setQuantity(1);
+    setActiveImage(variant.image_url ? formatImageUrl(variant.image_url) : product.image);
+  };
+  const chooseColor = color => {
+    const candidates=(product.variants || []).filter(v=>variantColor(v)?.toLowerCase()===color.toLowerCase());
+    if(candidates.length){
+      const otherAttributes = v => Object.entries(v?.attributes || {}).filter(([key])=>!['color','colour'].includes(key.toLowerCase()));
+      const match=candidates.find(v=>otherAttributes(selectedVariant).every(([key,value])=>v.attributes?.[key]===value));
+      chooseVariant(match || candidates.find(v=>Number(v.stock_quantity)>0) || candidates[0]);
+    } else setSelectedColor(color);
+  };
   const productStock = product.stock_quantity == null ? null : Math.max(0, Number(product.stock_quantity) || 0);
   const variantStock = selectedVariant?.stock_quantity == null ? null : Math.max(0, Number(selectedVariant.stock_quantity) || 0);
   const availableStock = productStock == null ? variantStock : variantStock == null ? productStock : Math.min(productStock, variantStock);
   const isOutOfStock = product.status === 'out_of_stock' || availableStock === 0;
 
   const handleAddToCart = () => {
-    if (isOutOfStock) return;
+    if (isOutOfStock || colorConfigurationNeeded) return;
     if (!user) {
       if (openAuthModal) openAuthModal('signin');
       return;
@@ -328,19 +344,19 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                   </div>
                 </div>
 
-                {product.colors && product.colors.length > 0 && (
+                {colorOptions.length > 0 && (
                   <div className="detail-section">
                     <label style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '8px', display: 'block' }}>Color</label>
                     <div className="color-swatches" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                      {product.colors.map(color => (
+                      {colorOptions.map(color => (
                         <button
                           key={color}
                           className={`color-swatch ${selectedColor === color ? 'active' : ''}`}
-                          style={{ backgroundColor: color.toLowerCase(), width: '28px', height: '28px' }}
-                          onClick={() => setSelectedColor(color)}
+                          style={{ minWidth: '52px', height: '34px', padding: '4px 10px', borderRadius: '8px', color: 'var(--text-main)', background: 'var(--bg-surface-secondary)' }}
+                          onClick={() => chooseColor(color)}
                           title={color}
                           aria-label={`Select ${color}`} aria-pressed={selectedColor === color}
-                        />
+                        >{color}</button>
                       ))}
                     </div>
                   </div>
@@ -352,13 +368,13 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                       <Settings size={14} /> Options & Variations
                     </label>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-                      {product.variants.map(v => {
-                        const label = v.sku || Object.values(v.attributes || {}).join(' - ') || 'Variant';
+                      {productVariantOptions(product).filter(v => !variantColor(v) || variantColor(v).toLowerCase() === selectedColor.toLowerCase()).map(v => {
+                        const label = [v.sku, ...Object.values(v.attributes || {})].filter(Boolean).join(' · ') || 'Variant';
                         const isSelected = selectedVariant?.id === v.id;
                         return (
                           <button
                             key={v.id}
-                            onClick={() => { setSelectedVariant(v); setQuantity(1); setActiveImage(v.image_url ? formatImageUrl(v.image_url) : product.image); }}
+                            onClick={() => chooseVariant(v)}
                             className={`variant-chip ${isSelected ? 'active' : ''}`}
                             style={{
                               padding: '10px 16px',
@@ -403,6 +419,7 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                 )}
               </div>
 
+              {colorConfigurationNeeded && <p role="status">Color options are temporarily unavailable. Please contact the store.</p>}
               {/* Side-by-Side Primary Actions */}
               <div className="modal-primary-actions" style={{ display: 'flex', gap: '12px', width: '100%', flexWrap: 'wrap' }}>
                 {isOutOfStock ? (
@@ -461,7 +478,7 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                     <button
                       className={`btn-primary ${isAdding ? 'animate-pulse-success' : ''}`}
                       onClick={handleAddToCart}
-                      disabled={isAdding}
+                      disabled={isAdding || colorConfigurationNeeded}
                       style={{
                         flex: 1.5,
                         padding: '12px 10px',

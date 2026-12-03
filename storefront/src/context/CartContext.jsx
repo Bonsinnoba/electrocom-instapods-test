@@ -113,7 +113,7 @@ export const CartProvider = ({ children }) => {
         return updatedItems;
       }
 
-      return [...prev, { ...product, quantity, selectedColor: color }];
+      return [...prev, { ...product, quantity, selectedColor: color, selected_color: color === 'Default' ? null : color }];
     });
   };
 

@@ -61,11 +61,10 @@ try {
     if (!is_array($items) || !$items || count($items) > 100) {
         throw new InvalidArgumentException("Select sale items.");
     }
-    foreach($items as &$line){if(!is_array($line))throw new InvalidArgumentException('Invalid sale item.');unset($line['selected_color']);}unset($line);
     $items = normalizeCheckoutItems($items);
     usort($items, fn($a,$b)=>[$a['id'],$a['variant_id']??0]<=>[$b['id'],$b['variant_id']??0]);
-    $productQuantities=[];
-    foreach($items as $line) $productQuantities[$line['id']]=($productQuantities[$line['id']]??0)+$line['quantity'];
+    $productQuantities=[];$variantQuantities=[];
+    foreach($items as $line){$productQuantities[$line['id']]=($productQuantities[$line['id']]??0)+$line['quantity'];if(!empty($line['variant_id']))$variantQuantities[$line['variant_id']]=($variantQuantities[$line['variant_id']]??0)+$line['quantity'];}
     $discount = adminMoney($data["discount_amount"] ?? 0, "Discount", true);
     $note = trim((string) ($data["notes"] ?? ""));
     if (strlen($note) > 500 || ($discount > 0 && strlen($note) < 5)) {
@@ -111,13 +110,14 @@ try {
             );
         }
         $variant=checkoutVariant($pdo,$item,true);
-        if($variant && availableVariantStock($pdo,$id,$variant,(int)$p['stock_quantity'])<$qty) throw new InvalidArgumentException('Insufficient available variant stock.');
+        if($variant && availableVariantStock($pdo,$id,$variant,(int)$p['stock_quantity'])<$variantQuantities[$variant['id']]) throw new InvalidArgumentException('Insufficient available variant stock.');
         $unit=(int)round(checkoutLinePrice($pdo,$p,$item,true)*100);
+        $color=checkoutSelectedColor($pdo,$item,$variant,true);
         $subtotal += $unit * $qty;
         $lines[] = [
             "id" => $id,
-            "name" => $p["name"] . ($variant ? " · " . $variant["sku"] : ""),
-            "variant_id"=>$variant["id"]??null,"variant_sku"=>$variant["sku"]??null,"selected_attributes"=>$variant["attributes"]??null,
+            "name" => $p["name"] . ($variant ? " · " . $variant["sku"] : "") . ($color ? " · " . $color : ""),
+            "selected_color"=>$color,"variant_id"=>$variant["id"]??null,"variant_sku"=>$variant["sku"]??null,"selected_attributes"=>$variant["attributes"]??null,
             "quantity" => $qty,
             "unit_cents" => $unit,
         ];
@@ -234,13 +234,13 @@ try {
 
     foreach ($lines as $line) {
         $pdo->prepare(
-            "INSERT INTO order_items(order_id,product_id,quantity,price_at_purchase,variant_id,variant_sku,selected_attributes) VALUES (?,?,?,?,?,?,?)",
+            "INSERT INTO order_items(order_id,product_id,quantity,price_at_purchase,variant_id,variant_sku,selected_attributes,selected_color) VALUES (?,?,?,?,?,?,?,?)",
         )->execute([
             $orderId,
             $line["id"],
             $line["quantity"],
             $line["unit_cents"] / 100,
-            $line["variant_id"],$line["variant_sku"],$line["selected_attributes"],
+            $line["variant_id"],$line["variant_sku"],$line["selected_attributes"],$line["selected_color"],
         ]);
         if($line["variant_id"]) $pdo->prepare("UPDATE product_variants SET stock_quantity=stock_quantity-? WHERE id=? AND product_id=?")->execute([$line["quantity"],$line["variant_id"],$line["id"]]);
         $pdo->prepare(

@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { variantColor } from "../../utils/productColors";
+const otherAttributes = v => Object.fromEntries(Object.entries(typeof v.attributes === "string" ? JSON.parse(v.attributes) : v.attributes || {}).filter(([key])=>!["color","colour"].includes(key.trim().toLowerCase())));
 import { adminToolRequest, formatImageUrl } from "../../services/api";
 import { compressImageAuto } from "../../utils/imageCompression";
 import {
@@ -26,8 +28,9 @@ export const productDraft = (p) => ({
   variants: (p?.variants || []).map((v) => ({
     ...v,
     unit_price: Math.round((Number(p?.price || 0) + Number(v.price_modifier || 0)) * 100) / 100,
-    attributes:
-      Array.isArray(v.attributes) && !v.attributes.length ? {} : v.attributes,
+    color: variantColor(v) || "",
+    color_key: Object.keys(typeof v.attributes === "string" ? JSON.parse(v.attributes) : v.attributes || {}).find(key=>["color","colour"].includes(key.trim().toLowerCase())) || "color",
+    attributes: otherAttributes(v),
   })),
   discount_percent: p?.discount_percent || 0,
   sale_ends_at: (p?.sale_ends_at || "").replace(" ", "T").slice(0, 16),
@@ -46,9 +49,11 @@ export function productPayload(d, original) {
         typeof attributes !== "object"
       )
         throw new Error("Variant attributes must be a JSON object.");
+      const cleanAttributes = otherAttributes({attributes});
+      if(v.color?.trim())cleanAttributes[v.color_key || "color"]=v.color.trim();
       return {
         ...v,
-        attributes,
+        attributes: cleanAttributes,
         stock_quantity: numberValue(v.stock_quantity, "Variant stock", {
           whole: true,
         }),
@@ -62,7 +67,7 @@ export function productPayload(d, original) {
       whole: true,
       max: 100,
     }),
-    colors: JSON.stringify(splitList(d.colors)),
+    colors: JSON.stringify(d.variants.some(v=>v.color?.trim()) ? [...new Set(d.variants.map(v=>v.color?.trim()).filter(Boolean))] : splitList(d.colors)),
     included: JSON.stringify(splitList(d.included)),
     specs: JSON.stringify(specsFromText(d.specs)),
     expected_version: original?.version,
@@ -389,7 +394,7 @@ export default function ProductEditor({
         )}
         {tab === "Specifications" && (
           <div className="tool-form-grid">
-            {field("Colors (comma separated)", "colors")}
+            {field("Fixed product color", "colors")}
             {field("Included items (comma separated)", "included")}
             <Field label="Specifications" hint="One per line: Name: value">
               <textarea
@@ -403,13 +408,14 @@ export default function ProductEditor({
         {tab === "Variants" && (
           <>
             <p className="tool-note">
-              Set each variant’s full selling price. Any active product discount applies to that price. Existing variant IDs are preserved.
+              Set each variant’s full selling price, stock and image. For products offered in different colors, enter a color on every variant (for example, Blue with capacity 128 GB). Use the fixed product color only when all options have the same color. Active product discounts apply to each variant price.
             </p>
             {draft.variants.map((v, i) => (
               <div className="tool-section" key={v.id || `new-${i}`}>
                 <div className="tool-form-grid">
                   {[
                     ["SKU", "sku"],
+                    ["Color", "color"],
                     ["Variant price (GHS)", "unit_price"],
                     ["Variant stock", "stock_quantity"],
                     ["Image URL", "image_url"],
@@ -435,7 +441,7 @@ export default function ProductEditor({
                       />
                     </Field>
                   ))}
-                  <Field label="Attributes (JSON object)">
+                  <Field label="Other attributes (JSON object)">
                     <textarea
                       value={
                         typeof v.attributes === "string"
@@ -477,6 +483,7 @@ export default function ProductEditor({
                   ...draft.variants,
                   {
                     sku: "",
+                    color: "",
                     attributes: {},
                     price_modifier: 0,
                     unit_price: Number(draft.price) || 0,

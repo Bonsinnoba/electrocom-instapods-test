@@ -13,6 +13,7 @@ import { useUser } from "../hooks/useUser";
 import { useCart } from "../hooks/useCart";
 import { useNotifications } from "../hooks/useNotifications";
 import { useComparison } from "../hooks/useComparison";
+import { productVariantOptions } from "../utils/productColors";
 import { variantPricing } from "../utils/productPricing";
 import { productSummary } from "../utils/productSummary";
 
@@ -34,6 +35,7 @@ function ProductCard({
   specs,
   viewMode = "grid",
   variants = [],
+  colors = [],
 }) {
   const [imgLoaded, setImgLoaded] = useState(false);
   const [isNotifying, setIsNotifying] = useState(false);
@@ -43,7 +45,7 @@ function ProductCard({
 
   const discount = variantPricing({price, discount_percent, sale_ends_at}).discount;
   const isSaleActive = discount > 0;
-  const optionPrices = variants.map(v => variantPricing({price, discount_percent, sale_ends_at}, v));
+  const optionPrices = productVariantOptions({variants}).map(v => variantPricing({price, discount_percent, sale_ends_at}, v));
   const shownPrice = optionPrices.length ? optionPrices.reduce((a,b) => a.price <= b.price ? a : b) : variantPricing({price, discount_percent, sale_ends_at});
   const effectivePrice = shownPrice.price;
   const stockQty = Number.isFinite(Number(stock_quantity))
@@ -83,7 +85,7 @@ function ProductCard({
   const handleAddToCart = (e) => {
     e.stopPropagation();
     if (isOutOfStock) return;
-    if (variants.length) { onClick?.(); return; }
+    if (variants.length || colors.length) { onClick?.(); return; }
     if (!user) {
       if (openAuthModal) openAuthModal("signin");
       return;

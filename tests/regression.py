@@ -173,7 +173,7 @@ class Regression(unittest.TestCase):
 
     def admin_tool_fixture(self):
         if ARGS.mysql_client: self.skipTest('Admin tool fixture currently targets SQLite contracts; native lock tests run separately.')
-        for column in ['version INTEGER DEFAULT 0','image_url TEXT','gallery TEXT','colors TEXT','specs TEXT','included TEXT','directions TEXT','datasheet_url TEXT','rating NUMERIC DEFAULT 0','description TEXT','product_code TEXT','location TEXT','aisle TEXT','rack TEXT','bin TEXT','created_at TEXT']:
+        for column in ['version INTEGER DEFAULT 0','image_url TEXT','gallery TEXT','specs TEXT','included TEXT','directions TEXT','datasheet_url TEXT','rating NUMERIC DEFAULT 0','description TEXT','product_code TEXT','location TEXT','aisle TEXT','rack TEXT','bin TEXT','created_at TEXT']:
             self.sql('ALTER TABLE products ADD COLUMN '+column)
         self.sql('ALTER TABLE orders ADD COLUMN delivered_at TEXT')
         self.sql("CREATE TABLE categories (id INTEGER PRIMARY KEY,name TEXT UNIQUE,slug TEXT UNIQUE,description TEXT,icon TEXT,display_order INTEGER,is_active INTEGER DEFAULT 1,updated_at TEXT)")
@@ -1907,6 +1907,75 @@ class Regression(unittest.TestCase):
         self.assertEqual(self.tool_post('reviews.php',body,1)[0],500)
         self.assertEqual(self.sql('SELECT COUNT(*) FROM product_reviews')[0][0],0)
         self.assertEqual(list((self.site/'api/data/review_images').glob('*.jpg')),[])
+
+    def test_color_variant_identity_prices_cart_and_orders_are_canonical(self):
+        self.admin_tool_fixture();self.add_coupon(value=10)
+        self.sql("UPDATE products SET colors=? WHERE id=1",(json.dumps(['Red','Blue']),))
+        self.sql("INSERT INTO product_variants(id,product_id,sku,attributes,price_modifier,stock_quantity) VALUES(501,1,'RED-128',?,20,2),(502,1,'BLUE-128',?,-20,2)",(json.dumps({'Color':'Red','capacity':'128 GB'}),json.dumps({'colour':'Blue','capacity':'128 GB'})))
+        for line in [{'id':1,'variant_id':501,'quantity':1,'selected_color':'Blue'},{'id':1,'variant_id':501,'quantity':1,'selectedColor':'Invented'},{'id':1,'variant_id':501,'quantity':1,'selected_color':[]},{'id':1,'variant_id':501,'quantity':1,'selected_color':'Red','selectedColor':'Blue'}]:
+            self.assertEqual(self.coupon_quote([line])[0],400,line)
+            self.assertEqual(self.request('/api/orders.php','POST',{'items':[line],'pickup_location_id':1})[0],400,line)
+        items=[{'id':1,'variant_id':501,'quantity':1},{'id':1,'variant_id':502,'quantity':1,'selectedColor':'blue','selected_attributes':{'color':'Red'},'price':1}]
+        status,quote=self.coupon_quote(items);self.assertEqual(status,200,quote);self.assertEqual(quote['data']['discountAmount'],20)
+        order=self.checkout(items=items)
+        rows=self.sql('SELECT variant_id,selected_color,price_at_purchase,selected_attributes FROM order_items WHERE order_id=? ORDER BY variant_id',(order['order_id'],))
+        self.assertEqual([(r[0],r[1],r[2]) for r in rows],[(501,'Red',120),(502,'Blue',80)]);self.assertEqual(json.loads(rows[1][3])['colour'],'Blue')
+        self.assertEqual(self.request('/api/cart_sync.php','POST',{'cart':[{'id':'1-502','variant_id':502,'quantity':1,'selectedColor':'blue'}]})[0],200)
+        line=json.loads(self.request('/api/cart_sync.php')[1])['cart'][0];self.assertEqual((line['selectedColor'],line['selected_color'],line['price'],line['unavailable']),('Blue','Blue',80,False))
+        self.assertEqual(self.request('/api/cart_sync.php','POST',{'cart':[{'id':'1-501','variant_id':501,'quantity':1,'selectedColor':'Blue'}]})[0],200)
+        self.assertTrue(json.loads(self.request('/api/cart_sync.php')[1])['cart'][0]['unavailable'])
+
+    def test_fixed_color_and_unconfigured_multicolor_products_are_enforced(self):
+        self.add_coupon();self.sql('UPDATE products SET colors=? WHERE id=1',(json.dumps(['Purple']),))
+        self.assertEqual(self.coupon_quote([{'id':1,'quantity':1,'selected_color':'Purple'}])[0],200)
+        self.assertEqual(self.coupon_quote([{'id':1,'quantity':1,'selected_color':'Blue'}])[0],400)
+        order=self.checkout();self.assertEqual(self.sql('SELECT selected_color FROM order_items WHERE order_id=?',(order['order_id'],)),[('Purple',)])
+        self.sql('UPDATE products SET colors=? WHERE id=1',(json.dumps(['Red','Blue']),))
+        self.assertEqual(self.coupon_quote([{'id':1,'quantity':1,'selected_color':'Red'}])[0],400)
+        self.assertEqual(self.request('/api/orders.php','POST',{'items':[{'id':1,'quantity':1}],'pickup_location_id':1})[0],400)
+        self.sql("INSERT INTO product_variants(id,product_id,attributes,price_modifier,stock_quantity) VALUES(5,1,'{}',0,5)")
+        self.assertEqual(self.coupon_quote([{'id':1,'variant_id':5,'quantity':1}])[0],400)
+
+    def test_admin_color_configuration_requires_all_variants_and_accepts_fixed_color(self):
+        self.admin_tool_fixture()
+        for changes in [{'colors':json.dumps(['Red','Blue'])},{'variants':[{'sku':'R','attributes':{'color':'Red'},'stock_quantity':2},{'sku':'B','attributes':{},'stock_quantity':2}]},{'variants':[{'attributes':{'color':['Red']},'stock_quantity':2}]},{'variants':[{'attributes':{'Color':'Red','colour':'Blue'},'stock_quantity':2}]}]:
+            self.assertEqual(self.tool_post('admin_products.php',self.catalog_payload(**changes))[0],400,changes)
+        status,result=self.tool_post('admin_products.php',self.catalog_payload(colors=json.dumps(['Red','Blue']),status='inactive'));self.assertEqual(status,200,result)
+        variants=[{'sku':'R','attributes':{'color':'Red','capacity':'128 GB'},'price_modifier':5,'stock_quantity':2},{'sku':'B','attributes':{'color':'Blue','capacity':'128 GB'},'price_modifier':-5,'stock_quantity':2}]
+        status,result=self.tool_post('admin_products.php',self.catalog_payload(expected_version=1,colors=json.dumps(['Red','Blue']),variants=variants));self.assertEqual(status,200,result)
+        self.assertEqual(len(self.sql('SELECT id FROM product_variants WHERE product_id=1')),2)
+
+    def test_purchased_variant_color_cannot_be_retagged(self):
+        self.admin_tool_fixture()
+        self.sql("INSERT INTO product_variants(id,product_id,sku,attributes,price_modifier,stock_quantity) VALUES(51,1,'RED',?,0,5)",(json.dumps({'Color':'Red'}),))
+        self.sql("INSERT INTO orders(id,user_id,status) VALUES(99,1,'delivered')")
+        self.sql("INSERT INTO order_items(order_id,product_id,quantity,price_at_purchase,variant_id,selected_color) VALUES(99,1,1,100,51,'Red')")
+        variant={'id':51,'sku':'RED','attributes':{'color':'Blue'},'stock_quantity':5,'price_modifier':0}
+        self.assertEqual(self.tool_post('admin_products.php',self.catalog_payload(variants=[variant]))[0],409)
+        self.assertEqual(json.loads(self.sql('SELECT attributes FROM product_variants WHERE id=51')[0][0]),{'Color':'Red'})
+        variant['attributes']={'Color':'Red'}
+        status,result=self.tool_post('admin_products.php',self.catalog_payload(variants=[variant]));self.assertEqual(status,200,result)
+
+    def test_legacy_purchased_colorless_variant_can_be_retired_during_configuration(self):
+        self.admin_tool_fixture();self.add_coupon()
+        self.sql("INSERT INTO product_variants(id,product_id,sku,attributes,price_modifier,stock_quantity) VALUES(51,1,'LEGACY','{}',0,5)")
+        self.sql("INSERT INTO orders(id,user_id,status) VALUES(99,1,'delivered')")
+        self.sql("INSERT INTO order_items(order_id,product_id,quantity,price_at_purchase,variant_id) VALUES(99,1,1,100,51)")
+        variants=[{'id':51,'sku':'LEGACY','attributes':{},'stock_quantity':0},{'sku':'RED','attributes':{'color':'Red'},'stock_quantity':5}]
+        status,result=self.tool_post('admin_products.php',self.catalog_payload(colors=json.dumps(['Red']),variants=variants));self.assertEqual(status,200,result)
+        self.assertEqual(self.coupon_quote([{'id':1,'variant_id':51,'quantity':1}])[0],400)
+        new_id=self.sql("SELECT id FROM product_variants WHERE sku='RED'")[0][0]
+        self.assertEqual(self.coupon_quote([{'id':1,'variant_id':new_id,'quantity':1}])[0],200)
+        self.assertEqual(self.sql('SELECT variant_id FROM order_items WHERE order_id=99'),[(51,)])
+
+    def test_pos_color_variants_reject_mismatch_and_record_catalog_color(self):
+        self.finance_fixture();self.sql("INSERT INTO pos_shifts(id,cashier_id,status,opening_cash) VALUES (1,2,'open',100)")
+        self.sql("INSERT INTO product_variants(id,product_id,sku,attributes,price_modifier,stock_quantity) VALUES(51,1,'BLUE',?,25,3)",(json.dumps({'color':'Blue'}),))
+        base={'action':'quote','items':[{'id':1,'variant_id':51,'quantity':1,'selected_color':'Red'}],'discount_amount':0,'shift_id':1}
+        self.assertEqual(self.finance_post('pos_checkout.php',base)[0],409)
+        sale={**base,'action':'sale','items':[{'id':1,'variant_id':51,'quantity':1}],'payment_method':'cash','cash_received':125,'expected_total_cents':12500,'idempotency_key':uuid.uuid4().hex}
+        status,result=self.tool_post('pos_checkout.php',sale);self.assertEqual(status,200,result)
+        self.assertEqual(self.sql('SELECT variant_id,selected_color,price_at_purchase FROM order_items WHERE order_id=?',(result['data']['order_id'],)),[(51,'Blue',125)])
 
     def test_pos_variant_prices_stock_and_purchased_identity_are_authoritative(self):
         self.finance_fixture();self.sql("INSERT INTO pos_shifts(id,cashier_id,status,opening_cash) VALUES (1,2,'open',100)")

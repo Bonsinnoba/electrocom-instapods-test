@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__."/product_colors.php";
 /** Validate once before pricing, reserving, or persisting checkout lines. */
 function normalizeCheckoutItems(mixed $items): array
 {
@@ -30,10 +31,12 @@ function normalizeCheckoutItems(mixed $items): array
             throw new InvalidArgumentException("Invalid product variant.");
         }
         $variantId = $variantId === null ? null : (int) $variantId;
-        $color = $item["selected_color"] ?? null;
+        $color = $item["selected_color"] ?? $item['selectedColor'] ?? null;
+        if(isset($item['selected_color'],$item['selectedColor'])&&$item['selected_color']!==$item['selectedColor'])throw new InvalidArgumentException('Conflicting selected colors.');
         if ($color !== null && (!is_string($color) || strlen($color) > 80)) {
             throw new InvalidArgumentException("Invalid selected color.");
         }
+        if(is_string($color)){$color=trim($color);if($color===''||strcasecmp($color,'Default')===0)$color=null;}
         $quantity = $item["quantity"] ?? null;
         foreach ([$id, $quantity] as $value) {
             if (
@@ -133,6 +136,7 @@ function checkoutLinePrice(
         $options->execute([$item['id']]);
         if ($options->fetchColumn()) throw new InvalidArgumentException('Choose a product variant before checkout.');
     }
+    checkoutSelectedColor($pdo,$item,$variant,$lock);
     $priced=$product;
     $priced['price']=max(0,(float)$product['price']+(float)($variant['price_modifier']??0));
     return round(getEffectivePrice($priced),2);

@@ -1,0 +1,11 @@
+# Color as variant identity
+
+Color variants carry their own SKU, price, stock and optional image. The catalog editor provides a Color field for every variant plus other attributes (for example capacity). Existing Color/colour keys are recognized and retained when editing so older order snapshots remain comparable. A previously purchased variant cannot be reassigned to a different color; create another variant instead.
+
+On the storefront, choosing a color selects a matching variant, preserving the other selected attributes where possible. Only that color's options are shown. Price, image and available quantity follow the exact selection. A sold-out combination displays the existing stock notification action. Fixed single-color products remain supported without inventing variants.
+
+Checkout, coupon quotes, saved-cart retrieval and counter sales derive the canonical color from catalog data. A conflicting or unknown submitted color is rejected. Omitted color is filled from the chosen variant or fixed product color. Both old selectedColor carts and selected_color payloads are supported; new carts write both consistently. Orders retain the catalog color and attributes for fulfilment, customer history and returns.
+
+Existing products listing multiple colors without individual color variants are preserved and require configuration. The storefront and POS prevent purchase; catalog rows show Configure color variants. Set each combination's actual stock and price in the editor. A purchased variant that previously had no color can be retained with zero stock for history while new color variants are configured. No stock allocation, variant creation or historical order rewriting is performed automatically. Inactive drafts may be saved before configuration is complete. The read-only CLI tools/audit_color_options.php reports affected catalog entries.
+
+Deployment uses the existing products.colors, product_variants.attributes and order_items.selected_color columns; no schema migration is required. Backend regressions cover mismatched colors, omitted colors, old cart aliases, prices, stock limits, order snapshots, fixed colors, incomplete configuration, admin validation and purchased-color history protection. Browser checks cover linked color/variant selection, images, prices, sold-out combinations, cart payloads, catalog editing and POS.

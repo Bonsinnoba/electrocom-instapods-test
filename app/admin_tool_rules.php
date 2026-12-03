@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__."/product_colors.php";
 /** Rules shared by admin endpoints; UI checks are only feedback. */
 function adminWholeNumber(mixed $value, string $label, int $minimum=0): int {
     if ((!is_int($value)&&!is_string($value)) || !preg_match('/^[0-9]+$/D',(string)$value) || filter_var($value,FILTER_VALIDATE_INT)===false || (int)$value<$minimum) throw new InvalidArgumentException($label.' must be a whole number.');
@@ -18,6 +19,10 @@ function validateCatalogInput(array $data): void {
     foreach(array_merge([$data['image']??'',$data['directions']??''],$data['gallery']??[]) as $upload)if(str_starts_with($upload,'data:')){$bytes=base64_decode(explode(',',$upload,2)[1]??'',true);if($bytes===false||strlen($bytes)>10*1024*1024||!in_array((new finfo(FILEINFO_MIME_TYPE))->buffer($bytes),['image/jpeg','image/png','image/webp','application/pdf'],true))throw new InvalidArgumentException('Upload must be a valid image or PDF under 10 MB.');}
     $variantIds=[];
     foreach($data['variants']??[] as $variant){if(!is_array($variant))throw new InvalidArgumentException('Invalid variant.');adminWholeNumber($variant['stock_quantity']??0,'Variant stock');if(!empty($variant['id'])){$id=adminWholeNumber($variant['id'],'Variant ID',1);if(isset($variantIds[$id]))throw new InvalidArgumentException('Duplicate variant ID.');$variantIds[$id]=true;}$url=$variant['image_url']??'';if(!is_string($url)||mb_strlen($url)>500||str_starts_with($url,'//')||preg_match('/[\x00-\x1f]/',$url)||(preg_match('/^[a-z][a-z0-9+.-]*:/i',$url)&&!preg_match('/^https?:\/\//i',$url)))throw new InvalidArgumentException('Invalid variant image URL.');$attributes=$variant['attributes']??[];if(is_string($attributes))$attributes=json_decode($attributes,true);if(!is_array($attributes))throw new InvalidArgumentException('Variant attributes must be a JSON object.');if(mb_strlen((string)($variant['sku']??''))>100)throw new InvalidArgumentException('Variant SKU is too long.');if(!is_numeric($variant['price_modifier']??0)||!is_finite((float)($variant['price_modifier']??0))||(float)$data['price']+(float)($variant['price_modifier']??0)<0)throw new InvalidArgumentException('Invalid variant price.');}
+    $colors=productColors($data['colors']??[]);$variants=array_values(array_filter($data['variants']??[],fn($v)=>variantColor($v)!==null||(int)($v['stock_quantity']??0)>0));$colored=0;
+    foreach($variants as $variant)if(variantColor($variant)!==null)$colored++;
+    if(($data['status']??'active')!=='inactive' && (($colored>0&&$colored<count($variants))||(!$colored&&count($colors)>1)))throw new InvalidArgumentException('Give every color option its own variant with color, price and stock before publishing. Save as inactive while configuring.');
+
 }
 function assertPickerTransition(string $status, ?string $current, string $target, int $openMissing): bool {
     $current=$current==='shipped'?'dispatched':$current;

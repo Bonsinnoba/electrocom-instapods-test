@@ -23,6 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         try{$canonical=normalizeCheckoutItems([$line])[0];$q=$pdo->prepare('SELECT price,discount_percent,sale_ends_at,status FROM products WHERE id=?');$q->execute([$canonical['id']]);$product=$q->fetch(PDO::FETCH_ASSOC);
             if(!$product||$product['status']!=='active')throw new InvalidArgumentException('Unavailable product');
             $variant=checkoutVariant($pdo,$canonical);$line['price']=checkoutLinePrice($pdo,$product,$canonical);$line['original_price']=max(0,(float)$product['price']+(float)($variant['price_modifier']??0));
+            $line['selected_color']=checkoutSelectedColor($pdo,$canonical,$variant);$line['selectedColor']=$line['selected_color']??'Default';$line['selected_attributes']=$variant['attributes']??null;
             $line['discount_percent']=$product['discount_percent'];$line['sale_ends_at']=$product['sale_ends_at'];
             $line['product_id']=$canonical['id'];$line['variant_id']=$canonical['variant_id']??null;$line['variant_sku']=$variant['sku']??null;$line['unavailable']=false;
         }catch(InvalidArgumentException $e){$line['unavailable']=true;}

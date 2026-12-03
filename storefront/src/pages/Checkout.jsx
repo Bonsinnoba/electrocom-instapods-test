@@ -330,7 +330,7 @@ export default function Checkout() {
                 items: selectedItems.map(item => ({
                     id: item.product_id || item.id,
                     variant_id: item.variant_id || null,
-                    selected_color: item.selected_color || null,
+                    selected_color: item.selected_color || (item.selectedColor !== 'Default' ? item.selectedColor : null) || null,
                     quantity: Number(item?.quantity) || 0,
                     price: Number(item?.price) || 0
                 })),

@@ -3,6 +3,7 @@ import { Plus, RefreshCw, Download, Upload, Package } from "lucide-react";
 import { adminToolRequest, formatImageUrl } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { useNotifications } from "../context/NotificationContext";
+import { needsColorVariants } from "../utils/productColors";
 import { formatPrice } from "../utils/formatPrice";
 import {
   stockDetails,
@@ -378,6 +379,7 @@ export default function ProductManager() {
                         >
                           {labels[catalogVisibility(p)]}
                         </Badge>
+                        {needsColorVariants(p) && <Badge tone="warning">Configure color variants</Badge>}
                       </td>
                       <td>
                         {[p.aisle, p.rack, p.bin].filter(Boolean).join(" / ") ||

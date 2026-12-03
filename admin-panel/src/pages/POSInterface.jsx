@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { adminToolRequest, formatImageUrl } from "../services/api";
+import { variantColor, needsColorVariants, productVariantOptions } from "../utils/productColors";
 import { formatPrice } from "../utils/formatPrice";
 import { stockDetails } from "../utils/adminTools";
 import {
@@ -114,8 +115,9 @@ export default function POSInterface() {
   }));
   const preview = lines.reduce((sum,l)=>sum+(l.product ? posUnitCents(l.product,l.product.variants?.find(v=>Number(v.id)===Number(l.variant_id)))*l.quantity : 0),0);
   const add = (p,variant=null) => {
+    if(needsColorVariants(p)){setError("Configure individual color variants in the catalog before selling this product.");return;}
     if(p.variants?.length && !variant){setVariantProduct(p);return;}
-    const entry={id:p.id,variant_id:variant?Number(variant.id):null,quantity:1};
+    const entry={id:p.id,variant_id:variant?Number(variant.id):null,selected_color:variantColor(variant) || (p.colors?.length===1 ? p.colors[0] : null),quantity:1};
     setCart(prev=>{
       const old=prev.find(l=>lineKey(l)===lineKey(entry));
       const total=prev.filter(l=>l.id===p.id).reduce((n,l)=>n+l.quantity,0);
@@ -475,7 +477,7 @@ export default function POSInterface() {
                     />
                   )}
                   <strong>{p.name}</strong>
-                  <span>{p.variants?.length ? `From ${money(Math.min(...p.variants.map(v=>posUnitCents(p,v))))}` : money(posUnitCents(p))}</span>
+                  <span>{p.variants?.length ? `From ${money(Math.min(...productVariantOptions(p).map(v=>posUnitCents(p,v))))}` : money(posUnitCents(p))}</span>
                   <small>
                     {p.product_code || `#${p.id}`} · {stockDetails(p).available}{" "}
                     available
@@ -494,7 +496,7 @@ export default function POSInterface() {
               <div className="tool-pick-row" key={lineKey(l)}>
                 <div>
                   <strong>
-                    {l.product?.name || `Unavailable product #${l.id}`} {l.product?.variants?.find(v=>Number(v.id)===Number(l.variant_id))?.sku}
+                    {l.product?.name || `Unavailable product #${l.id}`} {l.product?.variants?.find(v=>Number(v.id)===Number(l.variant_id))?.sku} {l.selected_color}
                   </strong>
                   <small>
                     {l.product
@@ -588,7 +590,7 @@ export default function POSInterface() {
           </div>
         </aside>
       </div>
-      {variantProduct && <ToolDialog title="Choose product variant" onClose={()=>setVariantProduct(null)}><p>{variantProduct.name}</p><div className="tool-form-grid">{variantProduct.variants.map(v=><button type="button" className="btn" key={v.id} disabled={Number(v.stock_quantity)<=0} onClick={()=>add(variantProduct,v)}>{v.sku || Object.values(v.attributes||{}).join(' · ') || 'Variant'} · {money(posUnitCents(variantProduct,v))}</button>)}</div></ToolDialog>}
+      {variantProduct && <ToolDialog title="Choose product variant" onClose={()=>setVariantProduct(null)}><p>{variantProduct.name}</p><div className="tool-form-grid">{productVariantOptions(variantProduct).map(v=><button type="button" className="btn" key={v.id} disabled={Number(v.stock_quantity)<=0} onClick={()=>add(variantProduct,v)}>{[v.sku,...Object.values(v.attributes||{})].filter(Boolean).join(' · ') || 'Variant'} · {money(posUnitCents(variantProduct,v))}</button>)}</div></ToolDialog>}
       {modal && (
         <ToolDialog
           title={
