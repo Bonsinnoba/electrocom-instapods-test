@@ -1,1108 +1,905 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowUp, ArrowDown, ImagePlus, Film } from "lucide-react";
+import { useAuth } from "../context/AuthContext";
+import { adminToolRequest, formatImageUrl } from "../services/api";
 import {
-  fetchAdminSlides, createSlide, updateSlide, deleteSlide, formatImageUrl,
-  fetchAdminPartners, createPartner, updatePartner, deletePartner,
-  fetchFlashSaleBannerSettings, updateFlashSaleBannerSettings
-} from '../services/api';
-import { useNotifications } from '../context/NotificationContext';
-import { useConfirm } from '../context/ConfirmContext';
-import { compressImageAuto } from '../utils/imageCompression';
-
-const isVideo = (url) => url && (url.match(/\.(mp4|webm)$/i) || url.startsWith('data:video'));
-
-import { Plus, Edit2, Trash2, CheckCircle, XCircle, Upload, Shield } from 'lucide-react';
-
-/**
- * Sanitize user input to prevent XSS attacks
- * Removes dangerous HTML tags and attributes
- */
-const sanitizeInput = (input) => {
-  if (typeof input !== 'string') return input;
-  
-  // Remove script tags and event handlers
-  return input
-    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
-    .replace(/on\w+="[^"]*"/gi, '')
-    .replace(/on\w+='[^']*'/gi, '')
-    .replace(/javascript:/gi, '')
-    .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, '');
+  ToolHeading,
+  ToolError,
+  ToolLoading,
+  ToolEmpty,
+  ToolDialog,
+  Field,
+  Badge,
+} from "../components/tools/ToolUI";
+const endpoints = {
+  hero: "/admin_slider.php",
+  partners: "/admin_partners.php",
 };
-
-/**
- * Validate and sanitize content blocks
- */
-const sanitizeContentBlocks = (blocks) => {
-  if (!Array.isArray(blocks)) return [];
-  
-  return blocks.map(block => ({
-    ...block,
-    text: sanitizeInput(block.text || ''),
-    link: sanitizeInput(block.link || ''),
-    // Only allow safe CSS properties
-    color: block.color && /^#[0-9A-Fa-f]{6}$/.test(block.color) ? block.color : '#ffffff',
-    fontSize: block.fontSize || '16px',
-    textAlign: ['left', 'center', 'right'].includes(block.textAlign) ? block.textAlign : 'center',
-    type: ['paragraph', 'heading', 'subheading', 'cta'].includes(block.type) ? block.type : 'paragraph'
-  }));
-};
-
-/**
- * Validate slider form data
- */
-const validateSliderData = (formData) => {
-  const errors = {};
-  
-  if (formData.title && formData.title.length > 255) {
-    errors.title = 'Title must be less than 255 characters';
-  }
-  
-  if (formData.subtitle && formData.subtitle.length > 500) {
-    errors.subtitle = 'Subtitle must be less than 500 characters';
-  }
-  
-  if (formData.button_text && formData.button_text.length > 100) {
-    errors.button_text = 'Button text must be less than 100 characters';
-  }
-  
-  if (formData.button_link && formData.button_link.length > 255) {
-    errors.button_link = 'Button link must be less than 255 characters';
-  }
-  
-  // Validate URL format for button_link
-  if (formData.button_link && !formData.button_link.startsWith('/')) {
-    try {
-      new URL(formData.button_link);
-    } catch {
-      errors.button_link = 'Button link must be a valid URL or relative path';
-    }
-  }
-  
-  return errors;
-};
-
-const PREDEFINED_LINKS = [
-  { value: '/shop', label: 'Shop Homepage' },
-  { value: '/cart', label: 'Cart' },
-  { value: '/favorites', label: 'Favorites' },
-  { value: '/profile', label: 'User Profile' },
-  { value: '/orders', label: 'Order History' },
-  { value: '/about', label: 'About Us' },
-  { value: '/support', label: 'Support & Help' },
-  { value: '/track-order', label: 'Track Order' },
-  { value: '/returns', label: 'Returns Policy' },
-  { value: 'custom', label: 'Custom Path / URL...' }
-];
-
-export default function SliderManager() {
-  const { addToast } = useNotifications();
-  const { confirm } = useConfirm();
-
-  // Tab State
-  const [activeTab, setActiveTab] = useState('hero');
-
-  // Data States
-  const [slides, setSlides] = useState([]);
-  const [partners, setPartners] = useState([]);
-  const [bannerSettings, setBannerSettings] = useState({
-    is_enabled: 1,
-    new_arrivals_enabled: 1,
-    new_arrivals_days: 7,
-    new_arrivals_title: 'Just Arrived',
-    new_arrivals_subtitle: '{count} new products added this week',
-    new_arrivals_cta: 'Explore New',
-    low_stock_enabled: 1,
-    low_stock_threshold: 5,
-    low_stock_title: 'Low Stock Alert',
-    low_stock_subtitle: '{count} items running low - grab them before they\'re gone',
-    low_stock_cta: 'Shop Now',
-    popular_enabled: 1,
-    popular_title: 'Trending Now',
-    popular_subtitle: 'Most popular items based on customer purchases',
-    popular_cta: 'View Popular',
-    promotion_enabled: 1,
-    promotion_title: 'Free Shipping',
-    promotion_subtitle: 'On orders over GHS 500',
-    promotion_cta: 'Start Shopping',
-    flash_sale_title: 'Limited Time Flash Sale',
-    flash_sale_subtitle: 'Spotlight Deal: {product_name}',
-    flash_sale_cta: 'Shop Deal'
-  });
-  const [loading, setLoading] = useState(true);
-
-  // Modal & Edit States
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingSlide, setEditingSlide] = useState(null);
-  const [editingPartner, setEditingPartner] = useState(null);
-
-  // Form States
-  const [formData, setFormData] = useState({
-    image_url: '',
-    title: '',
-    subtitle: '',
-    button_text: 'Shop Now',
-    button_link: '/shop',
-    text_position: 'left',
-    content_blocks: [],
-    display_order: 1,
-    is_active: 1
-  });
-
-  const [partnerFormData, setPartnerFormData] = useState({
-    name: '',
-    logo_url: '',
-    display_order: 1,
-    is_active: 1
-  });
-
-  const loadSlides = async () => {
-    setLoading(true);
-    const data = await fetchAdminSlides();
-    setSlides(data);
-    setLoading(false);
-  };
-
-  const loadPartners = async () => {
-    setLoading(true);
-    const data = await fetchAdminPartners();
-    setPartners(data);
-    setLoading(false);
-  };
-
-  const loadBannerSettings = async () => {
-    setLoading(true);
-    try {
-      const response = await fetchFlashSaleBannerSettings();
-      if (response.success) {
-        setBannerSettings(response.data);
-      } else {
-        console.error('Failed to load banner settings:', response.message);
-        addToast('Failed to load banner settings', 'error');
-      }
-    } catch (error) {
-      console.error('Error loading banner settings:', error);
-      addToast('Error loading banner settings', 'error');
-    }
-    setLoading(false);
-  };
-
-  const user = JSON.parse(localStorage.getItem('ehub_user') || '{}');
-  const isAccountant = user.role === 'accountant';
-
-  useEffect(() => {
-    if (!isAccountant) {
-      if (activeTab === 'hero') {
-        loadSlides();
-      } else if (activeTab === 'partners') {
-        loadPartners();
-      } else if (activeTab === 'flash_sale_banner') {
-        loadBannerSettings();
-      }
-    }
-  }, [activeTab]);
-
-  if (isAccountant) {
-    return (
-      <div style={{ padding: '80px 20px', textAlign: 'center' }}>
-        <Plus size={64} color="var(--danger)" style={{ marginBottom: '24px', transform: 'rotate(45deg)' }} />
-        <h1 style={{ fontSize: '32px', fontWeight: 800 }}>Access Denied</h1>
-        <p style={{ color: 'var(--text-muted)' }}>Accounting roles do not have permission to manage store media and sliders.</p>
-      </div>
-    );
-  }
-
-  const handleImageUpload = async (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const isVideoFile = file.type.startsWith('video/');
-      const maxSizeMB = isVideoFile ? 15 : 5;
-      
-      if (file.size > maxSizeMB * 1024 * 1024) {
-        alert(`${isVideoFile ? 'Video' : 'Image'} is too large. Max ${maxSizeMB}MB allowed.`);
-        return;
-      }
-      
-      if (isVideoFile) {
-        // Don't compress videos
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          setFormData({ ...formData, image_url: reader.result });
-        };
-        reader.readAsDataURL(file);
-      } else {
-        // Compress images
-        try {
-          addToast('Compressing image...', 'info');
-          const compressedImage = await compressImageAuto(file);
-          setFormData({ ...formData, image_url: compressedImage });
-          addToast('Image compressed successfully', 'success');
-        } catch (error) {
-          console.error('Image compression failed:', error);
-          addToast('Failed to compress image, using original', 'warning');
-          // Fallback to original
-          const reader = new FileReader();
-          reader.onloadend = () => {
-            setFormData({ ...formData, image_url: reader.result });
-          };
-          reader.readAsDataURL(file);
-        }
-      }
-    }
-  };
-
-  const handlePartnerLogoUpload = async (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      if (file.size > 5 * 1024 * 1024) {
-        alert('Logo is too large. Max 5MB');
-        return;
-      }
-      try {
-        addToast('Compressing logo...', 'info');
-        const compressedImage = await compressImageAuto(file);
-        setPartnerFormData({ ...partnerFormData, logo_url: compressedImage });
-        addToast('Logo compressed successfully', 'success');
-      } catch (error) {
-        console.error('Image compression failed:', error);
-        alert('Failed to compress image, using original');
-        // Fallback to original
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          setPartnerFormData({ ...partnerFormData, logo_url: reader.result });
-        };
-        reader.readAsDataURL(file);
-      }
-    }
-  };
-
-  const openModal = (item = null) => {
-    if (activeTab === 'hero') {
-      if (item) {
-        setEditingSlide(item);
-        let blocks = [];
-        try {
-            blocks = typeof item.content_blocks === 'string' ? JSON.parse(item.content_blocks) : (item.content_blocks || []);
-        } catch(e) { blocks = []; }
-        
-        setFormData({
-          image_url: item.image_url,
-          title: item.title,
-          subtitle: item.subtitle,
-          button_text: item.button_text,
-          button_link: item.button_link,
-          text_position: item.text_position || 'left',
-          content_blocks: Array.isArray(blocks) ? blocks : [],
-          display_order: item.display_order,
-          is_active: item.is_active ? 1 : 0
-        });
-      } else {
-        setEditingSlide(null);
-        setFormData({
-          image_url: '',
-          title: '',
-          subtitle: '',
-          button_text: 'Shop Now',
-          button_link: '/shop',
-          text_position: 'left',
-          content_blocks: [],
-          display_order: slides.length + 1,
-          is_active: 1
-        });
-      }
-    } else {
-      if (item) {
-        setEditingPartner(item);
-        setPartnerFormData({
-          name: item.name,
-          logo_url: item.logo_url,
-          display_order: item.display_order,
-          is_active: item.is_active ? 1 : 0
-        });
-      } else {
-        setEditingPartner(null);
-        setPartnerFormData({
-          name: '',
-          logo_url: '',
-          display_order: partners.length + 1,
-          is_active: 1
-        });
-      }
-    }
-    setIsModalOpen(true);
-  };
-
-  const closeModal = () => {
-    setIsModalOpen(false);
-    setEditingSlide(null);
-    setEditingPartner(null);
-  };
-
-  const addBlock = () => {
-      setFormData(prev => ({
-          ...prev,
-          content_blocks: [...prev.content_blocks, { 
-              text: '', 
-              type: 'paragraph', 
-              fontSize: '18px', 
-              color: '#ffffff',
-              top: '50', 
-              left: '50', 
-              textAlign: 'center',
-              width: 'auto'
-          }]
-      }));
-  };
-
-  const removeBlock = (index) => {
-      setFormData(prev => ({
-          ...prev,
-          content_blocks: prev.content_blocks.filter((_, i) => i !== index)
-      }));
-  };
-
-  const updateBlock = (index, field, value) => {
-      setFormData(prev => {
-          const newBlocks = [...prev.content_blocks];
-          newBlocks[index] = { ...newBlocks[index], [field]: value };
-          return { ...prev, content_blocks: newBlocks };
-      });
-  };
-
-  const handleSave = async (e) => {
-    e.preventDefault();
-    if (activeTab === 'hero') {
-      // Validate form data
-      const validationErrors = validateSliderData(formData);
-      if (Object.keys(validationErrors).length > 0) {
-        Object.values(validationErrors).forEach(error => addToast(error, 'error'));
-        return;
-      }
-
-      // Sanitize content blocks
-      const sanitizedFormData = {
-        ...formData,
-        title: sanitizeInput(formData.title || ''),
-        subtitle: sanitizeInput(formData.subtitle || ''),
-        button_text: sanitizeInput(formData.button_text || ''),
-        button_link: sanitizeInput(formData.button_link || ''),
-        content_blocks: sanitizeContentBlocks(formData.content_blocks)
-      };
-
-      try {
-        if (editingSlide) {
-          await updateSlide(editingSlide.id, sanitizedFormData);
-        } else {
-          await createSlide(sanitizedFormData);
-        }
-        addToast(editingSlide ? 'Slide updated successfully' : 'Slide created successfully', 'success');
-        closeModal();
-        loadSlides();
-      } catch (err) {
-        addToast(err.message || 'Error saving slide', 'error');
-      }
-    } else {
-      // Validate partner data
-      if (partnerFormData.name && partnerFormData.name.length > 255) {
-        addToast('Partner name must be less than 255 characters', 'error');
-        return;
-      }
-
-      const sanitizedPartnerData = {
-        ...partnerFormData,
-        name: sanitizeInput(partnerFormData.name || '')
-      };
-
-      try {
-        if (editingPartner) {
-          await updatePartner(editingPartner.id, sanitizedPartnerData);
-        } else {
-          await createPartner(sanitizedPartnerData);
-        }
-        addToast(editingPartner ? 'Partner updated successfully' : 'Partner created successfully', 'success');
-        closeModal();
-        loadPartners();
-      } catch (err) {
-        addToast(err.message || 'Error saving partner', 'error');
-      }
-    }
-  };
-
-  const handleDelete = async (id) => {
-    if (activeTab === 'hero') {
-      if (await confirm('Are you sure you want to delete this slide?')) {
-        try {
-          await deleteSlide(id);
-          loadSlides();
-        } catch (error) {
-          console.error("Delete error:", error);
-          alert(error.message || 'Failed to delete slide');
-        }
-      }
-    } else {
-      if (await confirm('Are you sure you want to delete this partner?')) {
-        try {
-          await deletePartner(id);
-          loadPartners();
-        } catch (error) {
-          console.error("Delete error:", error);
-          alert(error.message || 'Failed to delete partner');
-        }
-      }
-    }
-  };
-
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
-    setFormData(prev => ({
-        ...prev,
-        [name]: type === 'checkbox' ? (checked ? 1 : 0) : value
-    }));
-  };
-
-  const handlePartnerChange = (e) => {
-    const { name, value, type, checked } = e.target;
-    setPartnerFormData(prev => ({
-        ...prev,
-        [name]: type === 'checkbox' ? (checked ? 1 : 0) : value
-    }));
-  };
-
+const video = (url) =>
+  /^(?:data:video\/)/i.test(url || "") ||
+  /\.(mp4|webm)(?:[?#]|$)/i.test(url || "");
+function Preview({ item, kind, compact = false }) {
+  const src = item[kind === "hero" ? "image_url" : "logo_url"];
   return (
-    <div className="page-container animate-fade-in">
-      <div className="page-header">
-        <div>
-           <h1 className="page-title">{activeTab === 'hero' ? 'Hero Slider' : activeTab === 'partners' ? 'Partners Slider' : 'Product promotions'}</h1>
-           <p className="page-subtitle">
-             {activeTab === 'hero'
-               ? 'Manage the promotional banner slides displayed at the top of your homepage.'
-               : activeTab === 'partners'
-               ? 'Manage the scrolling partner logo list shown at the bottom of the store.'
-               : 'Choose which products appear in automatic homepage promotions.'}
-           </p>
-        </div>
-        {activeTab !== 'flash_sale_banner' && (
-          <button onClick={() => openModal()} className="btn-primary">
-            <Plus size={20} />
-            {activeTab === 'hero' ? 'Add Slide' : 'Add Partner'}
-          </button>
-        )}
-      </div>
-
-      <div className="admin-module-tabs" role="tablist" aria-label="Homepage content">{[['hero','Hero slides'],['partners','Partner logos'],['flash_sale_banner','Product promotions']].map(([id,label])=><button type="button" role="tab" aria-selected={activeTab===id} key={id} onClick={()=>setActiveTab(id)}>{label}</button>)}</div>
-
-      {loading ? (
-        <div className="loading-state">Loading data...</div>
-      ) : activeTab === 'flash_sale_banner' ? (
-        <section className="admin-settings-section" style={{maxWidth:760}}><header><h2>Automatic product promotions</h2><p>Mix product recommendations into your saved homepage slides. Campaign messages belong in the slide editor.</p></header>
-          <form onSubmit={async e=>{e.preventDefault();try{const response=await updateFlashSaleBannerSettings(Object.fromEntries(['is_enabled','promotion_items_limit','flash_sale_enabled','new_arrivals_enabled','popular_enabled'].map(key=>[key,bannerSettings[key]??(key==='promotion_items_limit'?5:1)])));if(response.success===false)throw new Error(response.message);addToast('Promotion settings saved','success');}catch(err){addToast(err.message||'Unable to save promotion settings','error');}}}>
-            {[['is_enabled','Show automatic product promotions','Saved campaign slides are managed independently.'],['flash_sale_enabled','Discounted products','Products with an active discount.'],['new_arrivals_enabled','New arrivals','Products added in the last seven days.'],['popular_enabled','Popular products','Ranked using recorded customer purchases.']].map(([key,label,hint])=><label className="admin-setting-toggle" key={key}><span><strong>{label}</strong><small>{hint}</small></span><input type="checkbox" role="switch" checked={Number(bannerSettings[key]??1)===1} onChange={e=>setBannerSettings(old=>({...old,[key]:e.target.checked?1:0}))}/></label>)}
-            <div className="admin-setting-field" style={{maxWidth:230,marginBottom:24}}><label htmlFor="promotion-limit">Maximum product promotions</label><input id="promotion-limit" type="number" min={1} max={20} step={1} value={bannerSettings.promotion_items_limit??5} onChange={e=>setBannerSettings(old=>({...old,promotion_items_limit:Number(e.target.value)}))}/><p>Up to 20 products, without duplicates.</p></div><button type="submit" className="btn btn-primary">Save promotion settings</button>
-          </form>
-        </section>
-      ) : activeTab === 'hero' ? (
-        /* HERO SLIDES GRID */
-        <div className="grid-responsive" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '24px' }}>
-          {slides.map(slide => (
-            <div key={slide.id} className="card glass" style={{ overflow: 'hidden', padding: 0, position: 'relative' }}>
-               <div style={{ height: '180px', overflow: 'hidden', position: 'relative' }}>
-                  {isVideo(slide.image_url) ? (
-                    <video src={formatImageUrl(slide.image_url)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} muted loop autoPlay playsInline />
-                  ) : (
-                    <img src={formatImageUrl(slide.image_url)} alt={slide.title} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  )}
-                  <div style={{ position: 'absolute', top: 10, right: 10, background: 'rgba(0,0,0,0.6)', color: 'white', padding: '4px 8px', borderRadius: '4px', fontSize: '12px' }}>
-                    Order: {slide.display_order}
-                  </div>
-                  {!slide.is_active && (
-                      <div style={{ position: 'absolute', top: 10, left: 10, background: 'var(--danger-bg)', color: 'var(--danger)', padding: '4px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 'bold', border: '1px solid var(--danger-bg)' }}>
-                          Inactive
-                      </div>
-                  )}
-               </div>
-               <div style={{ padding: '16px' }}>
-                  <h3 style={{ margin: '0 0 8px 0', fontSize: '18px' }}>{slide.title}</h3>
-                  <p style={{ color: 'var(--text-muted)', fontSize: '14px', marginBottom: '16px', height: '40px', overflow: 'hidden' }}>{slide.subtitle}</p>
-                  
-                  <div style={{ display: 'flex', gap: '8px', marginTop: '16px' }}>
-                    <button onClick={() => openModal(slide)} className="btn-secondary" style={{ flex: 1, padding: '8px' }}>
-                      <Edit2 size={16} /> Edit
-                    </button>
-                    <button onClick={() => handleDelete(slide.id)} className="btn-danger" style={{ flex: 1, padding: '8px' }}>
-                      <Trash2 size={16} /> Delete
-                    </button>
-                  </div>
-               </div>
-            </div>
-          ))}
-        </div>
+    <div
+      className={
+        "media-preview " +
+        (kind === "partners" ? "is-logo" : "is-hero") +
+        (compact ? " is-compact" : "")
+      }
+    >
+      {src ? (
+        video(src) ? (
+          <video
+            src={formatImageUrl(src)}
+            controls={!compact}
+            muted
+            playsInline
+            preload="metadata"
+          />
+        ) : (
+          <img
+            src={formatImageUrl(src)}
+            alt={
+              kind === "partners"
+                ? item.name || "Partner logo"
+                : item.title || "Hero media"
+            }
+          />
+        )
       ) : (
-        /* PARTNER LOGOS GRID */
-        <div className="grid-responsive" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '24px' }}>
-          {partners.map(partner => (
-            <div key={partner.id} className="card glass" style={{ overflow: 'hidden', padding: 0, position: 'relative' }}>
-               <div style={{ 
-                  height: '140px', 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  justifyContent: 'center', 
-                  background: 'rgba(255, 255, 255, 0.03)',
-                  borderBottom: '1px solid var(--border-light)',
-                  padding: '20px', 
-                  position: 'relative' 
-               }}>
-                  <img src={formatImageUrl(partner.logo_url)} alt={partner.name} loading="lazy" style={{ maxHTMLWidth: '100%', maxHeight: '60px', objectFit: 'contain' }} />
-                  <div style={{ position: 'absolute', top: 10, right: 10, background: 'rgba(0,0,0,0.6)', color: 'white', padding: '4px 8px', borderRadius: '4px', fontSize: '12px' }}>
-                    Order: {partner.display_order}
-                  </div>
-                  {!partner.is_active && (
-                      <div style={{ position: 'absolute', top: 10, left: 10, background: 'var(--danger-bg)', color: 'var(--danger)', padding: '4px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 'bold', border: '1px solid var(--danger-bg)' }}>
-                          Inactive
-                      </div>
-                  )}
-               </div>
-               <div style={{ padding: '16px' }}>
-                  <h3 style={{ margin: '0 0 16px 0', fontSize: '16px', fontWeight: 800, textAlign: 'center' }}>{partner.name}</h3>
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <button onClick={() => openModal(partner)} className="btn-secondary" style={{ flex: 1, padding: '8px' }}>
-                      <Edit2 size={16} /> Edit
-                    </button>
-                    <button onClick={() => handleDelete(partner.id)} className="btn-danger" style={{ flex: 1, padding: '8px' }}>
-                      <Trash2 size={16} /> Delete
-                    </button>
-                  </div>
-               </div>
-            </div>
-          ))}
-          {partners.length === 0 && (
-            <div className="glass card" style={{ gridColumn: '1 / -1', padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
-              No partners configured. Click "Add Partner" to set up your partner marquee.
-            </div>
-          )}
+        <span className="media-placeholder">
+          <ImagePlus size={28} />
+          Choose {kind === "hero" ? "hero media" : "a logo"}
+        </span>
+      )}
+      {kind === "hero" && src && (
+        <div className="media-preview-copy">
+          <strong>{item.title || "Your headline"}</strong>
+          {item.subtitle && <p>{item.subtitle}</p>}
+          {item.button_text && <span>{item.button_text}</span>}
         </div>
       )}
-
-      {isModalOpen && (
-        <div className="modal-overlay" onClick={closeModal} style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', backdropFilter: 'blur(4px)' }}>
-          <div className="modal-content glass animate-fade-in" onClick={e => e.stopPropagation()} style={{ width: activeTab === 'hero' ? '1100px' : '750px', maxWidth: '95%', padding: '32px', borderRadius: '24px', maxHeight: '90vh', overflowY: 'auto' }}>
-            
-            <h2 style={{ marginTop: 0, marginBottom: '24px', fontWeight: 800 }}>
-              {activeTab === 'hero' 
-                ? (editingSlide ? 'Edit Slide' : 'Add New Slide') 
-                : (editingPartner ? 'Edit Partner' : 'Add New Partner')}
-            </h2>
-            
-            <div style={{ display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: '32px', alignItems: 'start' }}>
-              
-              {/* EDITING HERO SLIDE FORM */}
-              {activeTab === 'hero' && (
-                <>
-                  <form onSubmit={handleSave} style={{ flex: '1 1 500px', display: 'grid', gap: '16px' }}>
-                    <div className="form-group">
-                      <label>Slide Image</label>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                        <label style={{ 
-                          display: 'flex', 
-                          alignItems: 'center', 
-                          justifyContent: 'center', 
-                          gap: '8px',
-                          padding: '32px', 
-                          border: '2px dashed var(--border-light)', 
-                          borderRadius: '8px', 
-                          cursor: 'pointer',
-                          background: 'var(--bg-surface-secondary)',
-                          transition: 'all 0.2s',
-                          position: 'relative',
-                          overflow: 'hidden',
-                          minHeight: '120px'
-                        }}>
-                          {formData.image_url ? (
-                              <>
-                                  <img src={formData.image_url.startsWith('data:') ? formData.image_url : formatImageUrl(formData.image_url)} alt="Preview" style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.3 }} />
-                                  <div style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(0,0,0,0.6)', padding: '8px 16px', borderRadius: '20px', color: 'white', fontWeight: 600 }}>
-                                      <Upload size={18} /> Change Image
-                                  </div>
-                              </>
-                          ) : (
-                              <>
-                                  <Upload size={20} />
-                                  <span style={{ fontSize: '14px', fontWeight: 600 }}>Click to upload slide image</span>
-                              </>
-                          )}
-                          <input 
-                            type="file" 
-                            accept="image/*,video/mp4,video/webm"
-                            onChange={handleImageUpload}
-                            style={{ display: 'none' }}
-                          />
-                        </label>
-                        <input type="text" name="image_url" value={formData.image_url.startsWith('data:') ? 'Custom Upload' : formData.image_url} onChange={handleChange} className="input-field" placeholder="Or paste image URL here..." />
-                      </div>
-                    </div>
-
-                    <div className="form-group">
-                      <label>Title</label>
-                      <input type="text" name="title" value={formData.title} onChange={handleChange} className="input-field" placeholder="Big Sale!" />
-                    </div>
-
-                    <div className="form-group">
-                      <label>Subtitle</label>
-                      <input type="text" name="subtitle" value={formData.subtitle} onChange={handleChange} className="input-field" placeholder="Get 50% off today" />
-                    </div>
-
-                    <div className="form-group">
-                      <label>Text Content Position</label>
-                      <select name="text_position" value={formData.text_position} onChange={handleChange} className="input-field">
-                        <option value="left">Left (Default)</option>
-                        <option value="right">Right</option>
-                        <option value="center">Center</option>
-                        <option value="top">Top Center</option>
-                        <option value="bottom">Bottom Center</option>
-                      </select>
-                    </div>
-
-                    <div className="form-group" style={{ border: '1px solid var(--border-light)', padding: '16px', borderRadius: '12px', background: 'rgba(255,255,255,0.02)' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                            <label style={{ margin: 0, fontWeight: 700 }}>Additional Content Blocks</label>
-                            <button type="button" onClick={addBlock} className="btn-secondary" style={{ padding: '4px 12px', fontSize: '12px' }}>
-                                <Plus size={14} /> Add Block
-                            </button>
-                        </div>
-                        
-                        <div style={{ display: 'grid', gap: '16px' }}>
-                            {formData.content_blocks.map((block, index) => (
-                                <div key={index} style={{ display: 'grid', gap: '12px', padding: '20px', background: 'var(--bg-surface-secondary)', borderRadius: '16px', border: '1px solid var(--border-light)', position: 'relative' }}>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                        <span style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--text-muted)' }}>Block #{index + 1}</span>
-                                        <button type="button" onClick={() => removeBlock(index)} className="btn-danger" style={{ padding: '6px', borderRadius: '6px' }}>
-                                            <Trash2 size={14} />
-                                        </button>
-                                    </div>
-
-                                    <div className="form-group">
-                                        <label style={{ fontSize: '11px' }}>Text Content</label>
-                                        <input 
-                                            type="text" 
-                                            value={block.text} 
-                                            onChange={(e) => updateBlock(index, 'text', e.target.value)} 
-                                            className="input-field" 
-                                            placeholder="What should this block say?" 
-                                        />
-                                    </div>
-
-                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
-                                        <div className="form-group">
-                                            <label style={{ fontSize: '11px' }}>Type</label>
-                                            <select 
-                                                value={block.type} 
-                                                onChange={(e) => updateBlock(index, 'type', e.target.value)} 
-                                                className="input-field"
-                                                style={{ fontSize: '12px' }}
-                                            >
-                                                <option value="paragraph">Paragraph</option>
-                                                <option value="heading">Heading</option>
-                                                <option value="subheading">Sub-heading</option>
-                                                <option value="cta">CTA Button</option>
-                                            </select>
-                                        </div>
-                                        <div className="form-group">
-                                            <label style={{ fontSize: '11px' }}>Font Size</label>
-                                            <input 
-                                                type="text" 
-                                                value={block.fontSize} 
-                                                onChange={(e) => updateBlock(index, 'fontSize', e.target.value)} 
-                                                className="input-field" 
-                                                placeholder="e.g. 24px"
-                                                style={{ fontSize: '12px' }}
-                                            />
-                                        </div>
-                                        <div className="form-group">
-                                            <label style={{ fontSize: '11px' }}>Color</label>
-                                            <input 
-                                                type="color" 
-                                                value={block.color || '#ffffff'} 
-                                                onChange={(e) => updateBlock(index, 'color', e.target.value)} 
-                                                className="input-field"
-                                                style={{ height: '38px', padding: '4px' }}
-                                            />
-                                        </div>
-                                    </div>
-
-                                    {block.type === 'cta' && (
-                                      <div className="form-group">
-                                          <label style={{ fontSize: '11px' }}>CTA Button Link</label>
-                                          <div style={{ display: 'grid', gap: '8px' }}>
-                                            <select 
-                                              value={PREDEFINED_LINKS.some(opt => opt.value === block.link) ? block.link : 'custom'} 
-                                              onChange={(e) => {
-                                                const val = e.target.value;
-                                                if (val !== 'custom') {
-                                                  updateBlock(index, 'link', val);
-                                                } else {
-                                                  updateBlock(index, 'link', '');
-                                                }
-                                              }}
-                                              className="input-field"
-                                              style={{ fontSize: '12px' }}
-                                            >
-                                              {PREDEFINED_LINKS.map(opt => (
-                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                              ))}
-                                            </select>
-                                            {(!PREDEFINED_LINKS.some(opt => opt.value === block.link) || block.link === 'custom') && (
-                                              <input 
-                                                type="text" 
-                                                value={block.link === 'custom' ? '' : (block.link || '')} 
-                                                onChange={(e) => updateBlock(index, 'link', e.target.value)} 
-                                                className="input-field animate-fade-in" 
-                                                placeholder="Enter custom path (e.g. /category/deals)..."
-                                                style={{ fontSize: '12px' }}
-                                              />
-                                            )}
-                                          </div>
-                                      </div>
-                                    )}
-
-                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px', borderTop: '1px solid var(--border-light)', paddingTop: '12px' }}>
-                                        <div className="form-group">
-                                            <label style={{ fontSize: '11px', display: 'flex', justifyContent: 'space-between' }}>
-                                              <span>Top (%)</span>
-                                              <span style={{ fontWeight: 'bold' }}>{block.top || 50}%</span>
-                                            </label>
-                                            <input 
-                                                type="range" 
-                                                min="0"
-                                                max="100"
-                                                value={block.top || 50} 
-                                                onChange={(e) => updateBlock(index, 'top', e.target.value)} 
-                                                style={{ width: '100%' }}
-                                            />
-                                        </div>
-                                        <div className="form-group">
-                                            <label style={{ fontSize: '11px', display: 'flex', justifyContent: 'space-between' }}>
-                                              <span>Left (%)</span>
-                                              <span style={{ fontWeight: 'bold' }}>{block.left || 50}%</span>
-                                            </label>
-                                            <input 
-                                                type="range" 
-                                                min="0"
-                                                max="100"
-                                                value={block.left || 50} 
-                                                onChange={(e) => updateBlock(index, 'left', e.target.value)} 
-                                                style={{ width: '100%' }}
-                                            />
-                                        </div>
-                                        <div className="form-group">
-                                            <label style={{ fontSize: '11px' }}>Alignment</label>
-                                            <select 
-                                                value={block.textAlign || 'center'} 
-                                                onChange={(e) => updateBlock(index, 'textAlign', e.target.value)} 
-                                                className="input-field"
-                                                style={{ fontSize: '12px' }}
-                                            >
-                                                <option value="left">Left</option>
-                                                <option value="center">Center</option>
-                                                <option value="right">Right</option>
-                                            </select>
-                                        </div>
-                                    </div>
-                                </div>
-                            ))}
-                            {formData.content_blocks.length === 0 && (
-                                <p style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '12px', margin: '20px 0' }}>No custom text blocks. Only main Title/Subtitle will show.</p>
-                            )}
-                        </div>
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-                      <div className="form-group">
-                          <label>Button Text</label>
-                          <input type="text" name="button_text" value={formData.button_text} onChange={handleChange} className="input-field" />
-                      </div>
-                      <div className="form-group">
-                          <label>Button Link</label>
-                          <div style={{ display: 'grid', gap: '8px' }}>
-                            <select 
-                              value={PREDEFINED_LINKS.some(opt => opt.value === formData.button_link) ? formData.button_link : 'custom'} 
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                if (val !== 'custom') {
-                                  setFormData(prev => ({ ...prev, button_link: val }));
-                                } else {
-                                  setFormData(prev => ({ ...prev, button_link: '' }));
-                                }
-                              }}
-                              className="input-field"
-                            >
-                              {PREDEFINED_LINKS.map(opt => (
-                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                              ))}
-                            </select>
-                            {(!PREDEFINED_LINKS.some(opt => opt.value === formData.button_link) || formData.button_link === 'custom') && (
-                              <input 
-                                type="text" 
-                                name="button_link" 
-                                value={formData.button_link === 'custom' ? '' : formData.button_link} 
-                                onChange={handleChange} 
-                                className="input-field animate-fade-in" 
-                                placeholder="Enter custom path (e.g. /category/electronics)..." 
-                              />
-                            )}
-                          </div>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-                      <div className="form-group">
-                          <label>Display Order</label>
-                          <input type="number" name="display_order" value={formData.display_order} onChange={handleChange} className="input-field" />
-                      </div>
-                      <div className="form-group" style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingTop: '30px' }}>
-                          <input type="checkbox" name="is_active" checked={formData.is_active === 1} onChange={handleChange} id="active_check" style={{ width: '20px', height: '20px' }} />
-                          <label htmlFor="active_check" style={{ margin: 0, cursor: 'pointer' }}>Active</label>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '12px', marginTop: '16px' }}>
-                      <button type="button" onClick={closeModal} className="btn-secondary" style={{ flex: 1 }}>Cancel</button>
-                      <button type="submit" className="btn-primary" style={{ flex: 1 }}>Save Slide</button>
-                    </div>
-                  </form>
-
-                  {/* Visual Preview for Hero Slide */}
-                  <div style={{ flex: '1 1 400px', display: 'grid', gap: '20px', position: 'sticky', top: '10px' }}>
-                    <div style={{ background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-light)', borderRadius: '24px', padding: '24px' }}>
-                      <h3 style={{ margin: '0 0 16px 0', fontSize: '18px', fontWeight: 800 }}>Live Visual Preview</h3>
-                      
-                      <div style={{ 
-                        position: 'relative', 
-                        width: '100%', 
-                        aspectRatio: '16/9', 
-                        borderRadius: '16px', 
-                        overflow: 'hidden', 
-                        backgroundImage: formData.image_url && !isVideo(formData.image_url) ? `url(${formData.image_url.startsWith('data:') ? formData.image_url : formatImageUrl(formData.image_url)})` : 'none',
-                        backgroundSize: 'cover',
-                        backgroundPosition: 'center',
-                        backgroundColor: '#1a1a2e',
-                        border: '1px solid var(--border-light)',
-                        boxShadow: '0 8px 30px rgba(0,0,0,0.3)',
-                        transition: 'all 0.3s'
-                      }}>
-                        {isVideo(formData.image_url) && (
-                           <video 
-                              src={formData.image_url.startsWith('data:') ? formData.image_url : formatImageUrl(formData.image_url)}
-                              autoPlay loop muted playsInline
-                              style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0 }}
-                           />
-                        )}
-                        <div style={{
-                          position: 'absolute',
-                          top: 0,
-                          left: 0,
-                          zIndex: 1,
-                          width: '100%',
-                          height: '100%',
-                          background: (() => {
-                            const pos = formData.text_position || 'left';
-                            if (pos === 'left') return 'linear-gradient(to right, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.2) 100%)';
-                            if (pos === 'right') return 'linear-gradient(to left, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.2) 100%)';
-                            if (pos === 'center') return 'radial-gradient(circle, rgba(0,0,0,0.7) 0%, rgba(0,0,0,0.3) 80%)';
-                            if (pos === 'top') return 'linear-gradient(to bottom, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.2) 100%)';
-                            if (pos === 'bottom') return 'linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.2) 100%)';
-                            return 'rgba(0,0,0,0.4)';
-                          })(),
-                          display: 'flex',
-                          justifyContent: (() => {
-                            const pos = formData.text_position || 'left';
-                            if (pos === 'left') return 'flex-start';
-                            if (pos === 'right') return 'flex-end';
-                            return 'center';
-                          })(),
-                          alignItems: (() => {
-                            const pos = formData.text_position || 'left';
-                            if (pos === 'top') return 'flex-start';
-                            if (pos === 'bottom') return 'flex-end';
-                            return 'center';
-                          })(),
-                          padding: '24px',
-                          boxSizing: 'border-box'
-                        }}>
-                          <div style={{ 
-                            maxWidth: '80%', 
-                            color: 'white', 
-                            textAlign: (() => {
-                              const pos = formData.text_position || 'left';
-                              if (pos === 'left') return 'left';
-                              if (pos === 'right') return 'right';
-                              return 'center';
-                            })()
-                          }}>
-                            {formData.title && (
-                              <h2 style={{ fontSize: '20px', fontWeight: 800, margin: '0 0 6px 0', lineHeight: 1.1 }}>
-                                {formData.title}
-                              </h2>
-                            )}
-                            {formData.subtitle && (
-                              <p style={{ fontSize: '11px', margin: '0 0 10px 0', opacity: 0.9 }}>
-                                {formData.subtitle}
-                              </p>
-                            )}
-                            {formData.button_text && (
-                              <span className="btn-primary" style={{ padding: '4px 12px', fontSize: '10px', display: 'inline-block', cursor: 'default', pointerEvents: 'none' }}>
-                                {formData.button_text}
-                              </span>
-                            )}
-                          </div>
-
-                          {formData.content_blocks.map((block, i) => {
-                            const top = parseFloat(block.top) || 50;
-                            const left = parseFloat(block.left) || 50;
-                            const blockStyle = {
-                              position: 'absolute',
-                              top: `${top}%`,
-                              left: `${left}%`,
-                              transform: 'translate(-50%, -50%)',
-                              fontSize: block.fontSize ? `calc(${block.fontSize} * 0.7)` : '11px',
-                              color: block.color || '#ffffff',
-                              textAlign: block.textAlign || 'center',
-                              fontWeight: block.type === 'heading' ? 800 : (block.type === 'subheading' ? 600 : 400),
-                              lineHeight: 1.3,
-                              maxWidth: '90%',
-                              zIndex: 5,
-                              textShadow: '0 2px 10px rgba(0,0,0,0.8)',
-                              pointerEvents: 'none',
-                              whiteSpace: 'nowrap'
-                            };
-                            if (block.type === 'cta') {
-                              return (
-                                <span key={i} className="btn-primary" style={{ ...blockStyle, padding: '3px 10px', fontSize: '9px' }}>
-                                  {block.text || 'Learn More'}
-                                </span>
-                              );
-                            }
-                            return <span key={i} style={blockStyle}>{block.text || `Block #${i+1}`}</span>;
-                          })}
-                        </div>
-                      </div>
-                      <p style={{ fontSize: '11px', color: 'var(--text-muted)', textAlign: 'center', margin: '12px 0 0 0' }}>
-                        💡 Slide coordinates are live! Drag top/left sliders to instantly reposition.
-                      </p>
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {/* EDITING PARTNER LOGO FORM */}
-              {activeTab === 'partners' && (
-                <>
-                  <form onSubmit={handleSave} style={{ flex: '1 1 400px', display: 'grid', gap: '16px' }}>
-                    <div className="form-group">
-                      <label>Partner Logo</label>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                        <label style={{ 
-                          display: 'flex', 
-                          alignItems: 'center', 
-                          justifyContent: 'center', 
-                          gap: '8px',
-                          padding: '32px', 
-                          border: '2px dashed var(--border-light)', 
-                          borderRadius: '8px', 
-                          cursor: 'pointer',
-                          background: 'var(--bg-surface-secondary)',
-                          transition: 'all 0.2s',
-                          position: 'relative',
-                          overflow: 'hidden',
-                          minHeight: '120px'
-                        }}>
-                          {partnerFormData.logo_url ? (
-                              <>
-                                  <img src={partnerFormData.logo_url.startsWith('data:') ? partnerFormData.logo_url : formatImageUrl(partnerFormData.logo_url)} alt="Logo Preview" style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', objectFit: 'contain', opacity: 0.3 }} />
-                                  <div style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(0,0,0,0.6)', padding: '8px 16px', borderRadius: '20px', color: 'white', fontWeight: 600 }}>
-                                      <Upload size={18} /> Change Logo
-                                  </div>
-                              </>
-                          ) : (
-                              <>
-                                  <Upload size={20} />
-                                  <span style={{ fontSize: '14px', fontWeight: 600 }}>Click to upload partner logo</span>
-                              </>
-                          )}
-                          <input 
-                            type="file" 
-                            accept="image/*"
-                            onChange={handlePartnerLogoUpload}
-                            style={{ display: 'none' }}
-                          />
-                        </label>
-                        <input type="text" name="logo_url" value={partnerFormData.logo_url.startsWith('data:') ? 'Custom Upload' : partnerFormData.logo_url} onChange={handlePartnerChange} className="input-field" placeholder="Or paste logo URL here..." />
-                      </div>
-                    </div>
-
-                    <div className="form-group">
-                      <label>Partner Name</label>
-                      <input type="text" name="name" value={partnerFormData.name} onChange={handlePartnerChange} className="input-field" placeholder="e.g. SecurePay Africa" required />
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-                      <div className="form-group">
-                          <label>Display Order</label>
-                          <input type="number" name="display_order" value={partnerFormData.display_order} onChange={handlePartnerChange} className="input-field" />
-                      </div>
-                      <div className="form-group" style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingTop: '30px' }}>
-                          <input type="checkbox" name="is_active" checked={partnerFormData.is_active === 1} onChange={handlePartnerChange} id="partner_active_check" style={{ width: '20px', height: '20px' }} />
-                          <label htmlFor="partner_active_check" style={{ margin: 0, cursor: 'pointer' }}>Active</label>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '12px', marginTop: '16px' }}>
-                      <button type="button" onClick={closeModal} className="btn-secondary" style={{ flex: 1 }}>Cancel</button>
-                      <button type="submit" className="btn-primary" style={{ flex: 1 }}>Save Partner</button>
-                    </div>
-                  </form>
-
-                  {/* Visual Preview for Partner Logo */}
-                  <div style={{ flex: '1 1 250px', display: 'grid', gap: '20px', position: 'sticky', top: '10px' }}>
-                    <div style={{ background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-light)', borderRadius: '24px', padding: '24px' }}>
-                      <h3 style={{ margin: '0 0 16px 0', fontSize: '18px', fontWeight: 800 }}>Logo Marquee Preview</h3>
-                      
-                      <div style={{ 
-                        display: 'flex', 
-                        alignItems: 'center', 
-                        justifyContent: 'center', 
-                        padding: '30px 20px', 
-                        background: 'rgba(255, 255, 255, 0.02)', 
-                        borderRadius: '16px', 
-                        border: '1px solid var(--border-light)', 
-                        minHeight: '120px',
-                        backdropFilter: 'blur(10px)',
-                        boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.05)'
-                      }}>
-                        {partnerFormData.logo_url ? (
-                          <img 
-                            src={partnerFormData.logo_url.startsWith('data:') ? partnerFormData.logo_url : formatImageUrl(partnerFormData.logo_url)} 
-                            alt="Preview" 
-                            style={{ maxHeight: '55px', maxWidth: '100%', objectFit: 'contain' }} 
-                          />
-                        ) : (
-                          <span style={{ 
-                            fontSize: '18px', 
-                            fontWeight: 800, 
-                            color: 'var(--text-muted)',
-                            opacity: 0.6
-                          }}>
-                            {partnerFormData.name || 'Partner Logo'}
-                          </span>
-                        )}
-                      </div>
-                      <p style={{ fontSize: '11px', color: 'var(--text-muted)', textAlign: 'center', margin: '12px 0 0 0' }}>
-                        This is how the logo will render on the storefront partner glass band.
-                      </p>
-                    </div>
-                  </div>
-                </>
-              )}
-
-            </div>
-          </div>
+      {src && video(src) && compact && (
+        <span className="media-video-label">
+          <Film size={13} />
+          Video
+        </span>
+      )}
+    </div>
+  );
+}
+function AutomaticPromotions() {
+  const [form, setForm] = useState(null),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState(""),
+    [busy, setBusy] = useState(false),
+    [review, setReview] = useState(false),
+    [checked, setChecked] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      const d = (
+        await adminToolRequest("/flash_sale_banner_settings.php?admin=true")
+      ).data;
+      setForm(
+        Object.fromEntries(
+          [
+            "is_enabled",
+            "flash_sale_enabled",
+            "new_arrivals_enabled",
+            "popular_enabled",
+            "promotion_items_limit",
+          ].map((k) => [
+            k,
+            k === "promotion_items_limit"
+              ? Number(d[k])
+              : Boolean(Number(d[k])),
+          ]),
+        ),
+      );
+      setError("");
+    } catch (e) {
+      setError(e.message);
+    }
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await adminToolRequest("/flash_sale_banner_settings.php", form);
+      setReview(false);
+      setNotice("Automatic promotions saved.");
+      setError("");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const switches = [
+    ["is_enabled", "Show automatic product promotions"],
+    ["flash_sale_enabled", "Include discounted products"],
+    ["new_arrivals_enabled", "Include new arrivals"],
+    ["popular_enabled", "Include popular products"],
+  ];
+  return (
+    <>
+      <ToolError message={error} retry={load} />
+      {notice && (
+        <div className="tool-note" role="status">
+          {notice}
         </div>
+      )}
+      {!form ? (
+        <ToolLoading />
+      ) : (
+        <div className="tool-panel tool-compose">
+          <h3>Automatic product promotions</h3>
+          <p>
+            Products, prices and discounts come from the catalog. New arrivals
+            use the last seven days; popularity follows purchases.
+          </p>
+          {switches.map(([key, label]) => (
+            <label className="tool-check" key={key}>
+              <input
+                type="checkbox"
+                checked={form[key]}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, [key]: e.target.checked }))
+                }
+              />
+              {label}
+            </label>
+          ))}
+          <Field label="Maximum promotional products">
+            <input
+              type="number"
+              min="1"
+              max="20"
+              step="1"
+              value={form.promotion_items_limit}
+              onChange={(e) =>
+                setForm((f) => ({
+                  ...f,
+                  promotion_items_limit: e.target.value,
+                }))
+              }
+            />
+          </Field>
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              setReview(true);
+              setChecked(false);
+            }}
+          >
+            Review automatic promotions
+          </button>
+        </div>
+      )}
+      {review && (
+        <ToolDialog
+          title="Review automatic promotions"
+          busy={busy}
+          onClose={() => !busy && setReview(false)}
+          footer={
+            <>
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() => setReview(false)}
+              >
+                Cancel
+              </button>
+              <button
+                className="btn btn-primary"
+                disabled={busy || !checked}
+                onClick={save}
+              >
+                {busy ? "Saving…" : "Save promotions"}
+              </button>
+            </>
+          }
+        >
+          <div className="tool-account-review">
+            {switches.map(([key, label]) => (
+              <p key={key}>
+                {label}: <strong>{form[key] ? "Enabled" : "Disabled"}</strong>
+              </p>
+            ))}
+            <p>Maximum products: {form.promotion_items_limit}</p>
+            <label className="tool-check">
+              <input
+                type="checkbox"
+                checked={checked}
+                disabled={busy}
+                onChange={(e) => setChecked(e.target.checked)}
+              />
+              I reviewed the automatic promotion settings.
+            </label>
+            <ToolError message={error} />
+          </div>
+        </ToolDialog>
+      )}
+    </>
+  );
+}
+export default function SliderManager() {
+  const { user } = useAuth(),
+    allowed = ["super", "store_manager", "marketing"].includes(user?.role);
+  const [tab, setTab] = useState("hero"),
+    [collection, setCollection] = useState(null),
+    [items, setItems] = useState([]),
+    [loading, setLoading] = useState(true),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState(""),
+    [form, setForm] = useState(null),
+    [review, setReview] = useState(null),
+    [latest, setLatest] = useState(null),
+    [reason, setReason] = useState(""),
+    [checked, setChecked] = useState(false),
+    [busy, setBusy] = useState(false),
+    [reading, setReading] = useState(false);
+  const request = useRef(0),
+    locked = busy || reading;
+  const reordered =
+    collection &&
+    items.map((x) => x.id).join(",") !==
+      collection.items.map((x) => x.id).join(",");
+  const load = useCallback(async () => {
+    if (!allowed || tab === "automatic") return;
+    const id = ++request.current;
+    setLoading(true);
+    setError("");
+    try {
+      const data = (await adminToolRequest(endpoints[tab])).data;
+      if (id === request.current) {
+        setCollection(data);
+        setItems(data.items);
+      }
+    } catch (e) {
+      if (id === request.current) setError(e.message);
+    } finally {
+      if (id === request.current) setLoading(false);
+    }
+  }, [tab, allowed]);
+  useEffect(() => {
+    setCollection(null);
+    setItems([]);
+    setNotice("");
+    const current = request;
+    load();
+    return () => {
+      current.current++;
+    };
+  }, [load]);
+  const startReview = (body) => {
+    setLatest(null);
+    setReview({
+      ...body,
+      operation_key: body.operation_key || crypto.randomUUID(),
+    });
+    setReason("");
+    setChecked(false);
+    setError("");
+  };
+  const edit = (row) => {
+    setLatest(null);
+    setError("");
+    setForm(
+      row
+        ? {
+            ...row,
+            is_active: Boolean(Number(row.is_active)),
+            expected_version: collection.version,
+            operation_key: crypto.randomUUID(),
+          }
+        : {
+            title: "",
+            subtitle: "",
+            button_text: "Shop now",
+            button_link: "/shop",
+            image_url: "",
+            name: "",
+            logo_url: "",
+            is_active: false,
+            expected_version: collection.version,
+            operation_key: crypto.randomUUID(),
+          },
+    );
+  };
+  const selectFile = async (file) => {
+    if (!file) return;
+    const isVideo = file.type.startsWith("video/");
+    if (
+      (tab === "partners" && isVideo) ||
+      ![
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+        ...(tab === "hero" ? ["video/mp4", "video/webm"] : []),
+      ].includes(file.type)
+    ) {
+      setError(
+        "Choose a JPG, PNG, WebP or GIF image" +
+          (tab === "hero" ? ", or an MP4/WebM video." : "."),
+      );
+      return;
+    }
+    if (file.size > (isVideo ? 15 : 5) * 1024 * 1024) {
+      setError(
+        isVideo
+          ? "Videos must be at most 15 MB."
+          : "Images must be at most 5 MB.",
+      );
+      return;
+    }
+    setReading(true);
+    setError("");
+    try {
+      const data = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("Unable to read this file."));
+        reader.readAsDataURL(file);
+      });
+      setForm((f) => ({
+        ...f,
+        [tab === "hero" ? "image_url" : "logo_url"]: data,
+        file_name: file.name,
+      }));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setReading(false);
+    }
+  };
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const body = { ...review, reason, reviewed: true };
+      delete body.file_name;
+      await adminToolRequest(endpoints[tab], body);
+      setForm(null);
+      setReview(null);
+      setNotice(
+        review.action === "reorder"
+          ? "Display order saved."
+          : review.action === "visibility"
+            ? review.is_active
+              ? "Media published."
+              : "Media hidden from the storefront."
+            : review.is_active
+              ? "Reviewed media published."
+              : "Media draft saved.",
+      );
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const reviewLatest = async () => {
+    setBusy(true);
+    try {
+      const data = (await adminToolRequest(endpoints[tab])).data;
+      const current = data.items.find(
+        (item) => Number(item.id) === Number(review.id),
+      );
+      if (review.id && !current)
+        throw new Error(
+          "This record is no longer available. Close the editor and refresh the collection.",
+        );
+      const operation_key = crypto.randomUUID();
+      setCollection(data);
+      setItems(data.items);
+      setLatest(current || { is_collection: true, count: data.items.length });
+      setReview((previous) => ({
+        ...previous,
+        expected_version: data.version,
+        operation_key,
+      }));
+      setForm((previous) =>
+        previous
+          ? { ...previous, expected_version: data.version, operation_key }
+          : previous,
+      );
+      setChecked(false);
+      setError("");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const move = (index, offset) =>
+    setItems((list) => {
+      const next = [...list];
+      [next[index], next[index + offset]] = [next[index + offset], next[index]];
+      return next;
+    });
+  if (!allowed)
+    return (
+      <ToolEmpty title="Access restricted">
+        Homepage media requires a manager or marketing role.
+      </ToolEmpty>
+    );
+  return (
+    <div className="tool-workspace">
+      <ToolHeading
+        eyebrow="Storefront content"
+        title="Homepage media"
+        description="Create clear hero messages and partner logos. Review what will change before publishing."
+        actions={
+          tab !== "automatic" && (
+            <>
+              <button
+                className="btn"
+                disabled={locked || loading}
+                onClick={load}
+              >
+                Refresh
+              </button>
+              <button
+                className="btn btn-primary"
+                disabled={locked || loading || !collection || reordered}
+                onClick={() => edit(null)}
+              >
+                {tab === "hero" ? "Add hero slide" : "Add partner logo"}
+              </button>
+            </>
+          )
+        }
+      />
+      <nav className="tool-editor-tabs" aria-label="Homepage media tools">
+        {[
+          ["hero", "Hero slides"],
+          ["partners", "Partner logos"],
+          ["automatic", "Automatic promotions"],
+        ].map(([id, label]) => (
+          <button
+            key={id}
+            className={tab === id ? "active" : ""}
+            disabled={locked || reordered}
+            aria-current={tab === id ? "page" : undefined}
+            onClick={() => {
+              setTab(id);
+              setError("");
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      {tab === "automatic" ? (
+        <AutomaticPromotions />
+      ) : (
+        <>
+          <ToolError message={error} retry={load} />
+          {notice && (
+            <div className="tool-note" role="status">
+              {notice}
+            </div>
+          )}
+          {reordered && (
+            <div className="media-order-notice">
+              <p>
+                Display order has changed locally. Review and save it to update
+                the storefront.
+              </p>
+              <div className="tool-actions">
+                <button
+                  className="btn"
+                  onClick={() => setItems(collection.items)}
+                >
+                  Discard order
+                </button>
+                <button
+                  className="btn btn-primary"
+                  onClick={() =>
+                    startReview({
+                      action: "reorder",
+                      ids: items.map((x) => x.id),
+                      expected_version: collection.version,
+                    })
+                  }
+                >
+                  Review display order
+                </button>
+              </div>
+            </div>
+          )}
+          {loading ? (
+            <ToolLoading />
+          ) : !collection ? (
+            <ToolEmpty title="Media unavailable">
+              Retry loading the media collection.
+            </ToolEmpty>
+          ) : !items.length ? (
+            <ToolEmpty
+              title={
+                tab === "hero" ? "No hero slides yet" : "No partner logos yet"
+              }
+            >
+              Upload media and save a draft to get started.
+            </ToolEmpty>
+          ) : (
+            <div className="media-library">
+              {items.map((item, index) => (
+                <article className="media-library-item" key={item.id}>
+                  <Preview item={item} kind={tab} compact />
+                  <div className="media-item-details">
+                    <div className="media-item-heading">
+                      <h3>
+                        {tab === "hero"
+                          ? item.title || "Untitled hero slide"
+                          : item.name}
+                      </h3>
+                      <Badge
+                        tone={Number(item.is_active) ? "success" : "neutral"}
+                      >
+                        {Number(item.is_active)
+                          ? "Published"
+                          : "Draft / hidden"}
+                      </Badge>
+                    </div>
+                    {tab === "hero" && item.subtitle && <p>{item.subtitle}</p>}
+                    <small>
+                      Position {index + 1}
+                      {tab === "hero" && item.button_link
+                        ? " · " + item.button_link
+                        : ""}
+                    </small>
+                    <div className="tool-actions">
+                      <button
+                        className="btn"
+                        disabled={!!reordered}
+                        onClick={() => edit(item)}
+                      >
+                        Edit {tab === "hero" ? "slide" : "logo"}
+                      </button>
+                      <button
+                        className="btn"
+                        disabled={!!reordered}
+                        onClick={() =>
+                          startReview({
+                            action: "visibility",
+                            id: item.id,
+                            is_active: !Number(item.is_active),
+                            expected_version: collection.version,
+                          })
+                        }
+                      >
+                        {Number(item.is_active)
+                          ? "Review hiding"
+                          : "Review publication"}
+                      </button>
+                      <button
+                        className="btn"
+                        aria-label={
+                          "Move " + (item.title || item.name || "slide") + " up"
+                        }
+                        disabled={index === 0}
+                        onClick={() => move(index, -1)}
+                      >
+                        <ArrowUp size={15} />
+                      </button>
+                      <button
+                        className="btn"
+                        aria-label={
+                          "Move " +
+                          (item.title || item.name || "slide") +
+                          " down"
+                        }
+                        disabled={index === items.length - 1}
+                        onClick={() => move(index, 1)}
+                      >
+                        <ArrowDown size={15} />
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      {form && !review && (
+        <ToolDialog
+          title={
+            form.id
+              ? tab === "hero"
+                ? "Edit hero slide"
+                : "Edit partner logo"
+              : tab === "hero"
+                ? "Add hero slide"
+                : "Add partner logo"
+          }
+          wide
+          busy={locked}
+          onClose={() => !locked && setForm(null)}
+          footer={
+            <>
+              <button
+                className="btn"
+                disabled={locked}
+                onClick={() => setForm(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="homepage-media-editor"
+                className="btn btn-primary"
+                disabled={locked}
+              >
+                {reading ? "Reading file…" : "Review media"}
+              </button>
+            </>
+          }
+        >
+          <form
+            id="homepage-media-editor"
+            className="media-editor"
+            onSubmit={(e) => {
+              e.preventDefault();
+              startReview({ ...form, action: "save" });
+            }}
+          >
+            <div className="media-editor-fields">
+              <ToolError message={error} />
+              <Field
+                label={tab === "hero" ? "Hero media file" : "Partner logo file"}
+                hint={
+                  tab === "hero"
+                    ? "JPG, PNG, WebP or GIF up to 5 MB. MP4/WebM up to 15 MB. Landscape media works best."
+                    : "JPG, PNG, WebP or GIF up to 5 MB. Use a clear logo with space around it."
+                }
+              >
+                <input
+                  type="file"
+                  required={!form[tab === "hero" ? "image_url" : "logo_url"]}
+                  accept={
+                    tab === "hero"
+                      ? "image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm"
+                      : "image/jpeg,image/png,image/webp,image/gif"
+                  }
+                  disabled={locked}
+                  onChange={(e) => selectFile(e.target.files?.[0])}
+                />
+              </Field>
+              {form.file_name && <small>{form.file_name}</small>}
+              {tab === "hero" ? (
+                <>
+                  <Field label="Headline">
+                    <input
+                      required
+                      value={form.title || ""}
+                      maxLength={255}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, title: e.target.value }))
+                      }
+                    />
+                  </Field>
+                  <Field label="Supporting text">
+                    <textarea
+                      rows={3}
+                      value={form.subtitle || ""}
+                      maxLength={255}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, subtitle: e.target.value }))
+                      }
+                    />
+                  </Field>
+                  <div className="tool-form-grid">
+                    <Field label="Button text">
+                      <input
+                        value={form.button_text || ""}
+                        maxLength={50}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            button_text: e.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+                    <Field
+                      label="Button destination"
+                      hint="A storefront path such as /shop, or an HTTPS address."
+                    >
+                      <input
+                        value={form.button_link || ""}
+                        maxLength={255}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            button_link: e.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+                  </div>
+                  {form.content_blocks && form.content_blocks !== "[]" && (
+                    <div className="tool-note">
+                      This slide has legacy custom text blocks. Saving this
+                      editor replaces them with the standard headline,
+                      supporting text and button shown in the preview.
+                      Hide/restore and ordering preserve them.
+                    </div>
+                  )}
+                </>
+              ) : (
+                <Field label="Partner name">
+                  <input
+                    value={form.name || ""}
+                    required
+                    maxLength={255}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, name: e.target.value }))
+                    }
+                  />
+                </Field>
+              )}
+              <label className="tool-check">
+                <input
+                  type="checkbox"
+                  checked={form.is_active}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, is_active: e.target.checked }))
+                  }
+                />
+                Publish on the storefront when saved
+              </label>
+              <p className="media-hint">
+                Leave publication off to save a draft. Replaced files are
+                retained; no existing media is deleted by this editor.
+              </p>
+            </div>
+            <div className="media-editor-preview">
+              <span className="admin-eyebrow">Media preview</span>
+              <Preview item={form} kind={tab} />
+            </div>
+          </form>
+        </ToolDialog>
+      )}
+      {review && (
+        <ToolDialog
+          title={
+            review.action === "reorder"
+              ? "Review display order"
+              : review.action === "visibility"
+                ? review.is_active
+                  ? "Review media publication"
+                  : "Review hiding media"
+                : "Review homepage media"
+          }
+          wide={review.action === "save"}
+          busy={busy}
+          onClose={() => !busy && setReview(null)}
+          footer={
+            <>
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() => setReview(null)}
+              >
+                {review.action === "save" ? "Back to editing" : "Cancel"}
+              </button>
+              <button
+                className="btn btn-primary"
+                disabled={
+                  busy ||
+                  !checked ||
+                  reason.trim().length < 8 ||
+                  (review.action === "save" &&
+                    !review[tab === "hero" ? "image_url" : "logo_url"])
+                }
+                onClick={save}
+              >
+                {busy
+                  ? "Saving…"
+                  : review.action === "reorder"
+                    ? "Save display order"
+                    : review.action === "visibility"
+                      ? review.is_active
+                        ? "Publish media"
+                        : "Hide media"
+                      : review.is_active
+                        ? "Publish reviewed media"
+                        : "Save media draft"}
+              </button>
+            </>
+          }
+        >
+          <div className="tool-account-review">
+            {review.action === "save" ? (
+              <>
+                <Preview item={review} kind={tab} />
+                <p>
+                  {review.is_active
+                    ? "This media will be visible on the storefront."
+                    : "This saves a draft; customers will not see it."}
+                  {tab === "hero" && review.button_link
+                    ? " Button destination: " + review.button_link
+                    : ""}
+                </p>
+                {form?.content_blocks && form.content_blocks !== "[]" && (
+                  <div className="tool-note">
+                    Legacy custom text blocks will be replaced by the standard
+                    slide content.
+                  </div>
+                )}
+              </>
+            ) : review.action === "reorder" ? (
+              <ol className="media-review-order">
+                {items.map((x) => (
+                  <li key={x.id}>
+                    {x.title || x.name || "Untitled hero slide"}
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p>
+                {review.is_active
+                  ? "Publish this saved record on the storefront."
+                  : "Hide this record from the storefront while retaining its media and content."}
+              </p>
+            )}
+            {latest &&
+              (latest.is_collection ? (
+                <div className="tool-note">
+                  The collection currently contains {latest.count} records. Your
+                  new media draft is retained; review it again before saving
+                  alongside the latest collection.
+                </div>
+              ) : (
+                <div className="media-current-version">
+                  <span className="admin-eyebrow">
+                    Current saved version — compare with your retained draft
+                  </span>
+                  <Preview item={latest} kind={tab} compact />
+                  <p>
+                    {latest.title || latest.name} ·{" "}
+                    {Number(latest.is_active) ? "Published" : "Draft / hidden"}
+                  </p>
+                  {latest.subtitle && <p>{latest.subtitle}</p>}
+                  {latest.button_link && (
+                    <p>Destination: {latest.button_link}</p>
+                  )}
+                </div>
+              ))}
+            <Field label="Reason for media change">
+              <textarea
+                value={reason}
+                maxLength={1000}
+                disabled={busy}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </Field>
+            <label className="tool-check">
+              <input
+                type="checkbox"
+                checked={checked}
+                disabled={busy}
+                onChange={(e) => setChecked(e.target.checked)}
+              />
+              I reviewed the media, message, destination and storefront effect.
+            </label>
+            <ToolError message={error} />
+            {error.includes("collection changed") &&
+              (review.id || review.action === "save") && (
+                <button className="btn" disabled={busy} onClick={reviewLatest}>
+                  Compare with latest saved version
+                </button>
+              )}
+          </div>
+        </ToolDialog>
       )}
     </div>
   );

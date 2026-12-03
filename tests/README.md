@@ -81,3 +81,5 @@ allowlist. The npm advisory remains visible for tracking and further review.
   boundary improvement, not an upstream package patch.
 
 Reviewed moderation/pickup checks: build the admin bundle and run `node tests/admin_review_pickup.mjs`; build the storefront bundle and run `node tests/storefront_inbox_settings.mjs`. These use synthetic API responses. `php tests/public_business_settings.php` checks public business-hour/address policy. The endpoint regression suite includes backend moderation, pickup and immediate in-app availability checks.
+
+Homepage media: after building the corresponding bundles, run `node tests/admin_homepage_media.mjs` and `node tests/storefront_homepage_media.mjs`. Writes are intercepted with synthetic data. The endpoint regression suite additionally checks media permissions, upload bytes, failed-save cleanup, retained replacements, draft publication, revision conflicts, operation replay, complete ordering and legacy entity/link safety.

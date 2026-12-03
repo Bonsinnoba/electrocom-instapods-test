@@ -1,0 +1,23 @@
+// Production-build browser checks with synthetic API responses only.
+// Build storefront first, then: node tests/storefront_homepage_media.mjs
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile,stat,mkdir} from 'node:fs/promises';
+import {resolve,extname,dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {chromium} from 'playwright';
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),dist=resolve(root,'storefront/dist');
+const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.svg':'image/svg+xml','.woff2':'font/woff2'};
+const server=createServer(async(req,res)=>{try{const pathname=decodeURIComponent(new URL(req.url,'http://local').pathname).replace(/^\/+/,'');let file=resolve(dist,pathname||'index.html');if(!file.startsWith(dist))throw Error('Invalid path');try{if(!(await stat(file)).isFile())file=resolve(dist,'index.html');}catch{file=resolve(dist,'index.html');}res.setHeader('Content-Type',mime[extname(file)]||'application/octet-stream');res.end(await readFile(file));}catch{res.writeHead(404);res.end();}});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
+const out=process.env.STOREFRONT_SCREENSHOTS; if(out)await mkdir(out,{recursive:true});
+let browser;
+try {
+ browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});const p=await browser.newPage({viewport:{width:1440,height:1000}});p.setDefaultTimeout(20000);const errors=[];p.on('pageerror',e=>errors.push(e.message));
+ const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+ let slide={id:1,title:'Published media headline',subtitle:'',button_text:'',button_link:'',image_url:image,content_blocks:'[]',text_position:'left',display_order:0};
+ const settings={siteName:'ElectroCom',siteEmail:'support@example.invalid',businessHours:'Mon-Sat, 8:30AM - 6:00PM',heroBannerSubtext:'Old global supporting text',heroBannerTagline:'Old global headline'};
+ await p.route('**/*',async route=>{const req=route.request(),u=new URL(req.url());if(u.pathname.endsWith('.php')){const headers={'access-control-allow-origin':origin,'access-control-allow-credentials':'true','access-control-allow-headers':'content-type,authorization,x-app-id,x-session-token,x-csrf-token','access-control-allow-methods':'GET,POST,OPTIONS'};if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});let response={success:true,data:[]};const name=u.pathname.split('/').pop();if(name==='get_homepage_boot.php')response.data={site_settings:settings,slides:[slide],partners:[],flash_sale_banner_settings:{is_enabled:0}};if(name==='get_site_settings.php')response.data=settings;if(name==='get_hero_slides.php')response.data=[slide];if(name==='flash_sale_banner_settings.php')response.data={is_enabled:0};if(name==='check_user_status.php'||name==='refresh.php')response={success:false};if(name==='brand_asset.php')return route.fulfill({body:await readFile(resolve(root,'api/assets/brand/electrocom-logo.png')),contentType:'image/png',headers});return route.fulfill({json:response,headers});}return u.origin===origin?route.continue():route.abort();});
+ await p.goto(origin+'/');const active=p.locator('.collection-gallery-panel.active');await active.getByRole('heading',{name:'Published media headline',exact:true}).waitFor();assert.equal(await active.locator('.collection-gallery-cta a').count(),0,'No default CTA should be invented');assert.ok(!(await active.innerText()).includes('Old global supporting text'));
+ slide={...slide,title:'Reviewed replacement headline',subtitle:'Reviewed supporting text',button_text:'Learn more',button_link:'https://example.invalid/learn'};await p.reload();await active.getByRole('heading',{name:'Reviewed replacement headline',exact:true}).waitFor();assert.equal(await active.getByRole('link',{name:'Learn more'}).getAttribute('href'),'https://example.invalid/learn');await p.setViewportSize({width:390,height:900});await p.waitForTimeout(300);assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);if(out)await p.screenshot({path:resolve(out,'storefront-reviewed-homepage-media.png'),fullPage:true});assert.deepEqual(errors,[]);console.log('PASS storefront hero uses reviewed headline/supporting text, respects a missing CTA, renders safe external destinations and fits mobile. Synthetic public APIs only.');
+}finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}

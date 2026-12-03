@@ -33,6 +33,7 @@ try {
     $statement->execute(array_values($settings));
     $pdo->commit();
     eh_cache_delete('homepage_boot_policy_v1', 'homepage');
+        eh_cache_delete('homepage_boot_media_v1', 'homepage');
     sendResponse(true, 'Settings updated successfully', homepagePromotionSettings($pdo));
 } catch (InvalidArgumentException $error) {
     sendResponse(false, $error->getMessage(), null, 400);

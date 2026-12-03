@@ -193,6 +193,7 @@ if ($method === 'GET') {
         eh_cache_delete('always_load_settings_policy_v2', 'settings_always');
         eh_cache_delete('occasional_settings_policy_v1', 'settings_occasional');
         eh_cache_delete('homepage_boot_policy_v2', 'homepage');
+        eh_cache_delete('homepage_boot_media_v1', 'homepage');
     } catch (Exception $e) {
         error_log('Cache invalidation error: ' . $e->getMessage());
     }

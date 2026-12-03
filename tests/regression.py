@@ -92,10 +92,10 @@ class Regression(unittest.TestCase):
             }))
             (cls.site / 'app/config.php').write_text("<?php $config = json_decode(file_get_contents(dirname(__DIR__) . '/fixture-config.json'), true); $GLOBALS['config'] = $config; return $config;")
             (cls.site / 'api/test_real_boot.php').write_text("<?php require __DIR__ . '/../app/real_db.php'; echo json_encode(['success'=>true]);")
-        cls.php = [str(php), '-n', '-d', f'extension_dir={php.parent / "ext"}', '-d', 'extension=pdo_mysql', '-d', 'extension=mbstring']
+        cls.php = [str(php), '-n', '-d', f'extension_dir={php.parent / "ext"}', '-d', 'extension=pdo_mysql', '-d', 'extension=mbstring', '-d', 'extension=fileinfo']
         cls.env = env
         cls.server = subprocess.Popen([str(php), '-n', '-d', f'extension_dir={php.parent / "ext"}',
-            '-d', 'extension=pdo_sqlite', '-d', 'extension=pdo_mysql', '-d', 'extension=mbstring', '-d', 'display_errors=0', '-S', f'127.0.0.1:{cls.port}', 'index.php'],
+            '-d', 'extension=pdo_sqlite', '-d', 'extension=pdo_mysql', '-d', 'extension=mbstring', '-d', 'extension=fileinfo', '-d', 'display_errors=0', '-S', f'127.0.0.1:{cls.port}', 'index.php'],
             cwd=cls.site, stdout=cls.log, stderr=cls.log, env=env)
         for _ in range(100):
             try:
@@ -683,6 +683,92 @@ class Regression(unittest.TestCase):
     def test_customers_cannot_read_staff_batch_resources(self):
         status, body, _ = self.request('/api/batch.php', 'POST', {'resources': ['users', 'staff_users', 'admin_messages', 'backups']})
         self.assertEqual(status, 403, body)
+
+    def homepage_media_fixture(self):
+        if ARGS.mysql_client:self.skipTest('Homepage media fixture uses disposable SQLite; native schema checks are separate.')
+        self.sql("CREATE TABLE slider_images (id INTEGER PRIMARY KEY,media_format_version INTEGER DEFAULT 0,image_url TEXT,title TEXT,subtitle TEXT,button_text TEXT,button_link TEXT,text_position TEXT DEFAULT 'left',content_blocks TEXT DEFAULT '[]',display_order INTEGER DEFAULT 0,is_active INTEGER DEFAULT 0,created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+        self.sql("CREATE TABLE partners (id INTEGER PRIMARY KEY,media_format_version INTEGER DEFAULT 0,name TEXT,logo_url TEXT,display_order INTEGER DEFAULT 0,is_active INTEGER DEFAULT 0,created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+        self.sql("CREATE TABLE homepage_media_collections (kind TEXT PRIMARY KEY,version INTEGER DEFAULT 0)")
+        self.sql("INSERT INTO homepage_media_collections(kind) VALUES('hero'),('partners')")
+        self.sql("CREATE TABLE homepage_media_operations (operation_key TEXT PRIMARY KEY,actor_id INTEGER,request_hash TEXT,result_json TEXT)")
+        self.sql("CREATE TABLE admin_audit_logs(id INTEGER PRIMARY KEY,actor_user_id INTEGER,actor_role TEXT,action TEXT,entity_type TEXT,entity_id TEXT,changes_json TEXT)")
+        (self.site/'app/cache.php').write_text("<?php function eh_cache_delete($key,$group=null){file_put_contents(dirname(__DIR__).'/cache-calls.log',$key.PHP_EOL,FILE_APPEND);} function eh_cache_get($key,$group=null){return false;} function eh_cache_set(...$args){return true;}")
+        (self.site/'cache-calls.log').write_text('')
+
+    def hero_body(self,**changes):
+        return {'action':'save','expected_version':0,'operation_key':'fixture-media-operation-001','reviewed':True,'reason':'Review new homepage collection slide','image_url':'https://example.invalid/sensor.webp','title':'Explore sensors','subtitle':'Components for your next project','button_text':'Browse sensors','button_link':'/shop?category=Sensors','is_active':False,**changes}
+
+    def test_homepage_media_roles_validation_and_retired_destructive_actions(self):
+        self.homepage_media_fixture()
+        for endpoint in ['admin_slider.php','admin_partners.php']:
+            for actor in [1,5,6]:self.assertEqual(self.request('/api/'+endpoint,user=actor)[0],403)
+        for changes in [{'title':''},{'reviewed':False},{'reason':'x'},{'image_url':'javascript:alert(1)'},{'image_url':'//evil.invalid/a.png'},{'image_url':'uploads/../../app/config.php'},{'image_url':'uploads/slider/missing.png'},{'button_link':'javascript:alert(1)'},{'button_link':'//evil.invalid'},{'button_link':'https://user:pass@example.invalid/'},{'button_text':''},{'is_active':1},{'subtitle':'x'*256}]:
+            with self.subTest(changes=changes):self.assertEqual(self.tool_post('admin_slider.php',self.hero_body(**changes),user=4)[0],400)
+        for action in ['delete','upload','create','update']:self.assertEqual(self.tool_post('admin_slider.php',{'action':action,'id':1},user=4)[0],400)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM slider_images')[0][0],0)
+
+    def test_homepage_media_draft_publication_replay_and_conflicts(self):
+        self.homepage_media_fixture();body=self.hero_body()
+        status,result=self.tool_post('admin_slider.php',body,user=4);self.assertEqual(status,200,result)
+        self.assertEqual(json.loads(self.request('/api/get_hero_slides.php',user=None)[1])['data'],[])
+        for _ in range(2):self.assertEqual(self.tool_post('admin_slider.php',body,user=4)[0],200)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM slider_images')[0][0],1)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM admin_audit_logs')[0][0],1)
+        self.assertEqual(self.tool_post('admin_slider.php',self.hero_body(title='Changed same key'),user=4)[0],400)
+        self.assertEqual(self.tool_post('admin_slider.php',self.hero_body(operation_key='fixture-media-operation-002'),user=3)[0],409)
+        body={'action':'visibility','id':1,'is_active':True,'expected_version':1,'operation_key':'fixture-media-operation-003','reviewed':True,'reason':'Publish reviewed customer-facing slide'}
+        self.assertEqual(self.tool_post('admin_slider.php',body,user=3)[0],200)
+        public=json.loads(self.request('/api/get_hero_slides.php',user=None)[1])['data'];self.assertEqual(len(public),1);self.assertNotIn('is_active',public[0]);self.assertNotIn('operation_key',public[0]);self.assertEqual(public[0]['title'],'Explore sensors')
+        self.assertIn('homepage_boot_media_v1',(self.site/'cache-calls.log').read_text())
+        self.assertEqual(self.tool_post('admin_slider.php',{**body,'is_active':False,'operation_key':'fixture-media-operation-004'},user=3)[0],409)
+        self.assertEqual(self.sql('SELECT is_active FROM slider_images')[0][0],1)
+
+    def test_homepage_media_order_is_complete_versioned_and_preserves_legacy_blocks(self):
+        self.homepage_media_fixture()
+        legacy=json.dumps([{'type':'heading','text':'Legacy content','color':'#ffffff'}])
+        self.sql("INSERT INTO slider_images(id,image_url,title,is_active,content_blocks) VALUES(1,'https://example.invalid/one.webp','First',1,?),(2,'https://example.invalid/two.webp','Second',0,'[]')",(legacy,))
+        body={'action':'reorder','expected_version':0,'ids':[2,1],'operation_key':'fixture-media-order-00001','reviewed':True,'reason':'Prioritize the second slide in this collection'}
+        self.assertEqual(self.tool_post('admin_slider.php',{**body,'ids':[1,1]},user=2)[0],400)
+        self.assertEqual(self.tool_post('admin_slider.php',{**body,'ids':[1]},user=2)[0],400)
+        self.assertEqual(self.tool_post('admin_slider.php',body,user=2)[0],200)
+        self.assertEqual(self.sql('SELECT id FROM slider_images ORDER BY display_order'),[(2,),(1,)])
+        self.assertEqual(self.sql('SELECT content_blocks,is_active FROM slider_images WHERE id=1')[0],(legacy,1))
+        self.assertEqual(self.tool_post('admin_slider.php',{**body,'operation_key':'fixture-media-order-00002'},user=2)[0],409)
+        self.assertEqual(self.tool_post('admin_slider.php',self.hero_body(id=1,expected_version=1,operation_key='fixture-media-edit-000001',text_position='right',content_blocks=[{'type':'cta','link':'javascript:alert(1)'}]),user=2)[0],200)
+        self.assertEqual(self.sql('SELECT content_blocks,text_position FROM slider_images WHERE id=1')[0],('[]','left'))
+
+    def test_homepage_media_upload_is_validated_retained_and_rolls_back_new_files(self):
+        self.homepage_media_fixture()
+        png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+        invalid='data:image/png;base64,'+base64.b64encode(b'<script>not an image</script>').decode()
+        self.assertEqual(self.tool_post('admin_slider.php',self.hero_body(image_url=invalid))[0],400)
+        status,result=self.tool_post('admin_slider.php',self.hero_body(image_url=png));self.assertEqual(status,200,result)
+        first=self.sql('SELECT image_url FROM slider_images WHERE id=1')[0][0];self.assertTrue((self.site/'api'/first).is_file())
+        body=self.hero_body(id=1,image_url=png,expected_version=1,operation_key='fixture-media-upload-002')
+        self.assertEqual(self.tool_post('admin_slider.php',body)[0],200)
+        second=self.sql('SELECT image_url FROM slider_images WHERE id=1')[0][0];self.assertNotEqual(first,second);self.assertTrue((self.site/'api'/first).is_file());self.assertTrue((self.site/'api'/second).is_file())
+        oversized=self.site/'api/uploads/slider/oversized.png';oversized.write_bytes(base64.b64decode(png.split(',')[1])+b'0'*(5*1024*1024))
+        self.assertEqual(self.tool_post('admin_slider.php',self.hero_body(image_url='uploads/slider/oversized.png',expected_version=2,operation_key='fixture-media-upload-large'))[0],400)
+        files=set((self.site/'api/uploads/slider').iterdir());self.sql('DROP TABLE admin_audit_logs')
+        self.assertEqual(self.tool_post('admin_slider.php',self.hero_body(image_url=png,expected_version=2,operation_key='fixture-media-upload-003'))[0],500)
+        self.assertEqual(set((self.site/'api/uploads/slider').iterdir()),files)
+        self.assertEqual(self.sql("SELECT version FROM homepage_media_collections WHERE kind='hero'")[0][0],2)
+
+    def test_homepage_partner_publication_and_unsafe_legacy_links(self):
+        self.homepage_media_fixture()
+        partner={'action':'save','expected_version':0,'operation_key':'fixture-partner-save-001','reviewed':True,'reason':'Add approved partner identity','name':'Partner one','logo_url':'https://example.invalid/logo.png','is_active':True}
+        self.assertEqual(self.tool_post('admin_partners.php',{**partner,'logo_url':'https://example.invalid/video.mp4'},user=4)[0],400)
+        self.assertEqual(self.tool_post('admin_partners.php',partner,user=4)[0],200)
+        rows=json.loads(self.request('/api/get_partners.php',user=None)[1])['data'];self.assertEqual(rows[0]['name'],'Partner one');self.assertNotIn('is_active',rows[0])
+        blocks=json.dumps([{'type':'cta','text':'Unsafe','link':'javascript:alert(1)','fontSize':'url(evil)','color':[],'left':999}])
+        self.sql("INSERT INTO slider_images(id,image_url,title,button_link,is_active,content_blocks) VALUES(1,'https://example.invalid/hero.png','Safe title','javascript:alert(1)',1,?)",(blocks,))
+        row=json.loads(self.request('/api/get_hero_slides.php',user=None)[1])['data'][0]
+        self.assertEqual(row['button_link'],'');block=json.loads(row['content_blocks'])[0];self.assertEqual(block['link'],'');self.assertEqual(block['left'],100);self.assertEqual(block['fontSize'],'16px');self.assertEqual(block['color'],'#ffffff')
+        self.sql("UPDATE slider_images SET title='Legacy &amp; sensors' WHERE id=1")
+        public=json.loads(self.request('/api/get_hero_slides.php',user=None)[1])['data'][0];self.assertEqual(public['title'],'Legacy & sensors');self.assertNotIn('media_format_version',public)
+        self.assertEqual(self.tool_post('admin_slider.php',self.hero_body(id=1,is_active=True,title='Literal &amp; example'))[0],200)
+        self.assertEqual(json.loads(self.request('/api/get_hero_slides.php',user=None)[1])['data'][0]['title'],'Literal &amp; example')
+
 
     def review_pickup_fixture(self):
         if ARGS.mysql_client:self.skipTest('Fixture uses disposable SQLite; native migration checked separately.')

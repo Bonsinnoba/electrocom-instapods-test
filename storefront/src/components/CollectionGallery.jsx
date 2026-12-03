@@ -75,9 +75,9 @@ export default function CollectionGallery({ slides, title = 'Explore the collect
                 {slide.subtitle && <p>{slide.subtitle}</p>}
                 <div className="collection-gallery-cta">
                   {slide.price && <strong>{slide.price}</strong>}
-                  {slide.onExplore
+                  {!slide.hideCta && (slide.onExplore
                     ? <button type="button" onClick={slide.onExplore} tabIndex={active ? 0 : -1}>{slide.buttonText || 'Explore product'}<ArrowUpRight size={17} /></button>
-                    : <TransitionLink to={slide.href || '/shop'} tabIndex={active ? 0 : -1}>{slide.buttonText || 'Explore collection'}<ArrowUpRight size={17} /></TransitionLink>}
+                    : <TransitionLink to={slide.href || '/shop'} tabIndex={active ? 0 : -1}>{slide.buttonText || 'Explore collection'}<ArrowUpRight size={17} /></TransitionLink>)}
                 </div>
               </div>
               {active && slide.extraContent}

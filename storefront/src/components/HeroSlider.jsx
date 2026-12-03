@@ -136,12 +136,12 @@ function HeroSlider({ fallback = null, maxHeight = Infinity, gallery = false, pr
         : <p key={index} style={style}>{block.text}</p>;
     });
     return {
-      id: `cms:${slide.id}`, title: slide.title || siteSettings.heroBannerTagline || 'Explore the collection',
-      subtitle: slide.subtitle || siteSettings.heroBannerSubtext,
+      id: `cms:${slide.id}`, title: slide.title || 'Explore the collection',
+      subtitle: slide.subtitle || '',
       image: slide.image_url, video: isVideo(slide.image_url),
       position: slide.text_position || 'left',
       href: slide.button_link || siteSettings.heroCTAUrl || '/shop',
-      buttonText: slide.button_text || siteSettings.heroCTAText || 'Shop now', extraContent,
+      buttonText: slide.button_text || siteSettings.heroCTAText || 'Shop now', hideCta: !slide.button_text || !slide.button_link, extraContent,
     };
   })]} />;
 
