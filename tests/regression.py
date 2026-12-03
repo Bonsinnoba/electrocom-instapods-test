@@ -1800,6 +1800,22 @@ class Regression(unittest.TestCase):
         self.sql("INSERT INTO order_returns(order_id,product_id,quantity,status,reason) VALUES(10,1,1,'processed','Historical unassigned receipt')")
         self.assertEqual(json.loads(self.request('/api/admin_refund.php?order_id=10',user=2)[1])['data']['confirmed_return_value'],72)
 
+    def test_multi_variant_receipt_is_atomic_and_each_variant_is_restocked_once(self):
+        self.variant_return_fixture()
+        body={'action':'create','order_id':10,'items':[{'order_item_id':101,'quantity':1},{'order_item_id':102,'quantity':1}],'received_confirmed':True,'restock':True,'reason':'Both sensor variants independently inspected','idempotency_key':'both-variants-received'}
+        self.sql('DELETE FROM product_variants WHERE id=502')
+        self.assertEqual(self.tool_post('admin_returns.php',body)[0],409)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM order_returns')[0][0],0)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],8)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM product_variants WHERE id=501')[0][0],1)
+        self.sql("INSERT INTO product_variants(id,product_id,sku,attributes,price_modifier,stock_quantity) VALUES(502,1,'SENSOR-LITE','{}',-20,1)")
+        status,result=self.tool_post('admin_returns.php',body);self.assertEqual(status,200,result)
+        self.assertEqual(len(result['data']['return_ids']),2)
+        self.assertEqual(self.tool_post('admin_returns.php',body)[0],200)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],10)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM product_variants ORDER BY id'),[(2,),(2,)])
+        self.assertEqual(json.loads(self.request('/api/admin_refund.php?order_id=10',user=2)[1])['data']['confirmed_return_value'],180)
+
     def test_customer_staff_journey_checkout_to_inspection_handover_return_and_cash_refund(self):
         self.picking_fixture();self.sql("UPDATE orders SET status='cancelled'")
         self.add_coupon(value=10)

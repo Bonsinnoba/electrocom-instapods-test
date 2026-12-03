@@ -15,3 +15,5 @@ sudo docker compose -f deploy/staging/compose.yaml run -T --rm --no-deps --user 
 ```
 
 Validation covers a two-variant discounted checkout, payment confirmation using an isolated gateway fixture, picker assignment and acceptance, independent inspection, packaging and dispatch gates, customer-code handover, an exact-variant customer return, quarantine and an idempotent cash refund. Separate tests cover resellable stock, mismatched/foreign lines, repeat requests, concurrent inspections, historical pending quantities and missing catalog rollback. Browser tests cover the customer selector and mandatory staff variant selection. No real customer order or provider transaction is created by these checks. Live email, SMS and payment-provider verification remains deferred by the owner.
+
+Validation on 3 December 2026: the complete 156-test endpoint suite, production-build customer/admin browser checks, and isolated native MySQL concurrent inspections are covered. The native test verifies one resolution and one restock under concurrent inspection, exact refund value and rejected over-returns; its disposable database is removed after the run.
