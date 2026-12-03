@@ -21,6 +21,7 @@ Scope: the four agreed release areas, reviewed together on 3 December 2026. Live
 - Parent stock is checked against the combined quantities across variant/color lines. Variant reservations use the same pending-order windows as parent reservations. Payment completion deducts parent and selected-variant stock atomically and only once.
 - Variant SKU and attribute snapshots are retained on order lines. Picking, invoices and customer tracking display the retained selection. Catalog edits cannot reduce variant stock below active reservations or delete purchased variants.
 - A physical return of a single known variant can replenish that variant. Mixed-variant returns remain eligible for quarantine; automatic restock is rejected until the exact variant is identified and adjusted after inspection. No guessed variant is returned to available stock.
+- Immediate webhooks and retry workers share the same financial handler. Charges require exact GHS cents and matching ownership; refund retries match the exact request and cannot reverse a final outcome. Stale processing events become eligible for safe retries. Reconciliation uses the same exact currency/amount checks.
 - The order-list refund aggregate uses a separate subquery, avoiding multiplication by the number of product lines, and counts only processed refunds.
 - Product image and purchase controls remain in the independent left panel. Summary/details remain on the right. Existing picker assignment, inspection, packaging and dispatch gates remain server enforced.
 
@@ -43,3 +44,12 @@ Provider environment variables can be supplied to the deployment compose environ
 The offline suite exercises actual PHP endpoints against disposable fixtures, including forged totals, ownership, role separation, PIN/session gates, reset exhaustion, revoked credentials, variant reservation/payment replay, returns, refunds and picker inspection. Native MySQL validation checks SQL behavior and separate concurrent session/picking tests. Production-build browser checks use synthetic APIs, not real customer transactions. Hosted probes are read-only. Final counts and deployment/restore results are recorded in the release follow-up.
 
 Security design references: [OWASP Session Management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) and [OWASP CSRF Prevention](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html).
+
+## Release verification — 3 December 2026
+
+- Offline endpoint suite: 151 tests, 149 passed, two native-only checks skipped.
+- Full MySQL suite before the final shared-handler change: 149 tests, 76 executed/passed, 73 fixture-specific skips; the added charge retry test also passed against MySQL. The shared refund retry test passed in the offline suite.
+- Isolated server concurrency: one refresh successor from two simultaneous requests; picker singleton lock and one active task per picker passed. Disposable databases removed.
+- Real Chrome/synthetic APIs: staff PIN flows, fixed product purchase panel, picker inspection/packaging, customer timeline, POST tracking privacy, authenticated invoice download, same-/cross-tab renewal, sign-out and account-switch response ordering passed. Both applications built; storefront lint is clean; the existing unused `pinnedMessages` admin warning remains.
+- Restore drill at 08:41 UTC: SHA-256 and gzip verified; all 78 tables restored; business row counts matched; four newly appended traffic-log rows recorded as drift. Disposable restore database removed.
+- Worker recovery: monitor detected a deliberately failed maintenance status without sending notifications; rerunning the worker restored healthy state. Email/payment jobs remain paused; one pending provider-dependent notification is retained, not marked delivered.

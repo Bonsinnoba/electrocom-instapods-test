@@ -31,7 +31,7 @@ interface CacheBackend {
 class FileCacheBackend implements CacheBackend {
     private $cacheDir;
     
-    public function __construct(string $cacheDir = null) {
+    public function __construct(?string $cacheDir = null) {
         $this->cacheDir = $cacheDir ?: CACHE_DIR;
     }
     

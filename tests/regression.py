@@ -66,6 +66,7 @@ class Regression(unittest.TestCase):
         (cls.site / 'app/cache.php').write_text('<?php function eh_cache_delete($key, $group = null) {}')
         (cls.site / 'app/cors_middleware.php').write_text('<?php')
         (cls.site / 'api/email/EmailEngine.php').write_text('<?php class EmailEngine {}')
+        (cls.site / 'api/test_webhook_retry.php').write_text("<?php require_once __DIR__.'/../app/db.php';require_once __DIR__.'/../app/paystack_events.php';try{applyVerifiedPaystackEvent($pdo,json_decode(file_get_contents('php://input'),true));echo json_encode(['success'=>true]);}catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();http_response_code(400);echo json_encode(['success'=>false,'message'=>$e->getMessage()]);}")
         (cls.site / 'api/test_security.php').write_text("<?php require_once __DIR__ . '/../app/db.php'; echo json_encode(['super' => isSuperAdmin($pdo)]);")
         (cls.site / 'app/.env').write_text('OFFLINE_SENTINEL_DO_NOT_SERVE=1')
         (cls.site / 'public/admin').mkdir(parents=True)
@@ -1717,6 +1718,30 @@ class Regression(unittest.TestCase):
         for n in range(4):self.assertEqual(self.request('/api/forgot_password.php','POST',{},user=None,headers={'X-Forwarded-For':f'198.51.100.{n}'})[0],400)
         self.assertEqual(self.request('/api/forgot_password.php','POST',{},user=None,headers={'X-Forwarded-For':'203.0.113.222'})[0],429)
         self.assertEqual(self.sql('SELECT COUNT(*) FROM security_request_limits')[0][0],1)
+
+    def test_webhook_retry_charge_requires_exact_currency_amount_and_owner(self):
+        order=self.checkout()
+        data={'reference':order['payment_reference'],'amount':10000,'currency':'GHS','status':'success','customer':{'email':'customer@example.invalid'},'metadata':{'user_id':1}}
+        def retry(changes):return self.request('/api/test_webhook_retry.php','POST',{'event':'charge.success','data':{**data,**changes}})
+        for changes in [{'currency':'USD'},{'amount':9995},{'amount':'10000.5'},{'metadata':{'user_id':2}},{'status':'pending'}]:
+            status,text,_=retry(changes);self.assertEqual(status,400,text)
+            self.assertEqual(self.sql('SELECT status FROM orders WHERE id=?',(order['order_id'],))[0][0],'pending')
+            self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],10)
+        self.assertEqual(retry({})[0],200)
+        self.assertEqual(retry({})[0],200)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],9)
+
+    def test_webhook_retry_refund_uses_exact_request_and_never_reverses_final_status(self):
+        self.finance_fixture();self.received_return()
+        self.sql("INSERT INTO refunds(id,order_id,amount,method,status,approved_by,gateway_request_ref) VALUES (7,10,75,'paystack','pending',2,'ec-refund-exact')")
+        def retry(ref,amount=7500,event='refund.processed'):
+            return self.request('/api/test_webhook_retry.php','POST',{'event':event,'data':{'id':9001,'reference':ref,'amount':amount,'currency':'GHS'}})
+        self.assertEqual(retry('original-payment')[0],400)
+        self.assertEqual(retry('ec-refund-exact',7400)[0],400)
+        self.assertEqual(self.sql('SELECT status FROM refunds WHERE id=7')[0][0],'pending')
+        self.assertEqual(retry('ec-refund-exact')[0],200)
+        self.assertEqual(retry('ec-refund-exact',7500,'refund.failed')[0],400)
+        self.assertEqual(self.sql('SELECT status FROM refunds WHERE id=7')[0][0],'processed')
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()

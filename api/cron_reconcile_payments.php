@@ -69,15 +69,9 @@ try {
         }
 
         $res = json_decode($result, true);
-        if ($res && isset($res['data']) && $res['data']['status'] === 'success') {
-            // Verify paid amount matches expected total (converting kobo/cents to major GHS currency)
-            $paidAmount = (float)($res['data']['amount'] / 100);
-            if (abs($paidAmount - $expectedTotal) > 0.10) {
-                if (function_exists('logApp')) {
-                    logApp('warning', 'CRON_RECONCILE', "Amount mismatch for Order #{$orderId} (Ref: {$ref}). Expected: GHS {$expectedTotal}, Paid: GHS {$paidAmount}");
-                }
-                continue;
-            }
+        if (($res['status']??false)===true && isset($res['data']) && $res['data']['status'] === 'success') {
+            require_once __DIR__.'/../app/paystack_events.php';
+            try {assertPaidGhsAmount($res['data'],$expectedTotal);} catch(RuntimeException $e) {error_log('Payment reconciliation mismatch; manual review required.');continue;}
 
             // Paystack transaction is successful and matches amount. Complete the order!
             if (completeOrder($orderId, $pdo)) {
@@ -98,4 +92,5 @@ try {
         logApp('error', 'CRON_RECONCILE', "Reconciliation failed with error: " . $e->getMessage());
     }
     error_log("Reconciliation error: " . $e->getMessage());
+    exit(1);
 }
