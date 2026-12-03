@@ -8,11 +8,7 @@ import {
 } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { formatPrice } from "../utils/formatPrice";
-import {
-  orderStatus,
-  nextPickerStage,
-  pickLocation,
-} from "../utils/adminTools";
+import { orderStatus, pickLocation } from "../utils/adminTools";
 import {
   ToolHeading,
   ToolError,
@@ -83,7 +79,6 @@ export default function OrderManager() {
       (!end || o.date?.slice(0, 10) <= end),
   );
   const order = orders.find((o) => o.id === selected),
-    next = order ? nextPickerStage(order) : null,
     openMissing = Number(order?.open_missing_items_count || 0);
   const open = (o) => {
     setSelected(o.id);
@@ -346,24 +341,6 @@ export default function OrderManager() {
                         </small>
                         <small>{formatPrice(item.price)} each</small>
                       </div>
-                      {picker && orderStatus(order) === "processing" && (
-                        <button
-                          className="btn"
-                          disabled={busy}
-                          onClick={() => {
-                            setReport({
-                              product_id: item.product_id,
-                              name: item.name,
-                              qty: 1,
-                              max: item.qty,
-                              reason: "",
-                            });
-                            setActionError("");
-                          }}
-                        >
-                          Report missing
-                        </button>
-                      )}
                     </div>
                   ))}
               </section>
@@ -436,17 +413,18 @@ export default function OrderManager() {
                     Missing Items before dispatch.
                   </p>
                 )}
-                {picker && next && (
+                {manager && (
                   <button
                     className="btn btn-primary"
-                    disabled={
-                      busy || (next === "dispatched" && openMissing > 0)
-                    }
-                    onClick={() => setConfirmAction(next)}
+                    onClick={() => {
+                      setSelected(null);
+                      navigate("/picking");
+                    }}
                   >
-                    {stageLabels[next]}
+                    Open picking & inspection
                   </button>
                 )}
+
                 {orderStatus(order) === "pending" && (
                   <p className="tool-note">
                     Payment has not been confirmed. This order cannot enter the

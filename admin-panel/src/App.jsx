@@ -39,6 +39,7 @@ const GlobalSettings = lazy(() => import("./pages/super-user/GlobalSettings"));
 const PickupLocationManager = lazy(
   () => import("./pages/super-user/PickupLocationManager"),
 );
+const PickingWorkspace = lazy(() => import("./pages/PickingWorkspace"));
 const PickerDashboard = lazy(() => import("./pages/PickerDashboard"));
 const HelpCenter = lazy(() => import("./pages/HelpCenter"));
 const CMSManager = lazy(() => import("./pages/CMSManager"));
@@ -408,6 +409,7 @@ function AppContent() {
             </ProtectedLayout>
           }
         />
+        <Route path="/picking" element={<ProtectedLayout><RouteLoader><PickingWorkspace/></RouteLoader></ProtectedLayout>}/>
         <Route
           path="/reports"
           element={

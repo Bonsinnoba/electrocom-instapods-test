@@ -12,7 +12,7 @@ export default function Sidebar({ open=false, onClose=()=>{} }) {
   const groups=[
     {label:'Workspace',items:[
       ['Overview','/',LayoutDashboard,true],['Catalog','/catalog',Package,!accountant&&!picker],
-      [picker?'Fulfilment':'Orders & sales','/sales',ShoppingCart,!marketing],['Point of sale','/pos',Zap,manager],['Customers','/customers',Users,!marketing&&!picker],['Reports','/reports',FileText,manager||accountant],
+      [picker?'Fulfilment':'Orders & sales','/sales',ShoppingCart,!marketing],['Point of sale','/pos',Zap,manager],['Customers','/customers',Users,!marketing&&!picker],['Picking & inspection','/picking',Package,manager||picker],['Reports','/reports',FileText,manager||accountant],
     ]},
     {label:'Content & growth',items:[
       ['Marketing','/marketing',Megaphone,marketing],['Homepage & promotions','/sliders',Images,manager],['Broadcasts','/broadcast',Send,manager],['Content pages','/cms',FileText,manager],

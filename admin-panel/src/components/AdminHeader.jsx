@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Menu, Sun, Moon, Bell, ArrowUpRight } from 'lucide-react';
-const sections={reports:'Reports',catalog:'Catalog',categories:'Categories',sales:'Orders & sales',marketing:'Marketing',sliders:'Homepage & promotions',broadcast:'Broadcasts',pos:'Point of sale',customers:'Customers',notifications:'Notifications',help:'Help & guides',cms:'Content pages',settings:'Preferences','staff-chat':'Staff messages',dashboard:'System overview',admins:'Staff & access',logs:'System logs','pickup-locations':'Pickup locations'};
+const sections={picking:'Picking & inspection',reports:'Reports',catalog:'Catalog',categories:'Categories',sales:'Orders & sales',marketing:'Marketing',sliders:'Homepage & promotions',broadcast:'Broadcasts',pos:'Point of sale',customers:'Customers',notifications:'Notifications',help:'Help & guides',cms:'Content pages',settings:'Preferences','staff-chat':'Staff messages',dashboard:'System overview',admins:'Staff & access',logs:'System logs','pickup-locations':'Pickup locations'};
 export default function AdminHeader({ navOpen, onToggleNav }) {
   const {pathname}=useLocation();
   const leaf=pathname.split('/').filter(Boolean).at(-1);

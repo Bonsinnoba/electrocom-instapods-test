@@ -249,35 +249,14 @@ class Regression(unittest.TestCase):
         self.assertEqual(self.sql('SELECT id FROM categories ORDER BY display_order'),[(2,),(1,)])
         self.assertEqual(self.tool_post('admin_categories.php',{'ordered_ids':[1,1]})[0],409)
 
-    def test_fulfilment_requires_payment_and_ordered_steps(self):
+    def test_legacy_fulfilment_shortcuts_cannot_bypass_assignment_and_inspection(self):
         self.admin_tool_fixture()
-        self.sql("INSERT INTO orders (id,user_id,status,delivery_method,delivery_otp) VALUES (30,1,'pending','pickup','123456')")
-        step=lambda stage:self.tool_post('admin_orders.php',{'action':'picker_update','id':'ORD-30','stage':stage},6)
-        self.assertEqual(step('received')[0],409)
-        self.sql("UPDATE orders SET status='processing' WHERE id=30")
-        self.sql('INSERT INTO order_items(order_id,product_id,quantity,price_at_purchase) VALUES(30,1,2,100)')
-        self.assertEqual(step('picked')[0],409)
-        self.assertEqual(step('received')[0],200)
-        self.assertEqual(step('received')[0],200)
-        self.assertEqual(self.sql("SELECT COUNT(*) FROM order_status_logs WHERE status_key='received'")[0][0],1)
-        self.assertEqual(step('dispatched')[0],409)
-        self.assertEqual(step('picked')[0],200)
-        self.sql("INSERT INTO order_missing_items (order_id,status) VALUES (30,'open')")
-        self.assertEqual(step('dispatched')[0],409)
-        self.sql("UPDATE order_missing_items SET status='resolved'")
-        self.assertEqual(step('dispatched')[0],200)
-        self.assertEqual(self.sql('SELECT status FROM orders WHERE id=30')[0][0],'shipped')
-
-    def test_missing_report_cannot_exceed_ordered_quantity_or_use_unrelated_product(self):
-        self.admin_tool_fixture()
-        self.sql("INSERT INTO orders (id,user_id,status,delivery_method) VALUES (31,1,'processing','pickup')")
-        self.sql('INSERT INTO order_items (order_id,product_id,quantity) VALUES (31,1,2)')
-        report=lambda pid,qty:self.tool_post('admin_orders.php',{'action':'picker_report_missing','id':'ORD-31','items':[{'product_id':pid,'name':'Forged','qty':qty,'reason':'Not on shelf'}]},6)
-        self.assertEqual(report(2,1)[0],409)
-        self.assertEqual(report(1,3)[0],409)
-        self.assertEqual(report(1,1)[0],200)
-        self.assertEqual(report(1,2)[0],409)
-        self.assertEqual(self.sql('SELECT product_name,qty_missing FROM order_missing_items'),[('A',1)])
+        self.sql("INSERT INTO orders(id,user_id,status) VALUES(30,1,'processing')")
+        for stage in ['received','picked','dispatched']:
+            self.assertEqual(self.tool_post('admin_orders.php',{'action':'picker_update','id':30,'stage':stage})[0],410)
+            self.assertEqual(self.tool_post('admin_orders.php',{'action':'picker_update','id':30,'stage':stage},6)[0],403)
+        self.assertEqual(self.tool_post('admin_orders.php',{'action':'picker_report_missing','id':30,'items':[]})[0],410)
+        self.assertEqual(self.sql('SELECT status FROM orders WHERE id=30')[0][0],'processing')
 
     def test_paid_order_cannot_be_cancelled_or_completed_without_dispatch(self):
         self.admin_tool_fixture()
@@ -1542,6 +1521,113 @@ class Regression(unittest.TestCase):
         status,text,_=self.request('/api/super_dashboard.php',user=2,role='super');result=json.loads(text);self.assertEqual(status,200,result)
         data=result['data'];self.assertTrue(data['runtime']['database_connected']);self.assertIn('not provider-confirmed delivery',data['definition']);self.assertNotIn('logs',data);self.assertEqual(sum(int(r['count']) for r in data['accounts']),6)
         self.assertEqual(self.request('/api/super_dashboard.php',user=3,role='store_manager')[0],403)
+
+
+    def picking_fixture(self):
+        self.finance_fixture()
+        self.sql('CREATE TABLE staff_workflow_operations(operation_key TEXT PRIMARY KEY,actor_id INTEGER,request_hash TEXT,result_json TEXT)')
+        self.sql('CREATE TABLE admin_audit_logs(id INTEGER PRIMARY KEY,actor_user_id INTEGER,actor_role TEXT,action TEXT,entity_type TEXT,entity_id TEXT,changes_json TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)')
+        self.sql("INSERT INTO users(id,name,role,status) VALUES(7,'Second picker','picker','Active')")
+        self.sql("INSERT INTO admin_pin_credentials(user_id,pin_hash,updated_at) VALUES(7,'fixture-placeholder',CURRENT_TIMESTAMP)")
+        self.sql("INSERT INTO admin_pin_sessions(id,user_id,refresh_hash,created_at,expires_at,last_activity_at,pin_version) VALUES('fixture-session-7',7,'fixture-refresh-7',datetime('now'),datetime('now','+7 hours'),datetime('now'),1)")
+        self.sql("INSERT INTO orders(id,user_id,total_amount,status,created_at) VALUES(11,1,200,'processing','2026-12-01 09:00:00'),(12,1,100,'processing','2026-12-01 10:00:00'),(13,1,100,'processing','2026-12-01 11:00:00')")
+        self.sql('INSERT INTO order_items(id,order_id,product_id,quantity,price_at_purchase) VALUES(11,11,1,2,100),(12,12,1,1,100),(13,13,1,1,100)')
+        (self.site/'api/test_dispatch_picking.php').write_text("<?php require __DIR__.'/../app/db.php';require __DIR__.'/../app/picking_workflow.php';pickingLock($pdo);pickingScheduleLocked($pdo);$pdo->commit();echo json_encode(['success'=>true]);")
+
+    def picking_post(self,action,user=6,order=11,**changes):
+        body={'action':action,'operation_key':uuid.uuid4().hex}
+        if order is not None:
+            body.update(order_id=order,expected_version=self.sql('SELECT version FROM picking_orders WHERE order_id=?',(order,))[0][0])
+        body.update(changes)
+        return self.tool_post('admin_picking.php',body,user=user)
+
+    def test_picking_idle_assignment_one_task_and_inspection_packaging_gate(self):
+        self.picking_fixture()
+        self.assertEqual(self.picking_post('availability',order=None,mode='start')[0],200)
+        self.assertEqual(self.sql("SELECT order_id FROM picking_orders WHERE stage='offered'")[0][0],11)
+        self.assertEqual(self.picking_post('availability',user=7,order=None,mode='start')[0],200)
+        self.assertEqual(self.sql("SELECT order_id FROM picking_orders WHERE picker_id=7 AND stage='offered'")[0][0],12)
+        self.assertEqual(self.sql("SELECT stage FROM picking_orders WHERE order_id=13")[0][0],'queued')
+        self.assertEqual(self.picking_post('accept',user=7)[0],409)
+        self.assertEqual(self.picking_post('accept')[0],200)
+        self.assertEqual(self.picking_post('dispatch',user=2,reviewed=True)[0],409)
+        self.assertEqual(self.picking_post('submit',lines=[{'line_id':11,'quantity':2}])[0],200)
+        self.assertEqual(self.sql("SELECT stage FROM picking_orders WHERE order_id=13")[0][0],'offered')
+        self.assertEqual(self.picking_post('claim_inspection')[0],409)
+        self.assertEqual(self.picking_post('claim_inspection',user=2)[0],200)
+        self.assertEqual(self.picking_post('inspect',user=2,reviewed=True,reason='Checked each item and quantity',lines=[{'line_id':11,'quantity':2}])[0],200)
+        self.assertEqual(self.picking_post('dispatch',user=2,reviewed=True)[0],409)
+        self.assertEqual(self.picking_post('pack',user=6,reviewed=True)[0],409)
+        self.assertEqual(self.picking_post('pack',user=2,reviewed=True)[0],200)
+        self.assertEqual(self.picking_post('dispatch',user=2,reviewed=True)[0],200)
+        self.assertEqual(self.sql('SELECT status FROM orders WHERE id=11')[0][0],'shipped')
+        self.assertEqual(self.request('/api/admin_orders.php',user=6,role='picker')[0],403)
+        self.assertEqual(self.tool_post('admin_orders.php',{'action':'picker_update','id':11,'stage':'dispatched'})[0],410)
+
+    def test_picking_timeout_requeue_pause_and_resume_preserve_workload(self):
+        self.picking_fixture();self.picking_post('availability',order=None,mode='start');self.picking_post('availability',user=7,order=None,mode='start')
+        self.sql("UPDATE picking_orders SET ack_deadline='2020-01-01' WHERE order_id=11")
+        self.assertEqual(self.request('/api/test_dispatch_picking.php',user=2)[0],200)
+        self.assertEqual(self.sql('SELECT missed_streak FROM picker_shifts WHERE user_id=6')[0][0],1)
+        self.assertEqual(self.sql("SELECT stage FROM picking_orders WHERE order_id=11")[0][0],'queued')
+        # The picker can receive other work, but never an immediate repeat of the same missed offer.
+        active=self.sql("SELECT order_id FROM picking_orders WHERE picker_id=6 AND stage='offered'")[0][0]
+        self.sql("UPDATE picking_orders SET ack_deadline='2020-01-01' WHERE order_id=?",(active,));self.request('/api/test_dispatch_picking.php',user=2)
+        self.assertEqual(self.sql('SELECT available,missed_streak FROM picker_shifts WHERE user_id=6')[0],(0,2))
+        workload=self.sql('SELECT assigned_units FROM picker_shifts WHERE user_id=6')[0][0]
+        self.assertEqual(self.picking_post('availability',order=None,mode='resume')[0],200)
+        self.assertGreaterEqual(self.sql('SELECT assigned_units FROM picker_shifts WHERE user_id=6')[0][0],workload)
+
+    def test_picking_correction_and_reviewed_attribution_never_duplicate_incidents(self):
+        self.picking_fixture();self.picking_post('availability',order=None,mode='start');self.picking_post('accept');self.picking_post('submit',lines=[{'line_id':11,'quantity':2}]);self.picking_post('claim_inspection',user=2)
+        self.assertEqual(self.picking_post('inspect',user=2,reviewed=True,reason='Verified one omitted ordered item',lines=[{'line_id':11,'quantity':1}])[0],200)
+        self.assertEqual(self.sql('SELECT state,kind FROM picking_incidents')[0],('pending','missing_item'))
+        self.assertEqual(self.sql('SELECT stage FROM picking_orders WHERE order_id=11')[0][0],'correction_wait')
+        incident=self.sql('SELECT id FROM picking_incidents')[0][0]
+        self.assertEqual(self.picking_post('review_incident',order=None,user=6,incident_id=incident,reviewed=True,confirmed=True,reason='Review the evidence and finding')[0],409)
+        self.assertEqual(self.picking_post('review_incident',order=None,user=2,incident_id=incident,reviewed=True,confirmed=True,reason='Verified omission before packaging')[0],200)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM picking_incidents')[0][0],1)
+        # The original picker is already on order 12; correction must wait without interrupting it.
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM picking_orders WHERE picker_id=6 AND stage IN ('offered','picking')")[0][0],1)
+        body={'action':'review_incident','operation_key':uuid.uuid4().hex,'incident_id':incident,'confirmed':False,'reviewed':True,'reason':'Changed review must not silently overwrite'}
+        self.assertEqual(self.tool_post('admin_picking.php',body)[0],409)
+
+    def test_picking_action_retry_and_stock_exception_are_not_quality_failures(self):
+        self.picking_fixture();self.picking_post('availability',order=None,mode='start')
+        body={'action':'accept','order_id':11,'expected_version':self.sql('SELECT version FROM picking_orders WHERE order_id=11')[0][0],'operation_key':uuid.uuid4().hex}
+        self.assertEqual(self.tool_post('admin_picking.php',body,user=6)[0],200)
+        self.assertEqual(self.tool_post('admin_picking.php',body,user=6)[0],200)
+        self.assertEqual(self.tool_post('admin_picking.php',{**body,'order_id':12},user=6)[0],409)
+        self.assertEqual(self.picking_post('shortage',line_id=11,quantity=1,reason='Physical stock count shows shortage')[0],200)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM picking_incidents')[0][0],0)
+        self.assertEqual(self.sql('SELECT stage FROM picking_orders WHERE order_id=11')[0][0],'stock_hold')
+        self.assertEqual(self.picking_post('submit',lines=[{'line_id':11,'quantity':2}])[0],409)
+        self.assertEqual(self.request('/api/admin_picking.php',user=1)[0],403)
+
+    def test_customer_timeline_uses_recorded_events_without_staff_details(self):
+        self.picking_fixture();self.picking_post('availability',order=None,mode='start');self.picking_post('accept');self.picking_post('submit',lines=[{'line_id':11,'quantity':2}])
+        status,text,_=self.request('/api/orders.php?order_id=11');result=json.loads(text);self.assertEqual(status,200,result)
+        progress=result['data']['progress'];self.assertEqual(progress['current'],'inspection')
+        self.assertIsNone(next(s for s in progress['steps'] if s['key']=='packed')['date'])
+        self.assertNotIn('picker_id',json.dumps(progress));self.assertNotIn('failure',json.dumps(progress))
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM notifications WHERE title='Quality check'")[0][0],1)
+        self.sql("UPDATE picking_orders SET stage='correction_wait',inspection_round=1 WHERE order_id=11")
+        progress=json.loads(self.request('/api/orders.php?order_id=11')[1])['data']['progress'];self.assertEqual(progress['current'],'inspection')
+
+
+    def test_picking_quality_boost_and_changed_contents_require_reinspection(self):
+        self.picking_fixture()
+        self.sql("INSERT INTO picker_shifts(user_id,opened_at,available_since,available_seconds,assigned_units) VALUES(6,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,3600,10),(7,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,3600,10)")
+        for picker in [6,7]:
+            for n in range(20):self.sql("INSERT INTO picking_assignments(order_id,picker_id,shift_id,kind,assigned_at,outcome,reason) VALUES(?,?,1,'initial',CURRENT_TIMESTAMP,'inspected','Synthetic inspected history')",(100+n,picker))
+        for n in range(10):self.sql("INSERT INTO picking_incidents(order_id,line_id,picker_id,kind,source,details,state,created_at) VALUES(?,?,7,'missing_item','customer','Confirmed fixture error','confirmed',CURRENT_TIMESTAMP)",(100+n,100+n))
+        self.assertEqual(self.request('/api/test_dispatch_picking.php',user=2)[0],200)
+        self.assertEqual(self.sql('SELECT picker_id FROM picking_orders WHERE order_id=11')[0][0],6)
+        self.picking_post('accept');self.picking_post('submit',lines=[{'line_id':11,'quantity':2}]);self.picking_post('claim_inspection',user=2);self.picking_post('inspect',user=2,reviewed=True,reason='Independently verified all ordered items',lines=[{'line_id':11,'quantity':2}])
+        self.sql('UPDATE order_items SET quantity=1 WHERE id=11')
+        self.assertEqual(self.picking_post('pack',user=2,reviewed=True)[0],409)
+        self.assertEqual(self.picking_post('claim_inspection',user=2,reason='Contents changed and need independent reinspection')[0],200)
+        self.assertIsNone(self.sql('SELECT inspection_passed_at FROM picking_orders WHERE order_id=11')[0][0])
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()

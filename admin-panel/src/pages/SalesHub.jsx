@@ -1,6 +1,7 @@
 import React from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import PickingWorkspace from "./PickingWorkspace";
 import OrderManager from "./OrderManager";
 import ReturnManager from "./ReturnManager";
 import AbandonedCartManager from "./AbandonedCartManager";
@@ -27,6 +28,7 @@ export default function SalesHub() {
   const tab = tabs.some(([id]) => id === params.get("tool"))
     ? params.get("tool")
     : "orders";
+  if(role === "picker") return <PickingWorkspace/>;
   if (!tabs.length) return <p>Sales access is not available for your role.</p>;
   return (
     <div className="tool-workspace">

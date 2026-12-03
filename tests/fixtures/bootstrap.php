@@ -20,7 +20,9 @@ class OfflinePDO extends PDO
         $sql = preg_replace('/\s+FOR UPDATE/i', '', $sql);
         if (preg_match('/^SHOW COLUMNS FROM orders$/i', trim($sql))) return "SELECT name AS Field FROM pragma_table_info('orders')";
         $sql = preg_replace('/TIMESTAMPDIFF\(HOUR,\s*(\w+),\s*(\w+)\)/i', '((julianday($2)-julianday($1))*24)', $sql);
-        $sql = preg_replace("/DATE_SUB\((?:UTC_TIMESTAMP\(\)|NOW\(\)|CURDATE\(\)), INTERVAL (\?|\d+) (MINUTE|DAY)\)/i", "datetime('now', '-' || $1 || ' $2')", $sql);
+        $sql = preg_replace("/DATE_SUB\((?:UTC_TIMESTAMP\(\)|NOW\(\)|CURDATE\(\)),\s*INTERVAL (\?|\d+) (MINUTE|HOUR|DAY)\)/i", "datetime('now', '-' || $1 || ' $2')", $sql);
+        $sql = preg_replace('/TIMESTAMPDIFF\(SECOND,\s*(\w+),\s*UTC_TIMESTAMP\(\)\)/i', "CAST((julianday('now')-julianday($1))*86400 AS INTEGER)", $sql);
+        $sql = str_replace('GREATEST(0,','MAX(0,',$sql);
         return str_ireplace(['UTC_TIMESTAMP()', 'NOW()'], ["datetime('now')", "datetime('now')"], $sql);
     }
 

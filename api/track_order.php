@@ -55,46 +55,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' || $_SERVER['REQUEST_METHOD'] === 'POST
         $itemStmt->execute([$orderId]);
         $order['items'] = $itemStmt->fetchAll(PDO::FETCH_ASSOC);
 
-        // Generate tracking timeline dynamically from order_status_logs
-        $logsStmt = $pdo->prepare("SELECT status_key, message, created_at FROM order_status_logs WHERE order_id = ? ORDER BY created_at ASC");
-        $logsStmt->execute([$orderId]);
-        $logs = $logsStmt->fetchAll(PDO::FETCH_ASSOC);
-
-        $timeline = [];
-        // Add the 'placed' status manually as it depends on table created_at if no log exists
-        $timeline[] = [
-            'status' => 'placed',
-            'label' => 'Order Placed',
-            'date' => $order['created_at'],
-            'completed' => true,
-            'message' => 'Your order has been successfully placed.'
-        ];
-
-        // Format label names based on keys
-        $statusLabels = [
-            'pending' => 'Pending',
-            'processing' => 'Processing',
-            'received' => 'Received by Branch',
-            'picking' => 'Picking in Progress',
-            'picked' => 'Order Picked',
-            'shipped' => 'Dispatched / Shipped',
-            'delivered' => 'Delivered',
-            'cancelled' => 'Cancelled'
-        ];
-
-        foreach ($logs as $log) {
-            // Ignore initial pending if it's the exact same time as placed, but we can just add it
-            $timeline[] = [
-                'status' => $log['status_key'],
-                'label' => $statusLabels[$log['status_key']] ?? ucfirst($log['status_key']),
-                'date' => $log['created_at'],
-                'completed' => true,
-                'message' => $log['message'],
-                'isError' => $log['status_key'] === 'cancelled'
-            ];
-        }
-
-        $order['timeline'] = $timeline;
+        require_once __DIR__.'/../app/customer_order_timeline.php';
+        $order['progress']=customerOrderTimeline($pdo,$order);
+        $order['timeline']=array_map(fn($step)=>['status'=>$step['key'],'label'=>$step['label'],'date'=>$step['date'],'completed'=>$step['state']!=='upcoming','message'=>$step['message']],$order['progress']['steps']);
 
         // Add pickup location details if applicable and within deadline
         if ($order['delivery_method'] === 'pickup' && $order['pickup_location_id']) {

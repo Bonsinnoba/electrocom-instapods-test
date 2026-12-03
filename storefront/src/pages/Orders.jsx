@@ -5,6 +5,7 @@ import { formatDateTime } from '../utils/dateFormatter';
 import { useUser } from '../hooks/useUser';
 import { fetchOrders, getInvoiceUrl, requestReturn, fetchMyReturns, cancelOrder } from '../services/api';
 import { useSettings } from '../hooks/useSettings';
+import OrderTimeline from '../components/OrderTimeline';
 import OrderTrackingModal from '../components/OrderTrackingModal';
 import { StorePageHeader, StoreEmptyState } from '../components/StorePage';
 import { useNotifications } from '../hooks/useNotifications';
@@ -19,22 +20,6 @@ const StatusIcon = ({ status }) => {
     default: return <Package size={16} />;
   }
 };
-
-const steps = [
-  { id: 'pending', label: 'Placed', icon: Clock, desc: 'Your order has been received' },
-  { id: 'processing', label: 'Processing', icon: Package, desc: 'We are preparing your items' },
-  { id: 'shipped', label: 'Shipped', icon: Truck, desc: 'Your order is on the way' },
-  { id: 'delivered', label: 'Delivered', icon: CheckCircle, desc: 'Order has been delivered' }
-];
-
-const getStatusIndex = (status) => {
-  const s = (status || 'pending').toLowerCase();
-  if (s === 'delivered') return 3;
-  if (s === 'shipped' || s === 'completed') return 2;
-  if (['processing', 'received', 'picking', 'picked'].includes(s)) return 1;
-  return 0;
-};
-
 
 const StatusBadge = ({ status, refundedAmount, hasPendingRefund }) => {
   const s = status ? status.toLowerCase() : 'unknown';
@@ -298,110 +283,8 @@ export default function Orders() {
       </div>
 
       {/* Active Stepper Timeline */}
-      {order.status !== 'completed' && order.status !== 'delivered' && (
-         <div className="card-timeline" style={{
-           padding: '20px 12px 12px 12px',
-           borderTop: '1px solid var(--border-light)',
-           width: '100%',
-           boxSizing: 'border-box',
-           marginTop: '8px',
-           background: 'linear-gradient(180deg, rgba(59, 130, 246, 0.02) 0%, transparent 100%)'
-         }}>
-           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', position: 'relative', marginBottom: '12px' }}>
-              {/* Connector track */}
-              <div style={{
-                position: 'absolute',
-                top: '20px',
-                left: '24px',
-                right: '24px',
-                height: '4px',
-                background: 'var(--bg-surface-secondary)',
-                zIndex: 1,
-                borderRadius: '3px'
-              }}>
-                <div style={{
-                  height: '100%',
-                  background: 'linear-gradient(90deg, var(--primary-blue), #60a5fa)',
-                  width: `${(getStatusIndex(order.status) / (steps.length - 1)) * 100}%`,
-                  borderRadius: '3px',
-                  transition: 'width 1s cubic-bezier(0.4, 0, 0.2, 1)',
-                  boxShadow: '0 0 12px rgba(59, 130, 246, 0.6), inset 0 1px 2px rgba(255,255,255,0.3)'
-                }}></div>
-              </div>
+      <OrderTimeline progress={order.progress} compact/>
 
-              {steps.map((step, idx) => {
-                 const stepIdx = getStatusIndex(order.status);
-                 const isCompleted = idx <= stepIdx;
-                 const isActive = idx === stepIdx;
-                 const Icon = step.icon;
-
-                 return (
-                   <div key={step.id} style={{
-                     display: 'flex',
-                     flexDirection: 'column',
-                     alignItems: 'center',
-                     position: 'relative',
-                     zIndex: 2,
-                     width: '70px'
-                   }}>
-                     <div 
-                       className={`timeline-icon-container ${isActive ? 'active-pulse' : ''}`}
-                       style={{
-                         width: '40px',
-                         height: '40px',
-                         borderRadius: '12px',
-                         display: 'flex',
-                         alignItems: 'center',
-                         justifyContent: 'center',
-                         background: isCompleted 
-                           ? 'linear-gradient(135deg, var(--primary-blue), #3b82f6)' 
-                           : 'var(--bg-surface-secondary)',
-                         color: isCompleted ? '#ffffff' : 'var(--text-muted)',
-                         transition: 'all 0.5s cubic-bezier(0.4, 0, 0.2, 1)',
-                         boxShadow: isCompleted 
-                           ? '0 6px 16px rgba(59, 130, 246, 0.4), 0 2px 4px rgba(0,0,0,0.1)' 
-                           : '0 2px 4px rgba(0,0,0,0.05)',
-                         border: isActive ? '3px solid rgba(59, 130, 246, 0.3)' : 'none',
-                         transform: isActive ? 'scale(1.1)' : 'scale(1)'
-                       }}
-                     >
-                       <Icon size={18} />
-                     </div>
-                     <span 
-                       className="timeline-label"
-                       style={{
-                         fontSize: '11px',
-                         fontWeight: isActive ? '800' : '600',
-                         color: isActive ? 'var(--primary-blue)' : (isCompleted ? 'var(--text-main)' : 'var(--text-muted)'),
-                         marginTop: '8px',
-                         textAlign: 'center',
-                         whiteSpace: 'nowrap',
-                         transition: 'all 0.3s ease',
-                         letterSpacing: '0.3px'
-                       }}
-                     >
-                       {step.label}
-                     </span>
-                     {isActive && (
-                       <span style={{
-                         fontSize: '9px',
-                         fontWeight: 700,
-                         color: 'var(--primary-blue)',
-                         marginTop: '2px',
-                         textTransform: 'uppercase',
-                         letterSpacing: '0.5px',
-                         animation: 'pulse-text 2s infinite'
-                       }}>
-                         Current
-                       </span>
-                     )}
-                   </div>
-                 );
-              })}
-           </div>
-         </div>
-      )}
-      
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '10px', width: '100%' }}>
         <StatusBadge
           status={order.status}

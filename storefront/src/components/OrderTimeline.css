@@ -1,0 +1,325 @@
+.order-progress {
+  padding: 28px 0;
+  color: var(--text-main);
+}
+.order-progress-heading {
+  margin-bottom: 30px;
+  max-width: 680px;
+}
+.order-progress-eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--primary-blue);
+  font-size: 10px;
+  font-weight: 700;
+}
+.order-progress-heading h3 {
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  margin: 10px 0 !important;
+}
+.order-progress-heading > p {
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--text-muted);
+  margin: 0;
+}
+.order-progress-steps {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  padding: 0;
+  margin: 0;
+  gap: 0;
+}
+.order-progress-step {
+  position: relative;
+  min-width: 0;
+  padding-right: 14px;
+}
+.order-progress-step:not(:last-child):before {
+  content: "";
+  position: absolute;
+  top: 19px;
+  left: 38px;
+  right: 0;
+  height: 1px;
+  background: var(--border-light);
+}
+.order-progress-step.is-complete:before {
+  background: var(--primary-blue);
+  opacity: 0.45;
+}
+.order-progress-marker {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  width: 39px;
+  height: 39px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-light);
+  border-radius: 50%;
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  margin-bottom: 16px;
+}
+.is-complete > .order-progress-marker {
+  background: var(--primary-blue);
+  border-color: var(--primary-blue);
+  color: #fff;
+}
+.is-current > .order-progress-marker {
+  color: var(--primary-blue);
+  border: 2px solid var(--primary-blue);
+  box-shadow: 0 0 0 5px var(--bg-surface-secondary);
+}
+.order-progress-copy strong {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.is-upcoming .order-progress-copy {
+  color: var(--text-muted);
+}
+.order-progress-copy p {
+  display: none;
+}
+.order-progress-copy time,
+.order-progress-copy small {
+  display: block;
+  font-size: 10px;
+  color: var(--text-muted);
+  line-height: 1.6;
+  margin-top: 7px;
+}
+.order-progress-footnote {
+  font-size: 10px;
+  color: var(--text-muted);
+  margin: 24px 0 0;
+  line-height: 1.7;
+}
+.order-progress-exception {
+  padding: 14px;
+  border: 1px solid var(--border-light);
+  border-left: 3px solid var(--warning);
+  border-radius: 6px;
+  margin-bottom: 24px;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.order-progress-compact {
+  display: flex;
+  gap: 12px;
+  padding: 18px 0;
+  border-top: 1px solid var(--border-light);
+  margin-top: 14px;
+}
+.order-progress-compact strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+.order-progress-compact p {
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--text-muted);
+  margin: 5px 0 0;
+}
+.order-progress-dot {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border: 2px solid var(--primary-blue);
+  border-radius: 50%;
+  margin-top: 4px;
+  box-shadow: 0 0 0 4px var(--bg-surface-secondary);
+}
+.order-progress-dot.is-cancelled {
+  border-color: var(--danger);
+}
+.order-progress-unavailable {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-muted);
+  padding: 16px 0;
+}
+.order-progress.is-vertical .order-progress-steps {
+  display: flex;
+  flex-direction: column;
+}
+.order-progress.is-vertical .order-progress-step {
+  display: flex;
+  gap: 20px;
+  padding: 0 0 25px;
+}
+.order-progress.is-vertical .order-progress-step:before {
+  top: 39px;
+  left: 19px;
+  bottom: 0;
+  width: 1px;
+  height: auto;
+  right: auto;
+}
+.order-progress.is-vertical .order-progress-marker {
+  flex-shrink: 0;
+  margin: 0;
+}
+.order-progress.is-vertical .order-progress-copy {
+  padding-top: 2px;
+}
+.order-progress.is-vertical .order-progress-copy strong {
+  font-size: 13px;
+}
+.order-progress.is-vertical .order-progress-copy p {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.7;
+  margin: 5px 0;
+}
+.order-progress.is-vertical .order-progress-step:last-child {
+  padding-bottom: 0;
+}
+@media (max-width: 760px) {
+  .order-progress-steps {
+    display: flex;
+    flex-direction: column;
+  }
+  .order-progress-step {
+    display: flex;
+    gap: 20px;
+    padding: 0 0 25px;
+  }
+  .order-progress-step:not(:last-child):before {
+    top: 39px;
+    left: 19px;
+    bottom: 0;
+    width: 1px;
+    height: auto;
+    right: auto;
+  }
+  .order-progress-marker {
+    flex-shrink: 0;
+    margin: 0;
+  }
+  .order-progress-copy {
+    padding-top: 2px;
+  }
+  .order-progress-copy strong {
+    font-size: 13px;
+  }
+  .order-progress-copy p {
+    display: block;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.7;
+    margin: 5px 0;
+  }
+  .order-progress-step:last-child {
+    padding-bottom: 0;
+  }
+  .order-progress-heading h3 {
+    font-size: 22px;
+  }
+}
+
+.order-tracking-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2999;
+  background: #07172599;
+  backdrop-filter: blur(5px);
+}
+.order-tracking-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(100%, 510px);
+  background: var(--bg-surface);
+  color: var(--text-main);
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  box-shadow: -20px 0 70px #0003;
+  outline: none;
+}
+.order-tracking-drawer > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 25px 28px;
+  border-bottom: 1px solid var(--border-light);
+}
+.order-tracking-drawer > header small {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+}
+.order-tracking-drawer h2 {
+  font-size: 21px;
+  margin: 7px 0 0;
+}
+.order-tracking-body {
+  overflow: auto;
+  padding: 0 28px 30px;
+  overscroll-behavior: contain;
+}
+.order-tracking-items {
+  padding: 20px 0;
+  border-top: 1px solid var(--border-light);
+}
+.order-tracking-items h3 {
+  font-size: 14px;
+  margin: 0 0 18px;
+}
+.order-tracking-items > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+}
+.order-tracking-items img {
+  height: 46px;
+  width: 46px;
+  object-fit: contain;
+  border-radius: 5px;
+  background: #fff;
+}
+.order-tracking-items > div > div {
+  flex: 1;
+  min-width: 0;
+}
+.order-tracking-items strong {
+  font-size: 12px;
+  display: block;
+  overflow-wrap: anywhere;
+}
+.order-tracking-items small {
+  font-size: 11px;
+  color: var(--text-muted);
+  display: block;
+  margin-top: 5px;
+}
+.order-tracking-items > div > span {
+  font-size: 12px;
+}
+.order-tracking-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 0;
+  border-top: 1px solid var(--border-light);
+  font-size: 13px;
+}
+@media (max-width: 480px) {
+  .order-tracking-drawer > header {
+    padding: 20px;
+  }
+  .order-tracking-body {
+    padding: 0 20px 24px;
+  }
+}

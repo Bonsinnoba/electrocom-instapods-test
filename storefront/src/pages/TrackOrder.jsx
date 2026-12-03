@@ -4,6 +4,7 @@ import { trackOrder, formatImageUrl } from '../services/api';
 import { useSettings } from '../hooks/useSettings';
 import styles from './TrackOrder.module.css';
 import { StorePageHeader } from '../components/StorePage';
+import OrderTimeline from '../components/OrderTimeline';
 import TransitionLink from '../components/TransitionLink';
 
 
@@ -140,61 +141,7 @@ export default function TrackOrder() {
               </div>
             </div>
 
-            {/* Visual Timeline */}
-            <div style={{ padding: '24px 0 40px 0', overflow: 'hidden' }}>
-              <div className={styles.timelineContainer}>
-                {/* Background Line - Hidden on very small screens or made relative */}
-                <div className={styles.timelineLine}>
-                  {/* Progress Fill */}
-                  <div style={{
-                    height: '100%',
-                    background: getStatusColor(orderData.status),
-                    borderRadius: '4px',
-                    width: orderData.status === 'delivered' ? '100%' :
-                           orderData.status === 'shipped' ? '66%' :
-                           orderData.status === 'processing' ? '33%' :
-                           orderData.status === 'cancelled' ? '100%' : '0%',
-                    transition: 'width 1s cubic-bezier(0.175, 0.885, 0.32, 1.275)'
-                  }} />
-                </div>
-
-                {orderData.timeline && orderData.timeline.map((step, idx) => (
-                  <div key={idx} className={styles.timelineStep}>
-                    <div style={{
-                      width: '40px',
-                      height: '40px',
-                      borderRadius: '50%',
-                      background: step.completed ? (step.isError ? 'var(--danger)' : 'var(--primary-blue)') : 'var(--bg-surface)',
-                      border: `3px solid ${step.completed ? 'var(--bg-surface)' : 'var(--border-light)'}`,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: step.completed ? 'white' : 'var(--text-muted)',
-                      marginBottom: '12px',
-                      boxShadow: step.completed ? '0 4px 12px rgba(59, 130, 246, 0.3)' : 'none',
-                      transition: 'all 0.3s ease',
-                      transform: step.completed ? 'scale(1.1)' : 'scale(1)',
-                      flexShrink: 0,
-                      zIndex: 2
-                    }}>
-                      {idx === 0 ? <CheckCircle size={18}/> :
-                       idx === 1 ? <Package size={18}/> :
-                       idx === 2 ? <TrendingUp size={18}/> :
-                       <CheckCircle size={18}/>}
-                    </div>
-                    <span
-                      className={styles.timelineLabel}
-                      style={{ fontWeight: step.completed ? 700 : 500, color: step.completed ? 'var(--text-main)' : 'var(--text-muted)', fontSize: '12px' }}
-                    >
-                      {step.label}
-                    </span>
-                    <span className={styles.timelineDate} style={{ fontSize: '10px' }}>
-                      {step.date ? new Date(step.date).toLocaleDateString('en-GB') : 'Pending'}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <OrderTimeline progress={orderData.progress}/>
 
             {/* Order Items + Delivery Details */}
             <div className={styles.detailsGrid}>

@@ -3,6 +3,7 @@
 require_once __DIR__ . '/../app/db.php';
 require_once __DIR__ . '/../app/security.php';
 require_once __DIR__ . '/../app/order_utils.php';
+require_once __DIR__.'/../app/customer_order_timeline.php';
 require_once __DIR__ . '/../app/checkout.php';
 require_once __DIR__ . '/../app/coupon_rules.php';
 require_once __DIR__ . '/../app/payments.php';
@@ -158,7 +159,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 ORDER BY created_at ASC
             ");
             $logStmt->execute([$id]);
-            $order['logs'] = $logStmt->fetchAll(PDO::FETCH_ASSOC);
+            $order['progress']=customerOrderTimeline($pdo,$order);
+            $order['logs']=array_map(fn($s)=>['status_key'=>$s['key'],'message'=>$s['message'],'created_at'=>$s['date']],array_values(array_filter($order['progress']['steps'],fn($s)=>$s['date']!==null)));
 
             echo json_encode(['success' => true, 'data' => $order]);
         } catch (Exception $e) {
@@ -208,6 +210,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         ");
         $stmt->execute([$authenticatedUserId, $userEmail, $limit, $offset]);
         $orders = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach($orders as &$row)$row['progress']=customerOrderTimeline($pdo,$row);unset($row);
         
         echo json_encode([
             'success' => true, 

@@ -1272,3 +1272,120 @@ body.admin-pin-locked {
     bottom: 16px;
   }
 }
+
+.picking-shift {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  padding: 22px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+}
+.picking-shift > div:first-child {
+  flex: 1;
+  min-width: 220px;
+}
+.picking-shift p,
+.picking-shift small {
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+.picking-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.picking-counts > span {
+  padding: 10px 14px;
+  background: var(--bg-surface-secondary);
+  border: 1px solid var(--border-light);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.picking-counts strong {
+  margin-right: 6px;
+}
+.picking-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 16px;
+}
+.picking-order-card {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  min-width: 0;
+}
+.picking-order-card p {
+  margin: 0;
+}
+.picking-order-card small {
+  color: var(--text-muted);
+}
+.picking-deadline {
+  color: var(--warning);
+  font-weight: 600;
+}
+.picking-checks {
+  display: grid;
+  gap: 12px;
+}
+.picking-check-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px;
+  align-items: start;
+  gap: 14px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--border-light);
+}
+.picking-check-line small {
+  display: block;
+  margin-top: 6px;
+  color: var(--text-muted);
+}
+.picking-check-line .tool-check {
+  grid-column: 1/-1;
+}
+.picking-finding {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  justify-content: space-between;
+  align-items: start;
+  padding: 18px 0;
+  border-top: 1px solid var(--border-light);
+}
+.picking-finding > div {
+  flex: 1;
+  min-width: 220px;
+  overflow-wrap: anywhere;
+}
+.picking-history {
+  margin-top: 22px;
+  padding: 16px;
+  background: var(--bg-surface-secondary);
+  border: 1px solid var(--border-light);
+  border-radius: 6px;
+}
+.picking-history p {
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.picking-history summary {
+  cursor: pointer;
+}
+@media (max-width: 600px) {
+  .picking-check-line {
+    grid-template-columns: 1fr;
+  }
+  .picking-check-line .tool-field {
+    max-width: 100%;
+  }
+}

@@ -38,6 +38,7 @@ try{
    if(name==='admin_categories.php')response.data=[{id:1,name:'Sensors',slug:'sensors',is_active:1}];
    if(name==='batch.php')response.data={products,categories:[{id:1,name:'Sensors'}],settings,orders:[],customers:[],admins:[],notifications:[]};
    if(['admin_slider.php','admin_partners.php'].includes(name))response.data={version:0,items:[]};
+   if(name==='admin_picking.php')response.data={orders:[],counts:[],incidents:[],pickers:[],shift:null,quality:null,server_time:Date.now(),as_of:new Date().toISOString(),rules:'Idle pickers first.'};
    if(name==='flash_sale_banner_settings.php')response.data={is_enabled:1,promotion_items_limit:5,flash_sale_enabled:1,new_arrivals_enabled:1,popular_enabled:1};
    return r.fulfill({status,json:response,headers});
   }

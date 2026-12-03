@@ -51,6 +51,10 @@ function completeOrder($orderId, $pdo) {
         $pdo->prepare("UPDATE orders SET status = 'processing' WHERE id = ?")
             ->execute([$orderId]);
 
+        require_once __DIR__.'/picking_workflow.php';
+        pickingEnqueue($pdo,(int)$orderId);
+        pickingEvent($pdo,(int)$orderId,'confirmed','Your payment is confirmed and your order is secured.');
+
         // 4. Update Global Stock (for storefront availability)
         $updateStockStmt = $pdo->prepare("UPDATE products SET stock_quantity = stock_quantity - ? WHERE id = ? AND stock_quantity >= ?");
         $adminNotifyStmt = $pdo->prepare("INSERT INTO notifications (user_id, title, message, type) SELECT id, ?, ?, 'info' FROM users WHERE role = 'store_manager' OR role = 'super'");
