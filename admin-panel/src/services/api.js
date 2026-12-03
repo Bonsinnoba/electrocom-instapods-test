@@ -120,7 +120,7 @@ export const loginUser = async (credentials) => {
     try {
         const response = await fetch(`${API_BASE_URL}/login.php`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-App-ID': 'admin' },
             body: JSON.stringify(credentials),
             credentials: 'include' // Ensure cookies are sent and handled correctly for CORS
         });

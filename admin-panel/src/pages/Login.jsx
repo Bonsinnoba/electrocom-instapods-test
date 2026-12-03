@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { loginUser, fetchAnalytics, fetchProducts } from '../services/api';
+import { loginUser } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useAdminSettings } from '../context/AdminSettingsContext';
 import { Lock, Mail, Loader, AlertCircle, Eye, EyeOff } from 'lucide-react';
@@ -33,9 +33,6 @@ export default function Login() {
                 // Access token is stored in memory, refresh token in HttpOnly cookie
                 login(result.data.access_token, user, result.data.admin_session);
 
-                fetchAnalytics().catch(() => {});
-                fetchProducts().catch(() => {});
-                
                 navigate('/');
             }
         } else {
