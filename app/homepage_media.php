@@ -130,7 +130,7 @@ function homepageAssetReference(mixed $value, bool $video): string
     }
     return $value;
 }
-function homepageUpload(string $uri, bool $video): array
+function homepageUpload(string $uri, bool $video, bool $optimize = false): array
 {
     if (
         strlen($uri) > 21 * 1024 * 1024 ||
@@ -176,7 +176,7 @@ function homepageUpload(string $uri, bool $video): array
             );
         }
     }
-    if (!$isVideo && $mime!=='image/gif') {
+    if ($optimize && !$isVideo && $mime!=='image/gif') {
         require_once __DIR__.'/image_optimizer.php';
         return optimizeRasterBytes($bytes);
     }
@@ -200,7 +200,7 @@ function homepageSaveAsset(
     if (!str_starts_with($value, "data:")) {
         return homepageAssetReference($value, $kind === "hero");
     }
-    $upload = homepageUpload($value, $kind === "hero");
+    $upload = homepageUpload($value, $kind === "hero", true);
     $temp = tempnam(sys_get_temp_dir(), "homepage-");
     if ($temp === false) {
         throw new RuntimeException("Cannot prepare media upload.");

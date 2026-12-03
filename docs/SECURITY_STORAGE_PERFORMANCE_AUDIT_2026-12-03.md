@@ -6,7 +6,7 @@ Date: 3 December 2026. Scope: repository backend, storefront/admin authenticatio
 
 | Priority | Finding | Resolution |
 |---|---|---|
-| Critical (build tools) | cross-spawn Windows command-injection advisory; Terser source-map disclosure advisory (moderate) | Patched both lockfiles to cross-spawn 7.1.0 and Terser 5.51.3. Production server is Linux; no exploitation was established. |
+| Critical (build tools) | cross-spawn Windows command-injection advisory; Terser source-map disclosure advisory (moderate) | Patched both lockfiles to cross-spawn 7.1.2 and Terser 5.51.4. Production server is Linux; no exploitation was established. |
 | High | Storefront JWTs persisted in base64 localStorage; cached identity could populate private UI before server confirmation | Tokens now live only in tab memory. Legacy persisted tokens/profile caches are removed. Reload restores through the HttpOnly refresh cookie and confirms identity. Memory tokens are bound to the browser account-change epoch. Stored display metadata excludes email, address and phone. |
 | Medium | Profile-image endpoint trusted browser-provided strings | Reject unsupported data, malformed images and oversized payloads; decode/re-encode to WebP at a 256px maximum edge. |
 | Medium | Product/hero/partner raster uploads retained original bytes; generic optimizer lacked decoded-memory limits | JPEG/PNG/WebP uploads are decoded, bounded to 12MP/8,000px per side and estimated memory headroom, stripped by re-encoding, resized within 1920x1920, and encoded as WebP. Animation/video paths remain unchanged. Existing stored assets are not rewritten. |
