@@ -13,8 +13,9 @@ export const NotificationProvider = ({ children }) => {
 
   const [notificationState, setNotificationState] = useState({ owner: null, items: [] });
   const owner = user?.id ?? null;
-  const currentOwner = useRef(owner); currentOwner.current = owner;
+  const currentOwner = useRef(owner);
   const generation = useRef(0);
+  useEffect(() => { currentOwner.current = owner; generation.current++; }, [owner]);
   const notifications = useMemo(() => notificationState.owner === owner ? notificationState.items : [], [notificationState, owner]);
   const setNotifications = useCallback(update => {
     setNotificationState(previous => ({
