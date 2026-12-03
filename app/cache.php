@@ -57,8 +57,10 @@ class FileCacheBackend implements CacheBackend {
             return false;
         }
         
-        $data = unserialize($content);
+        $data = @unserialize($content, ['allowed_classes'=>false]);
         
+        // Ignore truncated/invalid cache entries.
+        if (!is_array($data) || !isset($data['expire']) || !array_key_exists('value',$data)) return false;
         // Check expiration
         if ($data['expire'] > 0 && $data['expire'] < time()) {
             $this->delete($key, $group);
@@ -118,7 +120,8 @@ class FileCacheBackend implements CacheBackend {
             return false;
         }
         
-        $data = unserialize($content);
+        $data = @unserialize($content, ['allowed_classes'=>false]);
+        if (!is_array($data) || !isset($data['expire']) || !array_key_exists('value',$data)) return false;
         if ($data['expire'] > 0 && $data['expire'] < time()) {
             $this->delete($key, $group);
             return false;
@@ -171,7 +174,7 @@ class DatabaseCacheBackend implements CacheBackend {
                 $this->delete($key, $group);
                 return false;
             }
-            return unserialize($row['cache_value']);
+            return @unserialize($row['cache_value'], ['allowed_classes'=>false]);
         } catch (Throwable $e) {
             return false;
         }
@@ -252,7 +255,7 @@ class RedisCacheBackend implements CacheBackend {
             return false;
         }
         
-        return unserialize($data);
+        return @unserialize($data, ['allowed_classes'=>false]);
     }
     
     public function set(string $key, $data, string $group = 'default', int $expire = 0): bool {

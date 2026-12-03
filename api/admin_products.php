@@ -225,7 +225,13 @@ function saveBase64File(string $base64String, array $allowedTypes = ['image/jpeg
         'application/pdf' => 'pdf'
     ];
 
-    $ext = $mimeMap[$mimeType] ?? 'bin';
+    if (str_starts_with($mimeType,'image/')) {
+        require_once __DIR__.'/../app/image_optimizer.php';
+        try { $optimized=optimizeRasterBytes($data); }
+        catch(InvalidArgumentException $e) { sendResponse(false,$e->getMessage(),null,400); }
+        $data=$optimized['bytes'];$mimeType=$optimized['mime'];
+    }
+    $ext = $mimeType==='image/webp' ? 'webp' : ($mimeMap[$mimeType] ?? 'bin');
     $filename = 'file_' . bin2hex(random_bytes(8)) . '.' . $ext;
     $filepath = $dir . $filename;
 

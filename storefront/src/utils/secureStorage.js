@@ -1,11 +1,19 @@
-/**
- * secureStorage.js
- * A wrapper for localStorage that provides user-scoping and basic obfuscation.
- * While real encryption is possible, this layer focuses on architectural separation
- * and preventing simple plain-text inspection of metadata.
+import { sessionIntent } from './sessionIntent';
+/** User-scoped preference storage. Base64 is encoding, not encryption.
+ * Access tokens are held only in this tab's memory; refresh credentials are
+ * Secure/HttpOnly cookies managed by the server.
  */
 
 const APP_PREFIX = 'ehub_v3';
+let accessToken = null;
+let accessTokenIntent = null;
+// Remove legacy persisted credentials without reusing them.
+try {
+    for (const store of [localStorage, sessionStorage]) {
+        Object.keys(store).filter(key => key === 'token' || key.startsWith(`${APP_PREFIX}_token_`) || key.startsWith(`${APP_PREFIX}_user_`)).forEach(key => store.removeItem(key));
+    }
+} catch { /* Memory sessions also work when browser storage is unavailable. */ }
+
 
 // Simple obfuscation to prevent plain-text "shoulder surfing"
 const obfuscate = (str) => {
@@ -31,6 +39,7 @@ export const secureStorage = {
      * Set a value in storage, scoped specifically to the current user.
      */
     setItem: (key, value, userId = 'guest') => {
+        if (key === 'token') { accessToken = value || null; accessTokenIntent = sessionIntent(); return; }
         try {
             const id = userId || 'guest';
             const fullKey = `${APP_PREFIX}_${key}_${id}`;
@@ -38,7 +47,7 @@ export const secureStorage = {
             // Minimize data if it's the user object to avoid QuotaExceededError
             let processedValue = value;
             if (key === 'user' && value && typeof value === 'object') {
-                processedValue = { ...value };
+                processedValue = { id:value.id, name:value.name, avatar:value.avatar };
                 if (processedValue.profileImage && processedValue.profileImage.length > 5000) {
                     console.warn(`[secureStorage] profileImage too large for ${id}, omitting from storage.`);
                     delete processedValue.profileImage;
@@ -67,6 +76,7 @@ export const secureStorage = {
      * Get a value from storage for the current user.
      */
     getItem: (key, userId = 'guest') => {
+        if (key === 'token') return accessTokenIntent === sessionIntent() ? accessToken : null;
         try {
             const id = userId || 'guest';
             const fullKey = `${APP_PREFIX}_${key}_${id}`;
@@ -83,6 +93,7 @@ export const secureStorage = {
      * Remove a specific key for the user.
      */
     removeItem: (key, userId = 'guest') => {
+        if (key === 'token') accessToken = null;
         try {
             const id = userId || 'guest';
             const fullKey = `${APP_PREFIX}_${key}_${id}`;
@@ -96,6 +107,7 @@ export const secureStorage = {
      * Clear generic app data (not recommended unless full reset).
      */
     clear: () => {
+        accessToken = null;
         try {
             Object.keys(localStorage).forEach(key => {
                 if (key.startsWith(APP_PREFIX)) {

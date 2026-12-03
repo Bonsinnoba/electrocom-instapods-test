@@ -37,23 +37,12 @@ const decodeJwtExp = (token) => {
 };
 
 export const UserProvider = ({ children }) => {
-  const [user, setUser] = useState(() => {
-    if (locallySignedOut()) return null;
-    // Try to recover the last active user session from local storage safely
-    let lastUserId;
-    try {
-      lastUserId = localStorage.getItem('ehub_last_user_id');
-    } catch (e) {
-      if (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED') {
-        console.warn('Storage quota exceeded when loading last user ID');
-      }
-    }
-    return lastUserId ? secureStorage.getItem('user', lastUserId) : null;
-  });
+  // Only a server-confirmed identity may populate private UI after a reload.
+  const [user, setUser] = useState(null);
 
   useEffect(() => {
     const syncSignout = (event) => {
-      if (event.key === STORE_SIGNOUT_KEY && event.newValue === '1') setUser(null);
+      if (event.key === STORE_SIGNOUT_KEY && event.newValue === '1') { secureStorage.removeItem('token', 'shared'); setUser(null); }
     };
     window.addEventListener('storage', syncSignout);
     return () => window.removeEventListener('storage', syncSignout);
@@ -106,6 +95,15 @@ export const UserProvider = ({ children }) => {
       // session, which surfaces through the normal auth_unauthorized flow.
     }, msUntilRefresh);
   }, []);
+
+  useEffect(() => {
+    const refreshed = event => {
+      scheduleProactiveRefresh(event.detail.token);
+      if (event.detail.user) setUser(previous => previous?.id === event.detail.user.id ? { ...previous, ...event.detail.user } : event.detail.user);
+    };
+    window.addEventListener('storefront_token_refreshed', refreshed);
+    return () => window.removeEventListener('storefront_token_refreshed', refreshed);
+  }, [scheduleProactiveRefresh]);
 
   // --- Inactivity tracking ---
   const recordActivity = useCallback(() => {

@@ -650,7 +650,7 @@ class Regression(unittest.TestCase):
                 self.assertEqual(status, 404, body[:100])
 
     def test_router_does_not_execute_internal_or_include_data_files(self):
-        for path in ['/api/email/EmailEngine.php', '/api/schema.sql', '/api/.htaccess']:
+        for path in ['/api/email/EmailEngine.php', '/api/schema.sql', '/api/.htaccess', '/app/config.php', '/tools/session_maintenance.php', '/composer.lock', '/deploy/staging/compose.yaml']:
             with self.subTest(path=path):
                 self.assertEqual(self.request(path, user=None)[0], 404)
 
@@ -971,6 +971,30 @@ class Regression(unittest.TestCase):
         self.sql('UPDATE users SET password_hash=?',(hashed('OfflinePassword2026!fixture-pepper'),))
         self.sql('UPDATE admin_pin_credentials SET pin_hash=?',(hashed('654321'),))
         return {'action':'setup','pin':'012345','confirm_pin':'012345','password':'OfflinePassword2026!'}
+
+    def test_visitor_statistics_require_staff_interface_and_role(self):
+        self.assertEqual(self.request('/api/get_visitor_stats.php',user=None)[0],401)
+        self.assertEqual(self.request('/api/get_visitor_stats.php',user=1)[0],403)
+        self.assertEqual(self.scoped_request('/api/get_visitor_stats.php',user=2,app='storefront')[0],403)
+        self.sql('CREATE TABLE site_analytics(id INTEGER PRIMARY KEY,is_registered INTEGER,last_visit DATETIME)')
+        status,text,_=self.request('/api/get_visitor_stats.php',user=2)
+        self.assertEqual(status,200,text);self.assertTrue(json.loads(text)['success'])
+
+    def test_profile_images_are_decoded_bounded_and_reencoded(self):
+        self.sql('ALTER TABLE users ADD COLUMN push_notif INTEGER DEFAULT 1')
+        self.sql("ALTER TABLE users ADD COLUMN theme TEXT DEFAULT 'blue'")
+        for image in ['data:image/svg+xml;base64,PHN2Zz4=', 'javascript:alert(1)', ['bad'], 'data:image/png;base64,not-a-picture']:
+            self.assertEqual(self.request('/api/update_profile.php','POST',{'profileImage':image})[0],400)
+        image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+        status,text,_=self.request('/api/update_profile.php','POST',{'profileImage':image})
+        self.assertEqual(status,200,text)
+        self.assertTrue(self.sql('SELECT profile_image FROM users WHERE id=1')[0][0].startswith('data:image/webp;base64,'))
+
+    def test_php_csrf_session_uses_secure_cookie_attributes(self):
+        status,text,headers=self.request('/api/csrf_token.php',user=None)
+        self.assertEqual(status,200,text)
+        cookie=next(value.lower() for key,value in headers if key.lower()=='set-cookie')
+        for flag in ['secure','httponly','samesite=strict']:self.assertIn(flag,cookie)
 
     def test_admin_password_login_pin_refresh_and_logout_accept_proxy_header_casing(self):
         setup=self.pin_fixture()

@@ -1,5 +1,17 @@
 {$STAGING_DOMAIN} {
     header X-Robots-Tag "noindex, nofollow, noarchive"
+    request_body {
+        max_size 24MB
+    }
+    encode zstd gzip
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Content-Security-Policy "object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "camera=(), microphone=(), geolocation=(self)"
+        Strict-Transport-Security "max-age=31536000"
+    }
     reverse_proxy app:80 {
         # Replace untrusted client values before PHP uses the forwarded IP.
         header_up X-Forwarded-For {remote_host}

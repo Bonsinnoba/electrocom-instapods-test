@@ -176,6 +176,10 @@ function homepageUpload(string $uri, bool $video): array
             );
         }
     }
+    if (!$isVideo && $mime!=='image/gif') {
+        require_once __DIR__.'/image_optimizer.php';
+        return optimizeRasterBytes($bytes);
+    }
     return [
         "bytes" => $bytes,
         "extension" => [

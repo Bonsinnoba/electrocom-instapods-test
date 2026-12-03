@@ -1,8 +1,5 @@
 <?php
 header('Content-Type: application/json');
-header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Methods: GET, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(200);
@@ -10,6 +7,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 
 require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
+requireRole(['super','store_manager','accountant','marketing'],$pdo);
+header('Cache-Control: no-store');
 
 try {
     // Get total unique visitors
@@ -43,8 +43,6 @@ try {
         ]
     ]);
 } catch (PDOException $e) {
-    echo json_encode([
-        'success' => false,
-        'message' => 'Failed to get visitor statistics: ' . $e->getMessage()
-    ]);
+    error_log('Visitor statistics read failed: '.$e->getMessage());
+    sendResponse(false,'Unable to load visitor statistics.',null,500);
 }

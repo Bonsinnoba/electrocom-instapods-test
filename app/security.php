@@ -939,7 +939,11 @@ if (!function_exists('generateCSRFToken')) {
     function generateCSRFToken(): string
     {
         if (session_status() === PHP_SESSION_NONE) {
-            session_start();
+            session_start([
+                'use_strict_mode'=>1, 'use_only_cookies'=>1,
+                'cookie_httponly'=>true, 'cookie_samesite'=>'Strict',
+                'cookie_secure'=>($GLOBALS['config']['APP_ENV']??'production')==='production',
+            ]);
         }
         
         $token = bin2hex(random_bytes(32));
@@ -964,7 +968,11 @@ if (!function_exists('validateCSRFToken')) {
         }
 
         if (session_status() === PHP_SESSION_NONE) {
-            session_start();
+            session_start([
+                'use_strict_mode'=>1, 'use_only_cookies'=>1,
+                'cookie_httponly'=>true, 'cookie_samesite'=>'Strict',
+                'cookie_secure'=>($GLOBALS['config']['APP_ENV']??'production')==='production',
+            ]);
         }
         
         $sessionToken = $_SESSION['csrf_token'] ?? null;

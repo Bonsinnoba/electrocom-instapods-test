@@ -6,9 +6,14 @@
 
 class ImageOptimizer {
     private $maxWidth = 1920;
-    private $maxHeight = 1080;
+    private $maxHeight = 1920;
     private $quality = 85;
     private $webpQuality = 80;
+
+    public function __construct(int $maxWidth=1920, int $maxHeight=1920) {
+        $this->maxWidth=max(1,min(1920,$maxWidth));
+        $this->maxHeight=max(1,min(1920,$maxHeight));
+    }
 
     /**
      * Optimize an image file
@@ -23,12 +28,23 @@ class ImageOptimizer {
             return false;
         }
 
-        $imageInfo = getimagesize($sourcePath);
+        $imageInfo = @getimagesize($sourcePath);
         if (!$imageInfo) {
             return false;
         }
 
+        $width=(int)$imageInfo[0]; $height=(int)$imageInfo[1];
+        // Bound decoded allocation before calling GD, not just compressed bytes.
+        if ($width<1 || $height<1 || $width>8000 || $height>8000 || $width*$height>12000000) return false;
+        $limit=trim(ini_get('memory_limit'));
+        if ($limit !== '-1') {
+            $memory=(int)$limit * match(strtolower(substr($limit,-1))) {'g'=>1073741824,'m'=>1048576,'k'=>1024,default=>1};
+            $outputScale=min(1,$this->maxWidth/$width,$this->maxHeight/$height);
+            $estimate=$width*$height*5 + $width*$height*$outputScale*$outputScale*5 + 16*1024*1024;
+            if ($memory>0 && memory_get_usage(true)+$estimate>$memory) return false;
+        }
         $mime = $imageInfo['mime'];
+        if (!in_array($mime,['image/jpeg','image/png','image/webp','image/gif'],true)) return false;
         $image = $this->loadImage($sourcePath, $mime);
         
         if (!$image) {
@@ -40,7 +56,7 @@ class ImageOptimizer {
 
         // Save optimized image
         if ($convertToWebP && function_exists('imagewebp')) {
-            $destinationPath = preg_replace('/\.(jpg|jpeg|png)$/i', '.webp', $destinationPath);
+            $destinationPath = preg_replace('/\.(jpg|jpeg|png|gif)$/i', '.webp', $destinationPath);
             imagewebp($image, $destinationPath, $this->webpQuality);
         } else {
             $this->saveImage($image, $destinationPath, $mime);
@@ -58,13 +74,13 @@ class ImageOptimizer {
     {
         switch ($mime) {
             case 'image/jpeg':
-                return imagecreatefromjpeg($path);
+                return @imagecreatefromjpeg($path);
             case 'image/png':
-                return imagecreatefrompng($path);
+                return @imagecreatefrompng($path);
             case 'image/gif':
-                return imagecreatefromgif($path);
+                return @imagecreatefromgif($path);
             case 'image/webp':
-                return imagecreatefromwebp($path);
+                return @imagecreatefromwebp($path);
             default:
                 return null;
         }
@@ -130,7 +146,7 @@ class ImageOptimizer {
         $webpPath = preg_replace('/\.(jpg|jpeg|png)$/i', '.webp', $originalPath);
         
         // Return WebP if it exists and is newer
-        if (file_exists($webpPath) && filemtime($webpPath) >= filemtime($originalPath)) {
+        if (file_exists($webpPath) && (!file_exists($originalPath) || filemtime($webpPath) >= filemtime($originalPath))) {
             return $webpPath;
         }
         
@@ -174,7 +190,7 @@ class ImageOptimizer {
      */
     private function isImageFile(string $path): bool
     {
-        $imageInfo = getimagesize($path);
+        $imageInfo = @getimagesize($path);
         return $imageInfo !== false;
     }
 }
@@ -196,4 +212,21 @@ if (!function_exists('getOptimizedImagePath')) {
     {
         return ImageOptimizer::getOptimizedPath($originalPath);
     }
+}
+
+/** Decode and re-encode untrusted raster bytes; never preserve embedded metadata. */
+function optimizeRasterBytes(string $bytes, int $maxEdge=1920): array {
+    if (strlen($bytes)>10*1024*1024) throw new InvalidArgumentException('Images must be at most 10 MB.');
+    $mime=(new finfo(FILEINFO_MIME_TYPE))->buffer($bytes);
+    if (!in_array($mime,['image/jpeg','image/png','image/webp'],true)) throw new InvalidArgumentException('Use JPEG, PNG or WebP images.');
+    $temp=tempnam(sys_get_temp_dir(),'raster-');
+    if ($temp===false) throw new RuntimeException('Image processing is unavailable.');
+    $output=$temp.'.webp';
+    try {
+        if (file_put_contents($temp,$bytes)!==strlen($bytes)) throw new RuntimeException('Unable to prepare image.');
+        if (!function_exists('imagewebp') || !(new ImageOptimizer($maxEdge,$maxEdge))->optimize($temp,$output)) throw new InvalidArgumentException('Use a decodable image within 12 megapixels and the image memory limit.');
+        $result=file_get_contents($output);
+        if ($result===false || $result==='') throw new RuntimeException('Unable to encode image.');
+        return ['bytes'=>$result,'extension'=>'webp','mime'=>'image/webp'];
+    } finally { if(is_file($temp))unlink($temp);if(is_file($output))unlink($output); }
 }

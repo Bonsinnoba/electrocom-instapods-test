@@ -210,9 +210,7 @@ const apiFetch = async (url, options = {}, _isRetry = false) => {
             const newToken = await refreshSession();
             if (newToken) {
                 const retryHeaders = { ...(options.headers || {}) };
-                if (retryHeaders['X-Session-Token'] !== undefined) {
-                    retryHeaders['X-Session-Token'] = newToken;
-                }
+                retryHeaders['X-Session-Token'] = newToken;
                 return apiFetch(url, { ...options, headers: retryHeaders }, true);
             }
         }
@@ -347,6 +345,7 @@ export const refreshSession = () => {
             if (locallySignedOut() || sessionIntent() !== intent) return null;
             if (result.success && result.data?.access_token) {
                 secureStorage.setItem('token', result.data.access_token, 'shared');
+                window.dispatchEvent(new CustomEvent('storefront_token_refreshed', { detail: { token: result.data.access_token, user: result.data.user } }));
                 return result.data.access_token;
             }
         } catch { /* network failure does not create or restore a session */ }
@@ -852,4 +851,9 @@ export const fetchReturnItems = async (orderId) => {
     const result = await response.json();
     if (!response.ok || !result.success) throw new Error(result.message || 'Unable to load return items.');
     return result.data;
+};
+
+export const subscribeStockNotification = async (body) => {
+    const response = await apiFetch(`${API_BASE_URL}/stock_notifications.php`, getFetchOptions({method:'POST',body:JSON.stringify(body)}));
+    return response.json();
 };

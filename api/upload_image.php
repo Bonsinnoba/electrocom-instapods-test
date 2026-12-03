@@ -51,8 +51,8 @@ if (!$validatedFile) {
 }
 
 // Generate unique filename
-$extension = pathinfo($validatedFile['name'], PATHINFO_EXTENSION);
-$filename = uniqid('img_', true) . '.' . $extension;
+$extension = function_exists('imagewebp') ? 'webp' : ['image/jpeg'=>'jpg','image/png'=>'png','image/gif'=>'gif','image/webp'=>'webp'][$validatedFile['type']];
+$filename = 'img_' . bin2hex(random_bytes(16)) . '.' . $extension;
 
 // Optimize into a local temp file first - GD/Imagick need a real filesystem
 // path to write to, regardless of which storage backend ultimately holds
@@ -66,9 +66,7 @@ try {
     $success = $optimizer->optimize($validatedFile['tmp_name'], $tempDestination, true);
 
     if (!$success) {
-        http_response_code(500);
-        echo json_encode(['success' => false, 'message' => 'Failed to optimize image']);
-        exit;
+        throw new RuntimeException("Unable to decode or safely process this image.");
     }
 
     // Optimizer may have converted to WebP - getOptimizedPath() tells us
@@ -92,9 +90,13 @@ try {
             'format' => $format
         ]
     ]);
-} catch (Exception $e) {
+} catch (Throwable $e) {
     error_log('[upload_image] ' . $e->getMessage());
     http_response_code(500);
     echo json_encode(['success' => false, 'message' => 'Image processing failed']);
-    exit;
+
+}
+
+finally {
+    foreach (array_unique([$tempDestination, preg_replace('/\.(jpg|jpeg|png|gif)$/i','.webp',$tempDestination)]) as $tempFile) if(is_file($tempFile)) @unlink($tempFile);
 }

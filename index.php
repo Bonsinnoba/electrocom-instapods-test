@@ -8,6 +8,11 @@ if (str_contains($uri, "\0") || str_contains($uri, '\\') || preg_match('~(?:^|/)
     exit;
 }
 
+// Private application paths are never storefront routes or executable resources.
+if (preg_match('~^/(?:app|tools|deploy|tests|vendor|PATCH_FILES)(?:/|$)|^/(?:composer\.(?:json|lock)|package(?:-lock)?\.json)$~iD',$uri)) {
+    http_response_code(404); exit;
+}
+
 // Uploaded content is served through the MIME-validating media endpoint.
 if (preg_match('~^/(?:api/)?uploads/(.+)$~', $uri, $match)) {
     $_GET['path'] = 'uploads/' . $match[1];
@@ -45,11 +50,16 @@ if ($file !== null) {
         exit;
     }
     header('Content-Type: ' . $mime);
+    // Vite asset names contain a content hash; documents must revalidate releases.
+    $hashed=preg_match('~/(?:assets)/[^/]+-[A-Za-z0-9_-]{8,}\.(?:js|css|woff2?)$~D',$uri);
+    header($hashed ? 'Cache-Control: public, max-age=31536000, immutable' : 'Cache-Control: no-cache');
+    header('Vary: Accept-Encoding');
     header('X-Content-Type-Options: nosniff');
     readfile($file);
     exit;
 }
 
 header('Content-Type: text/html');
+header('Cache-Control: no-cache');
 $isAdmin = $uri === '/admin' || str_starts_with($uri, '/admin/');
 readfile(__DIR__ . ($isAdmin ? '/public/admin/index.html' : '/public/index.html'));

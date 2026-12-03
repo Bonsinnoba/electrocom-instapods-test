@@ -1,3 +1,4 @@
+import { subscribeStockNotification } from '../services/api';
 import React, { useState, useEffect, useRef, memo } from 'react';
 import { X, Plus, Minus, ShoppingCart, Heart, FileText, Info, List, Settings, Star, MessageSquare, Send, ShoppingBag, CheckCircle, Bell } from 'lucide-react';
 import { useWishlist } from '../hooks/useWishlist';
@@ -231,29 +232,7 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
     setNotifyMessage('');
 
     try {
-      let token;
-      try {
-        token = localStorage.getItem('token');
-      } catch (e) {
-        if (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED') {
-          console.warn('Storage quota exceeded when getting token');
-        }
-      }
-      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api'}/stock_notifications.php`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          product_id: product.id,
-          email: user.email,
-          phone: user.phone || null,
-          notification_method: 'both'
-        })
-      });
-
-      const data = await response.json();
+      const data = await subscribeStockNotification({product_id: product.id, email: user.email, phone: user.phone || null, notification_method: 'both'});
 
       if (data.success) {
         setNotifyMessage(data.message || 'You will be notified when this product is back in stock');

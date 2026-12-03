@@ -1,3 +1,4 @@
+import { subscribeStockNotification } from '../services/api';
 import React, { useState, memo } from "react";
 import {
   X,
@@ -112,35 +113,7 @@ function ProductCard({
     setIsNotifying(true);
 
     try {
-      let token;
-      try {
-        token = localStorage.getItem("token");
-      } catch (e) {
-        if (
-          e.name === "QuotaExceededError" ||
-          e.name === "NS_ERROR_DOM_QUOTA_REACHED"
-        ) {
-          console.warn("Storage quota exceeded when getting token");
-        }
-      }
-      const response = await fetch(
-        `${import.meta.env.VITE_API_BASE_URL || "http://localhost:8000"}/stock_notifications.php`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            product_id: id,
-            email: user.email,
-            phone: user.phone || null,
-            notification_method: "both",
-          }),
-        },
-      );
-
-      const data = await response.json();
+      const data = await subscribeStockNotification({product_id: id, email: user.email, phone: user.phone || null, notification_method: 'both'});
 
       if (data.success) {
         addToast(

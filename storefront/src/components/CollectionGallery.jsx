@@ -76,7 +76,7 @@ export default function CollectionGallery({ slides, title = 'Explore the collect
               aria-hidden={!accessible} aria-roledescription="slide" aria-label={slide.title}>
               {slide.video
                 ? <GalleryVideo src={slide.image} playing={active && !hidden && !reducedMotion} />
-                : <img src={slide.image} alt="" loading={slideIndex < 5 ? 'eager' : 'lazy'} fetchPriority={active ? 'high' : 'auto'} />}
+                : <img src={slide.image} alt="" loading={active ? 'eager' : 'lazy'} decoding="async" fetchPriority={active ? 'high' : 'auto'} />}
               <button type="button" className="collection-gallery-select" onClick={() => setActiveIndex(position)} aria-label={`Show ${slide.title}`} aria-pressed={active} tabIndex={accessible ? 0 : -1} />
               <div className="collection-gallery-caption" aria-hidden={!active}>
                 <span>{slide.eyebrow}</span><h2>{slide.title}</h2>
