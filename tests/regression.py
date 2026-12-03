@@ -972,6 +972,28 @@ class Regression(unittest.TestCase):
         self.sql('UPDATE admin_pin_credentials SET pin_hash=?',(hashed('654321'),))
         return {'action':'setup','pin':'012345','confirm_pin':'012345','password':'OfflinePassword2026!'}
 
+    def test_admin_password_login_pin_refresh_and_logout_accept_proxy_header_casing(self):
+        setup=self.pin_fixture()
+        self.sql("UPDATE users SET email='staff@example.invalid' WHERE id=2")
+        for column in ['ip_address VARCHAR(45)','user_agent TEXT','expires_at DATETIME','last_used_at DATETIME']:
+            self.sql('ALTER TABLE refresh_tokens ADD COLUMN '+column)
+        for header in ['X-App-ID','X-App-Id','x-app-id','x-aPp-iD']:
+            status,text,cookies=self.request('/api/login.php','POST',{'email':'staff@example.invalid','password':setup['password']},user=None,headers={header:'admin'})
+            self.assertEqual(status,200,text)
+            data=json.loads(text)['data']
+            self.assertIsNotNone(data['admin_session'])
+            encoded=data['access_token'].split('.')[1]
+            claims=json.loads(base64.urlsafe_b64decode(encoded+'='*(-len(encoded)%4)))
+            self.assertEqual(claims['session_app'],'admin');self.assertTrue(claims['admin_sid'])
+            auth={'Authorization':'Bearer '+data['access_token'],header:'admin'}
+            self.assertEqual(self.request('/api/admin_pin.php',user=None,headers=auth)[0],200)
+            cookie=next(value.split(';')[0] for key,value in cookies if key.lower()=='set-cookie' and value.startswith('ehub_admin_refresh_token='))
+            status,text,rotated=self.request('/api/refresh.php','POST',user=None,headers={header:'admin','Cookie':cookie})
+            self.assertEqual(status,200,text);self.assertIsNotNone(json.loads(text)['data']['admin_session'])
+            cookie=next(value.split(';')[0] for key,value in rotated if key.lower()=='set-cookie' and value.startswith('ehub_admin_refresh_token='))
+            self.assertEqual(self.request('/api/logout.php','POST',user=None,headers={header:'admin','Cookie':cookie})[0],200)
+            self.assertEqual(self.request('/api/admin_pin.php',user=None,headers=auth)[0],401)
+
     def test_pin_setup_is_mandatory_hashed_and_password_verified(self):
         setup=self.pin_fixture();self.sql('DELETE FROM admin_pin_credentials WHERE user_id=2')
         self.assertEqual(self.request('/api/admin_customers.php',user=2)[0],423)

@@ -296,6 +296,18 @@ if (!function_exists('getallheaders')) {
     }
 }
 
+/** HTTP header names are case-insensitive, including through reverse proxies. */
+if (!function_exists('requestAppId')) {
+    function requestAppId(?string $default = 'storefront'): ?string
+    {
+        if (isset($_SERVER['HTTP_X_APP_ID'])) return (string) $_SERVER['HTTP_X_APP_ID'];
+        foreach (getallheaders() as $name => $value) {
+            if (strcasecmp($name, 'X-App-ID') === 0) return (string) $value;
+        }
+        return $default;
+    }
+}
+
 /**
  * Generate Device Fingerprint from Request Headers
  * Used for admin panel security only (not storefront)
@@ -447,7 +459,7 @@ if (!function_exists('authenticate')) {
         $headers = function_exists('getallheaders') ? getallheaders() : [];
 
         // 0. Identify the calling application for cookie selection
-        $appId = $headers['X-App-ID'] ?? $headers['x-app-id'] ?? null;
+        $appId = requestAppId(null);
 
         // 1. Explicit Headers (Highest priority to prevent cross-app local HTTP cookie contamination)
         $authHeader = $headers['Authorization'] ?? $headers['authorization'] ?? null;
@@ -615,7 +627,7 @@ if (!function_exists('authenticate')) {
 if (!function_exists('clearSession')) {
     function clearSession() {
         $headers = function_exists("getallheaders") ? getallheaders() : [];
-        $appId = $headers["X-App-ID"] ?? $headers["x-app-id"] ?? "storefront";
+        $appId = requestAppId();
         $isProd = ($GLOBALS['config']['APP_ENV'] ?? 'production') === 'production';
         $cookieParams = [
             'expires' => time() - 3600,

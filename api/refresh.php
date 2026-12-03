@@ -14,7 +14,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $headers = function_exists('getallheaders') ? getallheaders() : [];
-$appId = $headers['X-App-ID'] ?? $headers['x-app-id'] ?? 'storefront';
+$appId = requestAppId();
 if(!in_array($appId,['admin','storefront'],true))sendResponse(false,'Invalid application.',null,400);
 $cookieName = ($appId === 'admin') ? 'ehub_admin_refresh_token' : 'ehub_store_refresh_token';
 

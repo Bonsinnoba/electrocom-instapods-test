@@ -15,7 +15,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $headers = function_exists('getallheaders') ? getallheaders() : [];
-$appId = $headers['X-App-ID'] ?? $headers['x-app-id'] ?? 'storefront';
+$appId = requestAppId();
 $cookieName = ($appId === 'admin') ? 'ehub_admin_refresh_token' : 'ehub_store_refresh_token';
 
 // Get the refresh token from cookie — app-specific first, legacy shared name as fallback

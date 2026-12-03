@@ -245,7 +245,7 @@ try {
     
     // Identify target application for cookie naming
     $headers = function_exists('getallheaders') ? getallheaders() : [];
-    $appId = $headers['X-App-ID'] ?? $headers['x-app-id'] ?? ($data['app_source'] ?? 'storefront');
+    $appId = requestAppId(null) ?? ($data['app_source'] ?? 'storefront');
     $cookieName = ($appId === 'admin') ? 'ehub_admin_refresh_token' : 'ehub_store_refresh_token';
     if(!in_array($appId,['admin','storefront'],true))sendResponse(false,'Invalid application.',null,400);
     if($appId==='admin'&&!in_array($user['role'],RBAC_ALL_ADMINS,true))sendResponse(false,'Staff access is required.',null,403);
