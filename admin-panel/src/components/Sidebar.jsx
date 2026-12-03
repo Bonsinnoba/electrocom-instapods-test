@@ -12,12 +12,12 @@ export default function Sidebar({ open=false, onClose=()=>{} }) {
   const groups=[
     {label:'Workspace',items:[
       ['Overview','/',LayoutDashboard,true],['Catalog','/catalog',Package,!accountant&&!picker],
-      [picker?'Fulfilment':'Orders & sales','/sales',ShoppingCart,!marketing],['Point of sale','/pos',Zap,manager],['Customers','/customers',Users,!marketing&&!picker],
+      [picker?'Fulfilment':'Orders & sales','/sales',ShoppingCart,!marketing],['Point of sale','/pos',Zap,manager],['Customers','/customers',Users,!marketing&&!picker],['Reports','/reports',FileText,manager||accountant],
     ]},
     {label:'Content & growth',items:[
       ['Marketing','/marketing',Megaphone,marketing],['Homepage & promotions','/sliders',Images,manager],['Broadcasts','/broadcast',Send,manager],['Content pages','/cms',FileText,manager],
     ]},
-    {label:'Team',items:[['Staff messages','/staff-chat',MessageSquare,!accountant],['Notifications','/notifications',Bell,true],['Help & guides','/help',BookOpen,true],['Preferences','/settings',Settings,!marketing]]},
+    {label:'Team',items:[['Staff messages','/staff-chat',MessageSquare,true],['Notifications','/notifications',Bell,true],['Help & guides','/help',BookOpen,true],['Preferences','/settings',Settings,!marketing]]},
     {label:'Administration',items:[['System overview','/super/dashboard',ShieldCheck,role==='super'],['Staff & access','/super/admins',Users,role==='super'],['Pickup locations','/super/pickup-locations',MapPin,role==='super'],['System logs','/super/logs',FileText,role==='super'],['Store settings','/super/settings',Globe,role==='super']]},
   ].map(g=>({...g,items:g.items.filter(i=>i[3]&&i[0].toLowerCase().includes(query.toLowerCase()))})).filter(g=>g.items.length);
   return <>

@@ -2,6 +2,7 @@ import React from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { ToolHeading, ToolEmpty } from "../components/tools/ToolUI";
+import AbandonedCartManager from "./AbandonedCartManager";
 import SliderManager from "./SliderManager";
 import CouponManager from "./CouponManager";
 import ReviewManager from "./ReviewManager";
@@ -18,6 +19,7 @@ export default function MarketingHub() {
     ...(promotions
       ? [
           { id: "coupons", label: "Coupons", view: <CouponManager /> },
+          { id: "carts", label: "Saved carts", view: <AbandonedCartManager /> },
           { id: "slider", label: "Hero slider", view: <SliderManager /> },
         ]
       : []),

@@ -23,7 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    // Only logged in users can have their carts synced (since we need an email to send recovery to)
+    // Persist carts only for authenticated accounts. This endpoint sends no messages.
     $userId = authenticate($pdo, false); // don't exit if fails, just return below
 
     if (!$userId) {
@@ -35,12 +35,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $content = trim(file_get_contents("php://input"));
     $decoded = json_decode($content, true);
 
-    if (!is_array($decoded) || !isset($decoded['cart'])) {
+    if (!is_array($decoded) || !is_array($decoded['cart']??null) || !array_is_list($decoded['cart']) || count($decoded['cart'])>100 || strlen($content)>2*1024*1024) {
         http_response_code(400);
         echo json_encode(['error' => 'Invalid JSON payload']);
         exit;
     }
 
+    foreach($decoded['cart'] as $line){
+        if(!is_array($line)||!filter_var($line['id']??$line['product_id']??null,FILTER_VALIDATE_INT)||(int)($line['id']??$line['product_id']??0)<1||!filter_var($line['quantity']??null,FILTER_VALIDATE_INT)||(int)$line['quantity']<1||(int)$line['quantity']>999){http_response_code(400);echo json_encode(['success'=>false,'message'=>'Cart items require a valid product ID and whole quantity from 1 to 999.']);exit;}
+    }
     $cartData = json_encode($decoded['cart']);
 
     try {
@@ -50,11 +53,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $existingId = $stmt->fetchColumn();
 
         if (empty($decoded['cart'])) {
-            // Cart is empty, mark as recovered if it existed
+            // Retain the legacy storage marker for a cleared cart; it does not prove recovery.
             if ($existingId) {
-                $pdo->prepare("UPDATE abandoned_carts SET status = 'recovered', cart_data = '[]' WHERE id = ?")->execute([$existingId]);
+                $pdo->prepare("UPDATE abandoned_carts SET status = 'recovered', cart_data = '[]', last_updated=CURRENT_TIMESTAMP WHERE id = ?")->execute([$existingId]);
             }
-            echo json_encode(['success' => true, 'message' => 'Cart empty, marked recovered']);
+            echo json_encode(['success' => true, 'message' => 'Cart cleared. This does not indicate a purchase.']);
             exit;
         }
 

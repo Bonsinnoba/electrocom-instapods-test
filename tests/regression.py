@@ -148,7 +148,7 @@ class Regression(unittest.TestCase):
         conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
         conn.request(method, path, None if body is None else json.dumps(body), hdrs)
         response = conn.getresponse()
-        result = response.status, response.read().decode(), response.getheaders()
+        result = response.status, response.read().decode(errors='replace'), response.getheaders()
         conn.close()
         return result
 
@@ -1214,7 +1214,7 @@ class Regression(unittest.TestCase):
         self.sql('CREATE TABLE refunds (id INTEGER PRIMARY KEY,order_id INTEGER,amount NUMERIC,method TEXT,status TEXT,created_at TEXT,note TEXT,approved_by INTEGER)')
         self.sql("INSERT INTO orders (id,user_id,total_amount,status) VALUES (101,1,100,'processing'),(102,1,99,'pending')")
         self.sql('INSERT INTO order_items (order_id,product_id,quantity,price_at_purchase) VALUES (101,1,1,100),(102,1,1,99)')
-        cache=self.site/'api/data/analytics_cache_policy_v1.json'
+        cache=self.site/'api/data/analytics_cache_policy_v2.json'
         cache.unlink(missing_ok=True)
         for channel in ['online','pos']:
             if channel=='pos':
@@ -1442,6 +1442,106 @@ class Regression(unittest.TestCase):
         result = subprocess.run(self.php + ['-d', 'variables_order=GPCS', '-r', script, str(ROOT / 'app/config.php')], env=env, capture_output=True, text=True, check=True)
         self.assertEqual(json.loads(result.stdout), {'jwt': True, 'payment': True, 'url': 'http://127.0.0.1:9999'})
 
+
+
+    def staff_workflow_fixture(self):
+        if ARGS.mysql_client:self.skipTest('SQLite workflow contract; native schema checked separately.')
+        self.sql('CREATE TABLE admin_messages(id INTEGER PRIMARY KEY,sender_id INTEGER,receiver_id INTEGER,message TEXT,attachment_url TEXT,reply_to_id INTEGER,is_read INTEGER DEFAULT 0,is_pinned INTEGER DEFAULT 0,pinned_by INTEGER,deleted_at TEXT,admin_version INTEGER DEFAULT 0,created_at TEXT DEFAULT CURRENT_TIMESTAMP)')
+        self.sql('CREATE TABLE staff_workflow_operations(operation_key TEXT PRIMARY KEY,actor_id INTEGER,request_hash TEXT,result_json TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)')
+        self.sql('CREATE TABLE admin_audit_logs(id INTEGER PRIMARY KEY,actor_user_id INTEGER,actor_role TEXT,action TEXT,entity_type TEXT,entity_id TEXT,changes_json TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)')
+
+    def chat_send(self,**changes):
+        return {'receiver_id':'global','message':'Synthetic staff update','operation_key':uuid.uuid4().hex,**changes}
+
+    def test_staff_chat_send_is_idempotent_and_scoped(self):
+        self.staff_workflow_fixture();body=self.chat_send(receiver_id=3)
+        status,result=self.tool_post('admin_chat.php?action=send',body);self.assertEqual(status,200,result)
+        self.assertEqual(self.tool_post('admin_chat.php?action=send',body)[0],200)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM admin_messages')[0][0],1)
+        self.assertEqual(self.tool_post('admin_chat.php?action=send',{**body,'message':'Changed retry'})[0],400)
+        self.assertEqual(self.tool_post('admin_chat.php?action=send',self.chat_send(receiver_id=1))[0],400)
+        self.assertEqual(self.tool_post('admin_chat.php?action=send',self.chat_send(send_email=True))[0],400)
+        self.assertEqual(self.request('/api/admin_chat.php?action=history',user=1)[0],403)
+        items=json.loads(self.request('/api/admin_chat.php?action=history&with_user=3',user=4,role='marketing')[1])['data']['items'];self.assertEqual(items,[])
+        self.assertEqual(self.tool_post('admin_chat.php?action=send',self.chat_send(reply_to_id=result['data']['message_id']))[0],400)
+
+    def test_staff_chat_review_versions_retention_and_reply(self):
+        self.staff_workflow_fixture();_,result=self.tool_post('admin_chat.php?action=send',self.chat_send());mid=result['data']['message_id']
+        self.assertEqual(self.tool_post('admin_chat.php?action=send',self.chat_send(reply_to_id=mid))[0],200)
+        body={'message_id':mid,'operation_key':uuid.uuid4().hex,'expected_version':0,'reason':'Review this shared team update','reviewed':True,'is_pinned':True}
+        self.assertEqual(self.tool_post('admin_chat.php?action=pin',body,user=4)[0],403)
+        self.assertEqual(self.tool_post('admin_chat.php?action=pin',body)[0],200)
+        self.assertEqual(self.tool_post('admin_chat.php?action=remove',{**body,'operation_key':uuid.uuid4().hex})[0],409)
+        remove={**body,'expected_version':1,'operation_key':uuid.uuid4().hex}
+        self.assertEqual(self.tool_post('admin_chat.php?action=remove',remove)[0],200)
+        self.assertEqual(self.tool_post('admin_chat.php?action=remove',remove)[0],200)
+        data=json.loads(self.request('/api/admin_chat.php?action=history',user=2,role='super')[1])['data']
+        self.assertEqual(data['items'][0]['message'],'Message removed');self.assertEqual(data['items'][1]['reply']['message'],'Message removed')
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM admin_messages')[0][0],2)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM admin_audit_logs')[0][0],2)
+        self.assertNotIn('Synthetic staff update',self.sql('SELECT changes_json FROM admin_audit_logs')[0][0])
+
+    def test_staff_chat_cursor_private_attachment_and_audit_rollback(self):
+        self.staff_workflow_fixture()
+        for n in range(55):self.sql('INSERT INTO admin_messages(sender_id,message) VALUES(2,?)',(str(n),))
+        data=json.loads(self.request('/api/admin_chat.php?action=history',user=2,role='super')[1])['data']
+        self.assertEqual(len(data['items']),50);self.assertEqual(data['items'][0]['id'],6);self.assertEqual(data['next_cursor'],6)
+        older=json.loads(self.request('/api/admin_chat.php?action=history&before_id=6',user=2,role='super')[1])['data'];self.assertEqual(len(older['items']),5)
+        png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+        status,res=self.tool_post('admin_chat.php?action=send',self.chat_send(receiver_id=3,attachment_base64=png));self.assertEqual(status,200,res);mid=res['data']['message_id']
+        self.assertEqual(self.request('/api/admin_chat.php?action=attachment&message_id='+str(mid),user=3,role='store_manager',headers={'Range':'bytes=0-0'})[0],200)
+        self.assertEqual(self.request('/api/admin_chat.php?action=attachment&message_id='+str(mid),user=4,role='marketing')[0],404)
+        path=self.sql('SELECT attachment_url FROM admin_messages WHERE id=?',(mid,))[0][0];self.assertTrue(path.startswith('private-chat/'))
+        self.assertNotIn('attachment_url',json.loads(self.request('/api/admin_chat.php?action=history&with_user=3',user=2,role='super')[1])['data']['items'][0])
+        self.sql("CREATE TRIGGER reject_chat_audit BEFORE INSERT ON admin_audit_logs BEGIN SELECT RAISE(ABORT,'test failure'); END")
+        self.assertEqual(self.tool_post('admin_chat.php?action=remove',{'message_id':mid,'expected_version':0,'reviewed':True,'reason':'Remove this test attachment','operation_key':uuid.uuid4().hex})[0],500)
+        self.assertIsNone(self.sql('SELECT deleted_at FROM admin_messages WHERE id=?',(mid,))[0][0])
+
+    def test_inbox_ownership_snapshot_and_dismissal(self):
+        self.sql("INSERT INTO notifications(id,user_id,title,message,type) VALUES(1,2,'First','Own alert','info'),(2,3,'Private','Other staff alert','system'),(3,2,'Later','After snapshot','promo')")
+        status,text,_=self.request('/api/get_notifications.php?admin=true',user=2,role='super');result=json.loads(text);self.assertEqual(status,200,result);self.assertEqual(result['meta']['unread_count'],2);self.assertEqual([n['id'] for n in result['data']],[3,1])
+        self.assertEqual(self.tool_post('get_notifications.php?action=delete',{'id':2})[0],404)
+        self.assertEqual(self.tool_post('get_notifications.php?action=mark_all_read',{'through_id':1})[0],200)
+        self.assertEqual(self.sql('SELECT is_read FROM notifications WHERE id=3')[0][0],0)
+        self.assertEqual(self.tool_post('get_notifications.php?action=dismiss',{'id':1})[0],200)
+        archived=json.loads(self.request('/api/get_notifications.php?scope=archived',user=2,role='super')[1]);self.assertEqual([n['id'] for n in archived['data']],[1])
+        self.assertEqual(self.tool_post('get_notifications.php?action=restore',{'id':1})[0],200);self.assertEqual(self.sql('SELECT COUNT(*) FROM notifications')[0][0],3)
+        self.assertEqual(self.tool_post('get_notifications.php?action=mark_all_read',{})[0],400)
+
+    def test_saved_carts_use_current_catalog_not_browser_prices(self):
+        self.sql('ALTER TABLE products ADD COLUMN image_url TEXT')
+        self.sql('UPDATE products SET discount_percent=20 WHERE id=1')
+        cart=json.dumps([{'id':1,'quantity':2,'price':1,'name':'Forged name'},{'id':999,'quantity':1}])
+        self.sql("INSERT INTO abandoned_carts(id,user_id,status,cart_data,last_updated) VALUES(1,1,'active',?,'2020-01-01 00:00:00')",(cart,))
+        status,text,_=self.request('/api/admin_abandoned_carts.php',user=2,role='super');res=json.loads(text);self.assertEqual(status,200,res)
+        row=res['data']['items'][0];self.assertEqual(row['estimated_value'],160);self.assertEqual(row['items'][0]['name'],'A');self.assertEqual(row['unavailable_lines'],1)
+        self.assertEqual(json.loads(self.request('/api/admin_abandoned_carts.php?state=active',user=2,role='super')[1])['data']['total'],0)
+        self.assertEqual(self.request('/api/admin_abandoned_carts.php',user=6,role='picker')[0],403)
+        self.assertEqual(self.tool_post('admin_abandoned_carts.php',{'action':'send_recovery'})[0],405)
+        self.assertEqual(self.request('/api/cart_sync.php','POST',{'cart':[{'id':1,'quantity':-1}]})[0],400)
+
+    def test_reporting_confirmed_orders_refund_timing_and_dates(self):
+        self.finance_fixture()
+        self.sql("UPDATE orders SET created_at='2026-11-01 12:00:00',total_amount=150 WHERE id=10")
+        self.sql("INSERT INTO orders(id,user_id,total_amount,status,created_at) VALUES(11,1,999,'pending','2026-11-01 12:00:00')")
+        self.sql("INSERT INTO refunds(id,order_id,amount,status,created_at,processed_at) VALUES(1,10,20,'processed','2026-10-01 12:00:00','2026-11-01 12:00:00'),(2,10,80,'pending','2026-11-01 12:00:00',NULL),(3,10,80,'failed','2026-11-01 12:00:00',NULL)")
+        url='/api/admin_financial_reports.php?start=2026-11-01&end=2026-11-02'
+        status,text,_=self.request(url,user=5,role='accountant');res=json.loads(text);self.assertEqual(status,200,res);data=res['data'];self.assertEqual(data['summary']['gross_total'],150);self.assertEqual(data['summary']['processed_refunds'],20);self.assertEqual(data['summary']['order_totals_less_refunds'],130);self.assertEqual(len(data['series']),2);self.assertEqual(data['series'][1]['order_total'],0);self.assertEqual(data['total'],1)
+        rows=json.loads(self.request(url+'&kind=refunds',user=2,role='super')[1])['data']['items'];self.assertEqual(len(rows),2);self.assertEqual({r['status'] for r in rows},{'pending','failed'})
+        for dates in ['start=2026-02-30&end=2026-03-01','start=2026-11-02&end=2026-11-01','start=2020-01-01&end=2026-11-01']:self.assertEqual(self.request('/api/admin_financial_reports.php?'+dates,user=2,role='super')[0],400)
+        self.assertEqual(self.request(url,user=4,role='marketing')[0],403)
+
+    def test_archived_reports_are_authenticated_sanitized_and_contained(self):
+        directory=self.site/'api/data/reports';directory.mkdir(parents=True,exist_ok=True);(directory/'fixture.csv').write_text('Name,Detail\n" =HYPERLINK(1)",token=private-value\n',encoding='utf-8')
+        url='/api/admin_report_download.php?file=fixture.csv';status,text,_=self.request(url,user=5,role='accountant');self.assertEqual(status,200,text);self.assertIn("' =HYPERLINK",text);self.assertIn('[redacted]',text);self.assertNotIn('private-value',text)
+        self.assertEqual(self.request(url,user=6,role='picker')[0],403)
+        self.assertEqual(self.request('/api/admin_report_download.php?file=../fixture.csv',user=2,role='super')[0],400)
+
+    def test_system_overview_counts_are_defined_without_raw_logs(self):
+        self.content_fixture()
+        status,text,_=self.request('/api/super_dashboard.php',user=2,role='super');result=json.loads(text);self.assertEqual(status,200,result)
+        data=result['data'];self.assertTrue(data['runtime']['database_connected']);self.assertIn('not provider-confirmed delivery',data['definition']);self.assertNotIn('logs',data);self.assertEqual(sum(int(r['count']) for r in data['accounts']),6)
+        self.assertEqual(self.request('/api/super_dashboard.php',user=3,role='store_manager')[0],403)
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()

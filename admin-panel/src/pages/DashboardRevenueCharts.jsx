@@ -24,8 +24,8 @@ export default function DashboardRevenueCharts({
     <div className="card dashboard-revenue-chart" style={{ gridColumn: 'span 2', padding: '32px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
         <div>
-          <h3 style={{ fontSize: '18px', fontWeight: 800 }}>Revenue over time</h3>
-          <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Revenue trends across selected period</p>
+          <h3 style={{ fontSize: '18px', fontWeight: 800 }}>Confirmed order totals over time</h3>
+          <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>By order creation date, before refund outflows</p>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           {[7, 30].map((days) => (

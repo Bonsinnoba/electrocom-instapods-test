@@ -5,6 +5,7 @@ require_once __DIR__ . '/../app/security.php';
 require_once __DIR__ . '/../app/brand_settings.php';
 
 header('Content-Type: application/json');
+header('Cache-Control: no-store');
 
 // Only Admins/Super Admins and Accountants/Pickers/Marketing/BranchAdmins
 $userId = requireRole(['super', 'store_manager', 'accountant', 'picker', 'marketing'], $pdo);
@@ -18,7 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         // Run via crontab: 0 1 * * 1 php /path/to/api/cron_generate_weekly_report.php
 
         // Analytics caching: Cache results for 10 minutes to reduce database load
-        $cacheFile = __DIR__ . '/data/analytics_cache_policy_v1.json';
+        $cacheFile = __DIR__ . '/data/analytics_cache_policy_v2.json';
         $cacheDir = dirname($cacheFile);
         if (!is_dir($cacheDir)) {
             @mkdir($cacheDir, 0755, true);
@@ -34,7 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             }
         }
 
-        if ($useCache) {
+        if ($useCache && ($_GET['refresh']??'')!=='1') {
             $cachedData = file_get_contents($cacheFile);
             if ($cachedData) {
                 echo $cachedData;
@@ -51,7 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $hasOrderType = in_array('order_type', $orderColumns, true);
         $orderType = $hasOrderType ? "COALESCE(order_type, 'online')" : "'online'";
         $qualifiedOrderType = $hasOrderType ? "COALESCE(o.order_type, 'online')" : "'online'";
-        $data = [];
+        $data = ['generated_at'=>gmdate('c')];
         $whereClause = "1=1";
         $params = [];
         // 1. Total Revenue Breakdown

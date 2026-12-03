@@ -8,11 +8,11 @@ CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, orde
 CREATE TABLE order_items (id INTEGER PRIMARY KEY, order_id INTEGER, product_id INTEGER, quantity INTEGER, price_at_purchase NUMERIC);
 CREATE TABLE order_status_logs (id INTEGER PRIMARY KEY, order_id INTEGER, status_key TEXT, message TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE order_idempotency (id INTEGER PRIMARY KEY, user_id INTEGER, idempotency_key TEXT, status TEXT, order_id INTEGER, payment_reference TEXT, response_json TEXT, UNIQUE(user_id, idempotency_key));
-CREATE TABLE notifications (id INTEGER PRIMARY KEY, user_id INTEGER, title TEXT, message TEXT, type TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE notifications (id INTEGER PRIMARY KEY, user_id INTEGER, title TEXT, message TEXT, type TEXT, is_read INTEGER DEFAULT 0, dismissed_at DATETIME NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE coupons (id INTEGER PRIMARY KEY,admin_version INTEGER DEFAULT 0, code TEXT UNIQUE, discount_type TEXT DEFAULT 'fixed', discount_value NUMERIC DEFAULT 0, min_spend NUMERIC DEFAULT 0, max_uses INTEGER NULL, valid_until TEXT NULL, is_active INTEGER DEFAULT 1, current_uses INTEGER DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE coupon_products (id INTEGER PRIMARY KEY, coupon_id INTEGER, product_id INTEGER);
 CREATE TABLE coupon_categories (id INTEGER PRIMARY KEY, coupon_id INTEGER, category TEXT);
-CREATE TABLE abandoned_carts (id INTEGER PRIMARY KEY, user_id INTEGER, status TEXT, cart_data TEXT);
+CREATE TABLE abandoned_carts (id INTEGER PRIMARY KEY, user_id INTEGER, status TEXT, cart_data TEXT, last_updated DATETIME DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE revoked_tokens (id INTEGER PRIMARY KEY, token_signature TEXT, expires_at TEXT);
 CREATE TABLE refresh_tokens (id INTEGER PRIMARY KEY, user_id INTEGER, token_hash TEXT, is_revoked INTEGER DEFAULT 0, revoked_at TEXT, device_fingerprint TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE api_rate_limits (id INTEGER PRIMARY KEY);

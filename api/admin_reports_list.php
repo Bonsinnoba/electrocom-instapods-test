@@ -1,50 +1,38 @@
 <?php
-// backend/admin_reports_list.php
-require_once __DIR__ . '/../app/cors_middleware.php';
-require_once __DIR__ . '/../app/db.php';
-require_once __DIR__ . '/../app/security.php';
-
-header('Content-Type: application/json');
-
-// Ensure the caller is an admin/super/accountant
-requireRole(['super', 'store_manager', 'accountant'], $pdo);
-
-$reportsDir = __DIR__ . '/data/reports';
-$filesList = [];
-
-if (is_dir($reportsDir)) {
-    $files = scandir($reportsDir);
-    foreach ($files as $file) {
-        if ($file !== '.' && $file !== '..' && preg_match('/\.csv$/', $file)) {
-            $filePath = $reportsDir . '/' . $file;
-            $createdAt = date('c', filectime($filePath));
-
-            // Extract ISO week (e.g. 2026-W21) if present in filename
-            if (preg_match('/(\d{4})-W(\d{1,2})/i', $file, $matches)) {
-                $year = (int)$matches[1];
-                $week = (int)$matches[2];
-                try {
-                    $dto = new DateTime();
-                    $dto->setISODate($year, $week, 7); // Sunday of that week at 23:59:59
-                    $dto->setTime(23, 59, 59);
-                    $createdAt = $dto->format('Y-m-d\TH:i:s');
-                } catch (Exception $e) {
-                    // Fallback to filectime if date parsing fails
-                }
-            }
-
-            $filesList[] = [
-                'filename' => $file,
-                'created_at' => $createdAt,
-                'size' => filesize($filePath)
-            ];
-        }
-    }
+require_once __DIR__ . "/../app/cors_middleware.php";
+require_once __DIR__ . "/../app/db.php";
+require_once __DIR__ . "/../app/security.php";
+header("Content-Type: application/json");
+header("Cache-Control: no-store");
+requireRole(["super", "store_manager", "accountant"], $pdo);
+if ($_SERVER["REQUEST_METHOD"] !== "GET") {
+    sendResponse(false, "Report inventory is read-only.", null, 405);
 }
-
-// Sort by newest first
-usort($filesList, function($a, $b) {
-    return strcmp($b['filename'], $a['filename']);
-});
-
-echo json_encode(['success' => true, 'data' => $filesList]);
+$root = realpath(__DIR__ . "/data/reports");
+$files = [];
+if ($root) {
+    foreach (scandir($root) as $name) {
+        if (!preg_match('/^[A-Za-z0-9_-]+\.csv$/D', $name)) {
+            continue;
+        }
+        $file = realpath($root . "/" . $name);
+        if (
+            !$file ||
+            !is_file($file) ||
+            !str_starts_with($file, $root . DIRECTORY_SEPARATOR)
+        ) {
+            continue;
+        }
+        $files[] = [
+            "filename" => $name,
+            "created_at" => gmdate("c", filemtime($file)),
+            "size" => filesize($file),
+        ];
+    };
+}
+usort(
+    $files,
+    fn($a, $b) => strcmp($b["created_at"], $a["created_at"]) ?:
+    strcmp($a["filename"], $b["filename"]),
+);
+sendResponse(true, "Archived report inventory loaded.", $files);

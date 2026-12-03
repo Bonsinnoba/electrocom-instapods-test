@@ -64,12 +64,8 @@ if (!empty($archiveFile)) {
     $archiveFile = basename($archiveFile); // Path traversal protection
     $filePath = __DIR__ . '/data/reports/' . $archiveFile;
     if (file_exists($filePath) && preg_match('/\.csv$/', $archiveFile)) {
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename="' . $archiveFile . '"');
-        header('Pragma: no-cache');
-        header('Expires: 0');
-        readfile($filePath);
-        exit;
+        require_once __DIR__.'/../app/report_export.php';
+        streamReportCsv($filePath,$archiveFile);
     } else {
         http_response_code(404);
         die("Report not found.");
@@ -161,7 +157,8 @@ fputcsv($output, ['Date', 'Time', 'Staff Name', 'Role', 'System Module', 'Severi
 foreach ($reportData as $row) {
     // Remove the original sorting timestamp from the final output
     array_shift($row);
-    fputcsv($output, $row);
+    require_once __DIR__.'/../app/report_export.php';
+    fputcsv($output, array_map('reportCell',$row), ',', '"', '');
 }
 
 fclose($output);

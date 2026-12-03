@@ -19,7 +19,7 @@ export default function SalesHub() {
             : []),
           ...(["super", "store_manager", "accountant"].includes(role)
             ? [
-                ["abandoned", "Abandoned carts"],
+                ["abandoned", "Saved carts"],
                 ["missing-items", "Missing items"],
               ]
             : []),

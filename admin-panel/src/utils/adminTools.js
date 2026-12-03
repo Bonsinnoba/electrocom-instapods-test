@@ -51,7 +51,7 @@ export function csvText(rows) {
         row
           .map((value) => {
             let text = String(value ?? "");
-            if (/^[=+@-]/.test(text)) text = "'" + text;
+            if (typeof value !== 'number' && /^[\s\uFEFF]*[=+@-]/.test(text)) text = "'" + text;
             return '"' + text.replaceAll('"', '""') + '"';
           })
           .join(","),

@@ -393,7 +393,7 @@ export default function HelpCenter() {
             <Section id="sales" icon={<ShoppingCart size={22} />} title="Sales & fulfillment">
               <p className="help-lead">
                 Sales &amp; Fulfillment is the nerve centre for everything that happens after a customer clicks <em>Buy</em>.
-                It covers online <strong>order management</strong>, <strong>online returns</strong>, and the <strong>abandoned cart</strong> recovery list.
+                It covers online <strong>order management</strong>, <strong>online returns</strong>, and the <strong>saved customer cart</strong> inspection workspace.
                 Pickers see a focused queue showing only their relevant tasks.
               </p>
               <JumpLink to="/sales">Open Sales &amp; Fulfillment</JumpLink>
@@ -431,21 +431,21 @@ export default function HelpCenter() {
                 Online returns (Sales → Returns) and POS in-store returns (POS → Return 48h) are completely separate flows with different inventory reconciliation logic. Never process an in-store POS receipt through the online returns tab — use the POS mode instead.
               </Callout>
 
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Abandoned carts</h3>
+              <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Saved carts</h3>
               <StepList
                 items={[
-                  'The Abandoned tab shows carts where the customer added items but never completed checkout.',
-                  'Review the cart contents and customer contact info. Use this data to plan targeted marketing follow-ups.',
-                  'Recovered carts (customer later completed the same order) are marked with a distinct status so you can track recovery rate over time.',
+                  'The Saved carts tab separates carts inactive for two hours, recently active carts and cleared carts.',
+                  'Review current catalog prices and availability. Estimated values exclude tax, delivery, coupons, loyalty and checkout reservation checks.',
+                  'A cleared cart does not prove a completed purchase. This workspace does not report recovery rates or send messages.',
                 ]}
               />
               <Callout type="tip">
-                Pair the abandoned cart list with a targeted coupon broadcast in Marketing &amp; Growth — send a short-lived discount code to customers with abandoned carts from the past 7 days for a quick recovery boost.
+                Use the separate broadcast workspace for customer communications. Preview the eligible audience and review the message and channel before sending.
               </Callout>
               <HelpScreenshot file="sales-orders.png" title="Sales — Orders" urlBar="…/sales">
                 <MockSidebar activeLabel="Sales" />
                 <div className="help-mock-main">
-                  <MockTabs labels={['Active Orders', 'Returns', 'Abandoned']} activeIndex={0} />
+                  <MockTabs labels={['Orders', 'Returns', 'Saved carts']} activeIndex={0} />
                   <MockCard>
                     <MockTable rows={5} />
                   </MockCard>
@@ -454,7 +454,7 @@ export default function HelpCenter() {
               <HelpScreenshot file="sales-returns.png" title="Sales — Returns" urlBar="…/sales (Returns)">
                 <MockSidebar activeLabel="Sales" />
                 <div className="help-mock-main">
-                  <MockTabs labels={['Active Orders', 'Returns', 'Abandoned']} activeIndex={1} />
+                  <MockTabs labels={['Orders', 'Returns', 'Saved carts']} activeIndex={1} />
                   <MockCard>
                     <div style={{ height: 36, borderRadius: 8, background: 'var(--bg-surface-secondary)', marginBottom: 10 }} />
                     <MockTable rows={3} />
@@ -561,7 +561,7 @@ export default function HelpCenter() {
                 ]}
               />
               <Callout type="tip">
-                Pair an abandoned cart review (Sales → Abandoned tab) with a short-lifespan coupon (e.g. 24-hour validity, 10% off) sent via SMS broadcast to those customers. This combination is one of the most effective cart recovery strategies.
+                Use Sales → Saved carts to inspect current catalog estimates. Customer messages require the separate broadcast audience preview and review; saved cart activity alone does not establish a recovered sale.
               </Callout>
 
               <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Broadcasts</h3>

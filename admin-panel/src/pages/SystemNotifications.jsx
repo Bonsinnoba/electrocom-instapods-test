@@ -1,184 +1,202 @@
-import React from 'react';
-import { Bell, Shield, Info, ShoppingBag, Check, Trash2, Clock, Filter, Search } from 'lucide-react';
-import { useNotifications } from '../context/NotificationContext';
-
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { adminToolRequest } from "../services/api";
+import { useNotifications } from "../context/NotificationContext";
+import {
+  ToolHeading,
+  ToolSearch,
+  ToolError,
+  ToolEmpty,
+  ToolLoading,
+  Field,
+  Badge,
+  Pagination,
+} from "../components/tools/ToolUI";
 export default function SystemNotifications() {
-  const { notifications, markAsRead, markAllAsRead, deleteNotification, unreadCount } = useNotifications();
-  const [filterType, setFilterType] = React.useState('All');
-  const [searchQuery, setSearchQuery] = React.useState('');
-
-  const filtered = notifications.filter(n => {
-    const matchesFilter = filterType === 'All' || n.type === filterType.toLowerCase();
-    const matchesSearch = n.text.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                          n.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          n.userName?.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesFilter && matchesSearch;
-  });
-
-  const getIcon = (type) => {
-    switch (type) {
-      case 'system': return <Bell size={20} color="var(--accent-blue)" />;
-      case 'security': return <Shield size={20} color="var(--danger)" />;
-      case 'order': return <ShoppingBag size={20} color="var(--primary-blue)" />;
-      default: return <Info size={20} color="var(--accent-blue)" />;
+  const { refresh: refreshHeader } = useNotifications();
+  const [data, setData] = useState(null),
+    [scope, setScope] = useState("inbox"),
+    [type, setType] = useState(""),
+    [q, setQ] = useState(""),
+    [page, setPage] = useState(1),
+    [loading, setLoading] = useState(true),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState("");
+  const generation = useRef(0);
+  const load = useCallback(async () => {
+    const run = ++generation.current;
+    setLoading(true);
+    setData(null);
+    try {
+      const result = await adminToolRequest(
+        "/get_notifications.php?" +
+          new URLSearchParams({ admin: "true", scope, type, q, page }),
+      );
+      if (run === generation.current) {
+        setData(result);
+        setError("");
+      }
+    } catch (e) {
+      if (run === generation.current) setError(e.message);
+    } finally {
+      if (run === generation.current) setLoading(false);
+    }
+  }, [scope, type, q, page]);
+  useEffect(() => {
+    const ref = generation,
+      timer = setTimeout(load, 200);
+    return () => {
+      clearTimeout(timer);
+      ref.current++;
+    };
+  }, [load]);
+  const act = async (action, body) => {
+    setBusy(true);
+    try {
+      const res = await adminToolRequest(
+        "/get_notifications.php?action=" + action,
+        body,
+      );
+      setNotice(res.message);
+      await load();
+      await refreshHeader();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
     }
   };
-
-  const timeAgo = (date) => {
-    const seconds = Math.floor((new Date() - new Date(date)) / 1000);
-    let interval = seconds / 31536000;
-    if (interval > 1) return Math.floor(interval) + "y";
-    interval = seconds / 2592000;
-    if (interval > 1) return Math.floor(interval) + "mo";
-    interval = seconds / 86400;
-    if (interval > 1) return Math.floor(interval) + "d";
-    interval = seconds / 3600;
-    if (interval > 1) return Math.floor(interval) + "h";
-    interval = seconds / 60;
-    if (interval > 1) return Math.floor(interval) + "m";
-    return Math.floor(seconds) + "s";
-  };
-
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-        <div>
-          <h1 style={{ fontSize: '32px', fontWeight: 800 }}>System Notifications</h1>
-          <p style={{ color: 'var(--text-muted)' }}>Monitor security alerts, low stock warnings, and system events.</p>
-        </div>
-        <div style={{ display: 'flex', gap: '12px' }}>
-          {unreadCount > 0 && (
-            <button className="btn" onClick={markAllAsRead} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Check size={18} /> Mark All as Read
+    <div className="tool-workspace">
+      <ToolHeading
+        eyebrow="Your workspace"
+        title="Notification inbox"
+        description="Your own alerts and announcements. Dismissed notices remain in your archive; operational logs are separate."
+        actions={
+          <>
+            <button className="btn" disabled={busy} onClick={load}>
+              Refresh inbox
             </button>
-          )}
-        </div>
-      </header>
-
-      <div className="card glass" style={{ padding: '0', overflow: 'hidden' }}>
-        <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border-light)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '20px' }}>
-          <div style={{ flex: 1, maxWidth: '400px', position: 'relative' }}>
-             <Search size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-             <input 
-                type="text" 
-                placeholder="Search alerts..." 
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                style={{ width: '100%', padding: '12px 40px', borderRadius: '10px', border: '1px solid var(--border-light)', background: 'var(--bg-surface-secondary)', color: 'var(--text-main)' }}
-             />
-          </div>
-          <div style={{ display: 'flex', gap: '8px' }}>
-            {['All', 'System', 'Security', 'Order', 'Info'].map(t => (
-              <button 
-                key={t}
-                onClick={() => setFilterType(t)}
-                style={{
-                  padding: '8px 16px',
-                  borderRadius: '8px',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  border: '1px solid',
-                  borderColor: filterType === t ? 'var(--primary-blue)' : 'var(--border-light)',
-                  background: filterType === t ? 'rgba(59, 130, 246, 0.1)' : 'transparent',
-                  color: filterType === t ? 'var(--primary-blue)' : 'var(--text-muted)',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s'
-                }}
+            {scope === "inbox" && data?.data.length > 0 && (
+              <button
+                className="btn btn-primary"
+                disabled={busy}
+                onClick={() =>
+                  act("mark_all_read", {
+                    through_id: Math.max(...data.data.map((n) => Number(n.id))),
+                  })
+                }
               >
-                {t}
+                Mark through this snapshot read
               </button>
+            )}
+          </>
+        }
+      />
+      <ToolError message={error} retry={load} />
+      {notice && (
+        <div className="tool-note" role="status">
+          {notice}
+        </div>
+      )}
+      <nav className="tool-editor-tabs" aria-label="Notification folders">
+        {["inbox", "archived"].map((value) => (
+          <button
+            key={value}
+            aria-current={scope === value ? "page" : undefined}
+            onClick={() => {
+              setScope(value);
+              setPage(1);
+            }}
+          >
+            {value === "inbox" ? "Inbox" : "Dismissed"}
+          </button>
+        ))}
+      </nav>
+      <div className="tool-toolbar">
+        <ToolSearch
+          value={q}
+          onChange={(value) => {
+            setQ(value);
+            setPage(1);
+          }}
+          placeholder="Search titles and messages"
+        />
+        <Field label="Alert type">
+          <select
+            value={type}
+            onChange={(e) => {
+              setType(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">All types</option>
+            {["order", "promo", "security", "info", "system"].map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      {data && <p>{data.meta?.unread_count ?? 0} unread in your inbox.</p>}
+      {loading ? (
+        <ToolLoading />
+      ) : !data?.data.length ? (
+        <ToolEmpty title="No matching notifications">
+          Change your search or check the other folder.
+        </ToolEmpty>
+      ) : (
+        <>
+          <div className="notice-list">
+            {data.data.map((n) => (
+              <article
+                key={n.id}
+                className={
+                  "notice-item" + (!Number(n.is_read) ? " is-unread" : "")
+                }
+              >
+                <div className="notice-item-heading">
+                  <h3>{n.title}</h3>
+                  <Badge>{n.type}</Badge>
+                  <time>{n.created_at} UTC</time>
+                </div>
+                <p>{n.message}</p>
+                <div className="tool-actions">
+                  {!Number(n.is_read) && (
+                    <button
+                      className="btn"
+                      disabled={busy}
+                      onClick={() => act("mark_read", { id: n.id })}
+                    >
+                      Mark read
+                    </button>
+                  )}
+                  <button
+                    className="btn"
+                    disabled={busy}
+                    onClick={() =>
+                      act(scope === "archived" ? "restore" : "dismiss", {
+                        id: n.id,
+                      })
+                    }
+                  >
+                    {scope === "archived"
+                      ? "Restore to inbox"
+                      : "Dismiss notice"}
+                  </button>
+                </div>
+              </article>
             ))}
           </div>
-        </div>
-
-        <div style={{ padding: '10px' }}>
-          {filtered.length > 0 ? (
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              {filtered.map(n => (
-                <div 
-                  key={n.id} 
-                  style={{
-                    padding: '20px',
-                    borderRadius: '16px',
-                    marginBottom: '10px',
-                    background: n.read ? 'transparent' : 'rgba(59, 130, 246, 0.03)',
-                    border: '1px solid',
-                    borderColor: n.read ? 'var(--border-light)' : 'rgba(59, 130, 246, 0.15)',
-                    display: 'flex',
-                    gap: '20px',
-                    position: 'relative',
-                    transition: 'all 0.3s ease'
-                  }}
-                >
-                  <div style={{ 
-                    width: '48px', 
-                    height: '48px', 
-                    borderRadius: '14px', 
-                    background: 'var(--bg-surface)', 
-                    display: 'flex', 
-                    alignItems: 'center', 
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    boxShadow: '0 4px 12px rgba(0,0,0,0.05)'
-                  }}>
-                    {getIcon(n.type)}
-                  </div>
-                  
-                  <div style={{ flex: 1 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <h4 style={{ margin: 0, fontSize: '16px', fontWeight: n.read ? 600 : 800 }}>{n.title || 'System Alert'}</h4>
-                        {!n.read && <span style={{ padding: '2px 8px', borderRadius: '4px', background: 'var(--primary-blue)', color: 'white', fontSize: '10px', fontWeight: 900, textTransform: 'uppercase' }}>New</span>}
-                      </div>
-                      <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <Clock size={14} /> {timeAgo(n.time)} ago
-                      </span>
-                    </div>
-                    <p style={{ margin: '0 0 12px 0', fontSize: '14px', color: n.read ? 'var(--text-muted)' : 'var(--text-main)', lineHeight: 1.5 }}>
-                      {n.text}
-                    </p>
-                    {n.userName && (
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <div style={{ width: '20px', height: '20px', borderRadius: '50%', background: 'var(--bg-surface-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', fontWeight: 800 }}>
-                                {n.userName.charAt(0)}
-                            </div>
-                            Related User: <strong>{n.userName}</strong>
-                        </div>
-                    )}
-                  </div>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {!n.read && (
-                      <button 
-                        onClick={() => markAsRead(n.id)}
-                        className="btn-icon" 
-                        title="Mark as Read"
-                        style={{ color: 'var(--success)', background: 'rgba(34,197,94,0.1)' }}
-                      >
-                        <Check size={18} />
-                      </button>
-                    )}
-                    <button 
-                      onClick={() => deleteNotification(n.id)}
-                      className="btn-icon" 
-                      title="Delete"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      <Trash2 size={18} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div style={{ padding: '80px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-              <Bell size={64} style={{ opacity: 0.1, marginBottom: '20px' }} />
-              <h3 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 8px 0' }}>All clear!</h3>
-              <p>No system notifications found matching your search.</p>
-            </div>
-          )}
-        </div>
-      </div>
+          <Pagination
+            page={page}
+            total={data.meta?.total ?? data.data.length}
+            pageSize={50}
+            onChange={setPage}
+          />
+        </>
+      )}
     </div>
   );
 }

@@ -27,6 +27,6 @@ Run `php tools/migrate_admin_tools.php --apply` with the new application image b
 
 `npm --prefix admin-panel run build`, then `node tests/admin_tools.mjs`: production browser checks with synthetic API responses. Includes edit conflicts, physical-stock payloads, CSV preview/apply, category ordering, fulfilment steps, missing reports, handover, responsive dialogs, and role navigation. No real orders, messages, refunds, or catalog updates are produced by browser tests.
 
-## Remaining rebuild phases
+## Subsequent rebuild phases
 
-Returns/refunds, missing-item resolution, and POS/shifts are covered by the subsequent financial-tools rebuild (see admin-financial-tools-rebuild.md). Abandoned carts, customer management, coupons, broadcasts/content, pickup locations, and staff/system tools retain their existing workflows. Their shared shell is redesigned, but they still need individual functional rebuilds and contract reviews. Variant selection/pricing/stock through checkout also needs a separate end-to-end review; preserving admin variant IDs does not complete that integration.
+The financial, account/coupon, content/system, review/pickup, homepage media, and remaining workflow documents cover the completed later phases. See `admin-remaining-workflows.md` for saved carts, staff conversations, notification inboxes, and reports. The picker workflow and broader security/session review are deferred. Variant selection/pricing/stock through checkout still requires a dedicated end-to-end audit; preserving admin variant IDs alone does not complete that integration.

@@ -255,7 +255,7 @@ export const posLedger = async (payload) => authFetch('/pos_ledger.php', {
     body: JSON.stringify(payload),
 });
 
-export const fetchAnalytics = async () => authFetch('/admin_analytics.php');
+export const fetchAnalytics = async (fresh=false) => authFetch('/admin_analytics.php'+(fresh?'?refresh=1':''));
 
 
 
@@ -931,4 +931,10 @@ export const adminToolRequest = async (path, body) => {
     const result = await authFetch(path, body === undefined ? {} : {method:'POST', body:JSON.stringify(body)});
     if (!result?.success) throw Object.assign(new Error(result?.error || result?.message || 'The request could not be completed.'), {details:result});
     return result;
+};
+
+export const downloadAdminResource = async (path, fallbackName) => {
+ const response=await fetch(`${API_BASE_URL}${path}`,{credentials:'include',headers:getAuthHeaders()});
+ if(!response.ok){let data={};try{data=await response.json();}catch{/* The server may return a non-JSON error. */}if(response.status===423)window.dispatchEvent(new CustomEvent('admin_pin_required',{detail:data}));throw new Error(data.message||'Unable to download this resource.');}
+ const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=response.headers.get('content-disposition')?.match(/filename="([A-Za-z0-9_.-]+)"/)?.[1]||fallbackName;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
