@@ -41,6 +41,7 @@ try{
    if(['get_products.php','admin_catalog.php'].includes(name))response.data=[product];
    if(['get_categories.php','admin_categories.php'].includes(name))response.data=[{id:1,name:'Sensors',slug:'sensors',is_active:1,display_order:1}];
    if(name==='admin_analytics.php')response.data=analytics;
+   if(name==='super_dashboard.php')response.data={definition:'Operational snapshot',as_of:'2026-12-03',runtime:{database_connected:true,filesystem_free_gib:10,php_request_memory_mib:2,php_version:'8.4'},orders:[],accounts:[],catalog:[],queue:[],channels:{email:false,sms:false}};
    if(name==='batch.php')response.data={products:[product],categories:[],settings,orders:[],customers:[],admins:[],notifications:[]};
    if(name==='get_notifications.php')response={success:true,data:[],meta:{total:0,unread_count:0,page:1,page_size:50}};
    if(['admin_slider.php','admin_partners.php'].includes(name))response.data={version:0,items:[]};
@@ -57,7 +58,7 @@ try{
   });
   if(area==='admin'){await p.goto(origin+'/admin/login');await p.getByLabel('Email address',{exact:true}).fill(user.email);await p.getByLabel('Password',{exact:true}).fill('SyntheticOnly!');await p.getByRole('button',{name:'Sign in',exact:true}).click();await p.getByRole('heading',{name:'Store overview',exact:true}).waitFor();}
   await p.goto(origin+(area==='admin'?'/admin/':'/'));
-  for(const theme of ['light','dark'])for(const width of [1440,768,390])for(const path of area==='store'?storeRoutes:adminRoutes){
+  for(const theme of ['light','dark'])for(const width of [1440,768,390])for(const path of (area==='store'?storeRoutes:adminRoutes).filter(path=>!process.env.AUDIT_ROUTE || path===process.env.AUDIT_ROUTE)){
    await p.setViewportSize({width,height:900});await p.evaluate(({theme})=>{localStorage.setItem('theme',theme);localStorage.setItem('darkMode',String(theme==='dark'));},{theme});errors=[];
    await p.goto(origin+path,{waitUntil:'domcontentloaded'});await p.waitForTimeout(300);await p.locator('h1:visible,h2:visible,h3:visible').first().waitFor({timeout:3000}).catch(()=>{});
    const state=await p.evaluate(()=>{

@@ -17,3 +17,7 @@ The shop filter and sort controls share a 40px height. Cookie Policy, Privacy Po
 `node tests/shopping_visuals.mjs` checks populated cart/checkout sticky summaries, tall-summary scrolling, mobile flow and discount badges.
 
 These are browser/layout checks with mocked business APIs. They do not perform live purchases, send messages, or verify external email/SMS/payment delivery.
+
+## Verified result — 3 December 2026
+
+All 270 route/theme/width combinations passed (144 storefront, 126 admin). The system overview fixture initially lacked its runtime snapshot; its six combinations passed after correcting the synthetic reply. Product modal, admin pickup/review scrollbar checks, and populated shopping-panel checks also passed. Both production builds and targeted lint checks passed. External-provider tests remain deferred.
