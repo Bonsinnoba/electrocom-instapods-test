@@ -328,7 +328,9 @@ export default function Checkout() {
             const orderData = {
                 total_amount: Number(total) || 0,
                 items: selectedItems.map(item => ({
-                    id: item.id,
+                    id: item.product_id || item.id,
+                    variant_id: item.variant_id || null,
+                    selected_color: item.selected_color || null,
                     quantity: Number(item?.quantity) || 0,
                     price: Number(item?.price) || 0
                 })),

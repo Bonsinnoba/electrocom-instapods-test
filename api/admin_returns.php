@@ -2,6 +2,7 @@
 require_once __DIR__ . "/../app/db.php";
 require_once __DIR__ . "/../app/security.php";
 require_once __DIR__ . "/../app/admin_finance_tools.php";
+require_once __DIR__.'/../app/checkout.php';
 header("Content-Type: application/json");
 $actor = requireRole(["super", "store_manager"], $pdo);
 try {
@@ -122,6 +123,7 @@ try {
             ]);
             $ids[] = (int) $pdo->lastInsertId();
             if ($restock) {
+                restockOrderVariant($pdo,(int)$orderId,(int)$pid,(int)$qty);
                 $pdo->prepare(
                     "UPDATE products SET stock_quantity=stock_quantity+?,version=COALESCE(version,0)+1 WHERE id=?",
                 )->execute([$qty, $pid]);
@@ -170,6 +172,7 @@ try {
             $returnId,
         ]);
         if ($action === "approve" && $restock) {
+            restockOrderVariant($pdo,(int)$orderId,(int)$row["product_id"],(int)$row["quantity"]);
             $pdo->prepare(
                 "UPDATE products SET stock_quantity=stock_quantity+?,version=COALESCE(version,0)+1 WHERE id=?",
             )->execute([$row["quantity"], $row["product_id"]]);

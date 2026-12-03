@@ -17,6 +17,7 @@ class OfflinePDO extends PDO
     private function translate(string $sql): string
     {
         if ($this->mysql) return $sql;
+        $sql = str_replace('ON DUPLICATE KEY UPDATE requests=requests+1','ON CONFLICT(bucket_key) DO UPDATE SET requests=requests+1',$sql);
         $sql = preg_replace('/\s+FOR UPDATE/i', '', $sql);
         if (preg_match('/^SHOW COLUMNS FROM orders$/i', trim($sql))) return "SELECT name AS Field FROM pragma_table_info('orders')";
         $sql = preg_replace('/TIMESTAMPDIFF\(HOUR,\s*(\w+),\s*(\w+)\)/i', '((julianday($2)-julianday($1))*24)', $sql);

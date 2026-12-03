@@ -9,7 +9,7 @@ require_once __DIR__ . '/../app/config.php';
 $relativePath = trim((string)($_GET['path'] ?? ''));
 $relativePath = ltrim(str_replace('\\', '/', $relativePath), '/');
 
-if ($relativePath === '' || strpos($relativePath, 'uploads/') !== 0 || strpos($relativePath, '..') !== false) {
+if (str_starts_with(strtolower($relativePath), 'uploads/chat/') || $relativePath === '' || strpos($relativePath, 'uploads/') !== 0 || strpos($relativePath, '..') !== false) {
     http_response_code(404);
     exit;
 }

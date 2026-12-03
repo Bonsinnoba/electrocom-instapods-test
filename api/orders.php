@@ -143,7 +143,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 
             // Get items
             $itemStmt = $pdo->prepare("
-                SELECT p.name, oi.quantity as qty, oi.price_at_purchase as price, p.image_url
+                SELECT p.name, oi.quantity as qty, oi.price_at_purchase as price, p.image_url,oi.variant_id,oi.variant_sku,oi.selected_attributes,oi.selected_color
                 FROM order_items oi
                 JOIN products p ON oi.product_id = p.id
                 WHERE oi.order_id = ?
@@ -196,12 +196,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 o.id, o.total_amount, o.status, o.delivery_method, o.pickup_location_id, o.created_at,
                 o.order_type,
                 GROUP_CONCAT(p.name SEPARATOR ', ') as items,
-                COALESCE(SUM(r.amount), 0) as refunded_amount,
-                MAX(CASE WHEN r.status = 'pending' THEN 1 ELSE 0 END) as has_pending_refund
+                (SELECT COALESCE(SUM(r.amount),0) FROM refunds r WHERE r.order_id=o.id AND r.status='processed') as refunded_amount,
+                EXISTS(SELECT 1 FROM refunds r WHERE r.order_id=o.id AND r.status='pending') as has_pending_refund
             FROM orders o
             LEFT JOIN order_items oi ON o.id = oi.order_id
             LEFT JOIN products p ON oi.product_id = p.id
-            LEFT JOIN refunds r ON o.id = r.order_id AND r.status != 'failed'
             WHERE o.user_id = ? 
                OR (o.customer_email = ? AND o.order_type = 'pos')
             GROUP BY o.id
@@ -409,7 +408,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             echo json_encode(['success' => false, 'message' => 'A selected product is unavailable.']);
             exit;
         }
-        $itm['price'] = getEffectivePrice($priceData);
+        try { $itm['price'] = checkoutLinePrice($pdo,$priceData,$itm); } catch(InvalidArgumentException $e) { sendResponse(false,$e->getMessage(),null,400); }
         $calculatedSubtotal += $itm['price'] * $qty;
     }
     unset($itm);
@@ -527,6 +526,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $idempotencyRowId = (int)$pdo->lastInsertId();
         }
         $minPhysicalStockInCart = PHP_INT_MAX;
+        $requestedByProduct=[];foreach($items as $line)$requestedByProduct[$line["id"]]=($requestedByProduct[$line["id"]]??0)+$line["quantity"];
+        $requestedByVariant=[];
         foreach ($items as &$item) {
             $pId = (int)$item['id'];
             $qty = (int)$item['quantity'];
@@ -540,18 +541,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $minPhysicalStockInCart = $phys;
             }
 
+            $variant=checkoutVariant($pdo,$item,true);
+            if($variant) {
+                $requestedByVariant[$variant['id']]=($requestedByVariant[$variant['id']]??0)+$qty;
+                if(availableVariantStock($pdo,$pId,$variant,$phys)<$requestedByVariant[$variant['id']])throw new InvalidArgumentException('Insufficient stock for the selected variant.');
+                $item['variant_sku']=$variant['sku'];$item['selected_attributes']=$variant['attributes'];
+            }
             $available = getAvailableStock($pId, $pdo);
-            if ($available < $qty) {
+            if ($available < $requestedByProduct[$pId]) {
                 throw new InvalidArgumentException("Insufficient stock for '{$prod['name']}'. Requested: {$qty}, Available: {$available}.");
             }
             
-            if (abs(getEffectivePrice($prod) - $item['price']) > 0.001) {
+            if (abs(checkoutLinePrice($pdo,$prod,$item,true) - $item['price']) > 0.001) {
                 throw new InvalidArgumentException('A product price changed. Please refresh your cart and retry.');
             }
         }
         unset($item);
 
-        $deliveryOtp = sprintf("%06d", mt_rand(100000, 999999));
+        $deliveryOtp = sprintf("%06d", random_int(100000, 999999));
         $stmt = $pdo->prepare("INSERT INTO orders (user_id, total_amount, coupon_code, discount_amount, status, delivery_method, pickup_location_id, reserved_at, last_activity_at, delivery_otp, shipping_address, payment_method, payment_reference) VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?, ?, ?, ?)");
         $stmt->execute([$userId, $totalAmount, $couponCode, $discountAmount, $orderStatus, $deliveryMethod, $pickupLocationId, $deliveryOtp, $shippingAddress, $paymentMethod, $paymentReference]);
         $orderId = $pdo->lastInsertId();
@@ -563,9 +570,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // side); pickup handoff now goes through the same delivery_otp +
         // verify_delivery flow used for door-to-door orders, made pickup-aware.
 
-        $stmtItem = $pdo->prepare("INSERT INTO order_items (order_id, product_id, quantity, price_at_purchase) VALUES (?, ?, ?, ?)");
+        $stmtItem = $pdo->prepare("INSERT INTO order_items (order_id, product_id, quantity, price_at_purchase, variant_id, variant_sku, selected_attributes, selected_color) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
         foreach ($items as $item) {
-            $stmtItem->execute([$orderId, $item['id'], $item['quantity'], $item['price']]);
+            $stmtItem->execute([$orderId, $item['id'], $item['quantity'], $item['price'], $item['variant_id']??null, $item['variant_sku']??null, $item['selected_attributes']??null, $item['selected_color']??null]);
         }
 
         if ($isExternalPayment && !completeOrder($orderId, $pdo)) {

@@ -514,7 +514,7 @@ export default function PickingWorkspace() {
                 <div>
                   <strong>{l.name || "Product #" + l.product_id}</strong>
                   <small>
-                    {l.product_code || ""}
+                    {l.variant_sku || l.product_code || ""}
                     {l.selected_color ? " · " + l.selected_color : ""} ·{" "}
                     {l.quantity} required · line {l.id}
                   </small>

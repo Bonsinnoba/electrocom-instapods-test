@@ -64,7 +64,7 @@ export default function TrackOrder() {
     <div className="store-account-page store-track-page">
       <div style={{ flex: 1 }}>
 
-        <StorePageHeader eyebrow="Follow your order" title="Track your order" description="Enter the order number from your receipt and the email you used at checkout." />
+        <StorePageHeader eyebrow="Follow your order" title="Track your order" description="Enter the full order reference from your receipt and your checkout email. Sign in to track using a short order number." />
 
         <div className="card glass animate-fade-in" style={{ padding: '24px', borderRadius: '8px', marginBottom: '24px' }}>
           <form aria-label="Find your order" onSubmit={handleTrack} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -74,7 +74,7 @@ export default function TrackOrder() {
                 <input
                   type="text"
                   id="tracking-order-id"
-                  placeholder="e.g. ORD-12345"
+                  placeholder="Full order reference from your receipt"
                   autoComplete="off"
                   value={orderId}
                   onChange={(e) => setOrderId(e.target.value)}

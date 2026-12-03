@@ -4,7 +4,7 @@ import { X, Package, RefreshCw } from "lucide-react";
 import {
   fetchOrderDetails,
   formatImageUrl,
-  getInvoiceUrl,
+  downloadInvoice,
 } from "../services/api";
 import { useSettings } from "../hooks/useSettings";
 import OrderTimeline from "./OrderTimeline";
@@ -133,6 +133,8 @@ function OrderTrackingContent({ orderId, onClose }) {
                     )}
                     <div>
                       <strong>{item.name}</strong>
+                      {item.variant_sku && <small>{item.variant_sku}</small>}
+                      {item.selected_color && <small>{item.selected_color}</small>}
                       <small>Quantity {item.qty}</small>
                     </div>
                     <span>
@@ -145,14 +147,13 @@ function OrderTrackingContent({ orderId, onClose }) {
                 <span>Order total</span>
                 <strong>{formatPrice(Number(order.total_amount))}</strong>
               </div>
-              <a
+              <button
+                type="button"
                 className="btn-secondary"
-                href={getInvoiceUrl(order.id)}
-                target="_blank"
-                rel="noopener noreferrer"
+                onClick={() => downloadInvoice(order.id).catch(error => setError(error.message))}
               >
                 View invoice
-              </a>
+              </button>
             </>
           ) : (
             <p>No order details are available.</p>

@@ -99,7 +99,7 @@ const authFetch = async (url, options = {}, token = null) => {
             return data;
         }
         // Passive interceptor for 401/403
-        if (response.status === 401 || response.status === 403) {
+        if (response.status === 401) {
             window.dispatchEvent(new Event('auth_unauthorized'));
         }
 
@@ -864,7 +864,7 @@ export const fetchAdminNotifications = async () => {
             headers: getAuthHeaders()
         });
 
-        if (response.status === 401 || response.status === 403) {
+        if (response.status === 401) {
             return { success: false, data: [], unauthorized: true };
         }
         if (response.status === 429) {

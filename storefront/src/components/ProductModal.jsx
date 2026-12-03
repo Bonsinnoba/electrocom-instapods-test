@@ -156,6 +156,8 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
       original_price: basePrice + (selectedVariant ? parseFloat(selectedVariant.price_modifier) : 0),
       discount_percent: discount,
       image: (selectedVariant && selectedVariant.image_url) ? formatImageUrl(selectedVariant.image_url) : product.image,
+      product_id: product.id,
+      variant_id: selectedVariant ? Number(selectedVariant.id) : null,
       variant_sku: selectedVariant ? selectedVariant.sku : null,
       selected_attributes: selectedVariant ? selectedVariant.attributes : null
     };
@@ -170,7 +172,7 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
 
   const basePrice = parseFloat(product.price);
   const effectiveBasePrice = isSaleActive ? basePrice * (1 - discount / 100) : basePrice;
-  const currentPrice = effectiveBasePrice + (selectedVariant ? parseFloat(selectedVariant.price_modifier) : 0);
+  const currentPrice = Math.max(0, effectiveBasePrice + (selectedVariant ? parseFloat(selectedVariant.price_modifier) : 0));
 
   const handleAddToWishlist = () => {
     setIsSaving(true);

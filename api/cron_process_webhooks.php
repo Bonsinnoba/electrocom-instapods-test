@@ -38,7 +38,7 @@ try {
     $webhooks = $stmt->fetchAll();
 
     if (empty($webhooks)) {
-        // No webhooks to process
+        @file_put_contents($heartbeatFile,gmdate('c'),LOCK_EX);
         exit;
     }
 
@@ -172,6 +172,7 @@ try {
     }
 } catch (Exception $e) {
     logger('error', 'WEBHOOK_WORKER', "Fatal worker error: " . $e->getMessage());
+    exit(1);
 }
 
 @file_put_contents($heartbeatFile, gmdate('c') . "\n" . (function_exists('gethostname') ? gethostname() : 'webhook_worker'), LOCK_EX);

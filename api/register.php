@@ -86,7 +86,10 @@ try {
     $initialVerified = $requireVerif ? 0 : 1;
 
     $stmt = $pdo->prepare("INSERT INTO users (name, email, password_hash, phone, avatar_text, region, verification_code, verification_method, is_verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
-    $stmt->execute([$name, $email, $hashedPassword, $phone, $avatarText, $region, $verificationCode, $verificationMethod, $initialVerified]);
+    $stmt->execute([$name, $email, $hashedPassword, $phone, $avatarText, $region, 'sha256:'.hash_hmac('sha256',$verificationCode,$config['JWT_SECRET']), $verificationMethod, $initialVerified]);
+
+    $userId = $pdo->lastInsertId();
+    $pdo->prepare('UPDATE users SET verification_expires_at=? WHERE id=?')->execute([gmdate('Y-m-d H:i:s',time()+600),$userId]);
 
     if ($requireVerif) {
         // Dispatch verification code
@@ -103,7 +106,6 @@ try {
         }
     }
 
-    $userId = $pdo->lastInsertId();
 
     // Create a welcome notification
     $bn = eh_brand_site_name();

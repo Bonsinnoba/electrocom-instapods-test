@@ -350,10 +350,10 @@ export const refreshSession = async () => {
     }
 };
 
-export const logoutUser = async () => {
+export const logoutUser = async (accessToken) => {
     try {
         const response = await apiFetch(`${API_BASE_URL}/logout.php`, getFetchOptions({
-            method: 'POST'
+            method: 'POST', headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {}
         }));
         return await response.json();
     } catch (error) {
@@ -616,17 +616,23 @@ export const submitReview = async (productId, rating, comment) => {
 };
 
 // --- Invoice ---
-export const getInvoiceUrl = (orderId) => {
-    const token = secureStorage.getItem('token', 'shared');
-    const base = `${API_BASE_URL}/invoice.php?order_id=${orderId}`;
-    return token ? `${base}&token=${encodeURIComponent(token)}` : base;
+export const getInvoiceUrl = (orderId) => `${API_BASE_URL}/invoice.php?order_id=${encodeURIComponent(orderId)}`;
+export const downloadInvoice = async (orderId) => {
+    const response = await apiFetch(getInvoiceUrl(orderId), getFetchOptions());
+    if (!response.ok) throw new Error('Unable to download invoice. Please retry.');
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url; link.download = `invoice-${String(orderId).replace(/[^a-zA-Z0-9-]/g, '')}.html`;
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
 };
 
 // --- Coupons ---
 export const validateCoupon = async (code, cartTotal, cartItems = []) => {
     const response = await apiFetch(`${API_BASE_URL}/coupons.php?action=validate`, getFetchOptions({
         method: 'POST',
-        body: JSON.stringify({ code, cartTotal, cartItems: cartItems.map(item => ({ id: Number(item.id), quantity: Number(item.quantity) })) })
+        body: JSON.stringify({ code, cartTotal, cartItems: cartItems.map(item => ({ id: item.product_id || item.id, variant_id: item.variant_id || null, selected_color: item.selected_color || null, quantity: Number(item.quantity) })) })
     }));
     const result = await response.json();
     return { ...result, coupon: result.coupon || result.data, error: result.error || result.message };
@@ -697,7 +703,7 @@ export const fetchServerCart = async () => {
 // --- Order Tracking ---
 export const trackOrder = async (orderId, email) => {
     try {
-        const response = await apiFetch(`${API_BASE_URL}/track_order.php?order_id=${encodeURIComponent(orderId)}&email=${encodeURIComponent(email)}`, getFetchOptions());
+        const response = await apiFetch(`${API_BASE_URL}/track_order.php`, getFetchOptions({ method: 'POST', body: JSON.stringify({ order_id: orderId, email }) }));
         return await response.json();
     } catch (error) {
         console.error('Error tracking order:', error);

@@ -1,13 +1,15 @@
 <?php
 header('Content-Type: application/json');
 require_once __DIR__ . '/../app/config.php';
-require_once 'auth.php';
+require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
 
 // Get request method
 $method = $_SERVER['REQUEST_METHOD'];
 
 // Get authenticated user
-$user = getAuthenticatedUser();
+$userId = authenticate($pdo);
+$q=$pdo->prepare('SELECT id,email,phone FROM users WHERE id=?');$q->execute([$userId]);$user=$q->fetch(PDO::FETCH_ASSOC);
 if (!$user) {
     http_response_code(401);
     echo json_encode(['success' => false, 'error' => 'Unauthorized']);
@@ -15,7 +17,7 @@ if (!$user) {
 }
 
 try {
-    $pdo = getPDO();
+
 
     if ($method === 'POST') {
         // Create a new stock notification request
@@ -27,9 +29,12 @@ try {
             exit;
         }
 
-        $product_id = intval($data['product_id']);
-        $email = $data['email'] ?? $user['email'];
-        $phone = $data['phone'] ?? $user['phone'] ?? null;
+        $product_id = filter_var($data['product_id'],FILTER_VALIDATE_INT);
+        if(!$product_id || $product_id<1){http_response_code(400);echo json_encode(['success'=>false,'error'=>'Invalid product ID']);exit;}
+        $product=$pdo->prepare('SELECT id FROM products WHERE id=?');$product->execute([$product_id]);
+        if(!$product->fetchColumn()){http_response_code(404);echo json_encode(['success'=>false,'error'=>'Product not found']);exit;}
+        $email = $user['email'];
+        $phone = $user['phone'] ?? null;
         $notification_method = $data['notification_method'] ?? 'both';
 
         // Validate notification method

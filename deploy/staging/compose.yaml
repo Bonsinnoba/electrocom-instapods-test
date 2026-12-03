@@ -40,10 +40,23 @@ services:
       DB_PASS: ${DB_PASS:?Set DB_PASS}
       DB_SSL: "false"
       DB_AUTO_REPAIR: "false"
+      TRUST_PROXY_HEADERS: "true"
       STORAGE_DRIVER: local
-      EMAIL_SMTP_ENABLED: "false"
-      EMAIL_MAILGUN_ENABLED: "false"
-      EMAIL_SENDGRID_ENABLED: "false"
+      EMAIL_SMTP_ENABLED: ${EMAIL_SMTP_ENABLED:-false}
+      EMAIL_MAILGUN_ENABLED: ${EMAIL_MAILGUN_ENABLED:-false}
+      EMAIL_SENDGRID_ENABLED: ${EMAIL_SENDGRID_ENABLED:-false}
+      MAIL_FROM: ${MAIL_FROM:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_ENCRYPTION: ${SMTP_ENCRYPTION:-tls}
+      MAILGUN_API_KEY: ${MAILGUN_API_KEY:-}
+      MAILGUN_DOMAIN: ${MAILGUN_DOMAIN:-}
+      SENDGRID_API_KEY: ${SENDGRID_API_KEY:-}
+      SMS_CLIENT_ID: ${SMS_CLIENT_ID:-}
+      SMS_CLIENT_SECRET: ${SMS_CLIENT_SECRET:-}
+      SMS_FROM: ${SMS_FROM:-}
     depends_on:
       db:
         condition: service_healthy

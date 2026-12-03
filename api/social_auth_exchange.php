@@ -31,33 +31,10 @@ try {
         exit;
     }
 
-    $tokenFile = __DIR__ . '/data/social_auth_codes.json';
-
-    // Load token store
-    $codes = [];
-    if (file_exists($tokenFile)) {
-        $codes = json_decode(file_get_contents($tokenFile), true) ?: [];
-    }
-
-    $now = time();
-
-    // Purge expired codes on every read
-    $activeCodes = array_filter($codes, fn($c) => isset($c['expires_at']) && $c['expires_at'] > $now);
-
-    if (!isset($activeCodes[$opaqueCode])) {
-        // Persist cleaned store before exiting
-        @file_put_contents($tokenFile, json_encode($activeCodes, JSON_PRETTY_PRINT), LOCK_EX);
-        http_response_code(400);
-        echo json_encode(['success' => false, 'message' => 'Invalid or expired code']);
-        exit;
-    }
-
-    $authData = $activeCodes[$opaqueCode];
-
-    // Consume the code (one-time use)
-    unset($activeCodes[$opaqueCode]);
-    @file_put_contents($tokenFile, json_encode($activeCodes, JSON_PRETTY_PRINT), LOCK_EX);
-
+    require_once __DIR__.'/../app/social_codes.php';
+    $authData=updateSocialCodes(function(&$codes) use($opaqueCode) {$result=$codes[$opaqueCode]??null;unset($codes[$opaqueCode]);return $result;});
+    if(!$authData) {http_response_code(400);echo json_encode(['success'=>false,'message'=>'Invalid or expired code']);exit;}
+    header('Cache-Control: no-store');
     // Return the token and user data
     echo json_encode([
         'success' => true,

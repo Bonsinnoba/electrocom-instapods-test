@@ -28,6 +28,11 @@ if ($uri === '/api' || str_starts_with($uri, '/api/')) {
     }
     $_SERVER['SCRIPT_NAME'] = '/api/' . $name;
     $_SERVER['SCRIPT_FILENAME'] = $file;
+    require_once __DIR__ . '/app/cors_middleware.php';
+    if (($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '') === 'cross-site' && !in_array($_SERVER['REQUEST_METHOD'], ['GET','HEAD','OPTIONS'], true)) {
+        http_response_code(403);echo json_encode(['success'=>false,'message'=>'Cross-site writes are not allowed.']);exit;
+    }
+    header('Cache-Control: no-store');
     require $file;
     exit;
 }

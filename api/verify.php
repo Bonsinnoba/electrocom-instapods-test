@@ -15,24 +15,28 @@ $data = json_decode($rawData, true);
 $userId = $data['user_id'] ?? null;
 $code = $data['code'] ?? null;
 
-if (!$userId || !$code) {
+if (!filter_var($userId,FILTER_VALIDATE_INT) || !is_string($code) || !preg_match('/^\d{6}$/D',$code)) {
     http_response_code(400);
     echo json_encode(['success' => false, 'message' => 'User ID and verification code are required.']);
     exit;
 }
 
+checkRateLimit($pdo,10,600,'verification');
 try {
-    $stmt = $pdo->prepare("SELECT verification_code FROM users WHERE id = ?");
+    $pdo->beginTransaction();
+    $stmt = $pdo->prepare("SELECT verification_code,verification_expires_at,verification_attempts,status,role,is_verified FROM users WHERE id = ? FOR UPDATE");
     $stmt->execute([$userId]);
     $user = $stmt->fetch();
 
     if (!$user) {
+        $pdo->rollBack();
         http_response_code(404);
         echo json_encode(['success' => false, 'message' => 'User not found.']);
         exit;
     }
 
-    if ($user['verification_code'] !== $code) {
+    if ($user['status']!=='Active' || $user['role']!=='customer' || $user['is_verified'] || !$user['verification_expires_at'] || strtotime($user['verification_expires_at'].' UTC')<=time() || (int)$user['verification_attempts']>=5 || !hash_equals((string)$user['verification_code'],'sha256:'.hash_hmac('sha256',$code,$config['JWT_SECRET']))) {
+        $pdo->prepare('UPDATE users SET verification_attempts=verification_attempts+1 WHERE id=?')->execute([$userId]);$pdo->commit();
         http_response_code(400);
         echo json_encode(['success' => false, 'message' => 'Invalid verification code.']);
         exit;
@@ -42,6 +46,7 @@ try {
     $stmt = $pdo->prepare("UPDATE users SET is_verified = 1, verification_code = NULL WHERE id = ?");
     $stmt->execute([$userId]);
 
+    $pdo->commit();
     // Fetch full user for login session
     $stmt = $pdo->prepare("SELECT id, name, email, phone, address, level, level_name, avatar_text, profile_image, role, email_notif, push_notif, sms_tracking, theme FROM users WHERE id = ?");
     $stmt->execute([$userId]);
@@ -86,6 +91,7 @@ try {
         ]
     ]);
 } catch (PDOException $e) {
+    if($pdo->inTransaction())$pdo->rollBack();
     logger('error', 'VERIFY', "Verification failed for User ID ($userId): " . $e->getMessage());
     http_response_code(500);
     echo json_encode(['success' => false, 'message' => 'Internal Server Error during verification.']);

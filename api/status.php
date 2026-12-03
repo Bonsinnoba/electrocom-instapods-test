@@ -5,6 +5,8 @@
 
 require_once __DIR__ . '/../app/db.php';
 
+require_once __DIR__ . '/../app/security.php';
+requireRole(['super'], $pdo);
 header('Content-Type: application/json');
 
 $status = [

@@ -238,6 +238,7 @@ export const UserProvider = ({ children }) => {
     setIdleWarning({ show: false, secondsLeft: 0 });
 
     const currentId = user?.id;
+    const logoutToken = secureStorage.getItem('token', 'shared');
 
     // 1. Clear State
     setUser(null);
@@ -267,7 +268,7 @@ export const UserProvider = ({ children }) => {
     window.dispatchEvent(new Event('themeChange'));
 
     try {
-        await logoutUser();
+        await logoutUser(logoutToken);
     } catch (e) {
         console.warn('Failed to logout user:', e);
     }

@@ -51,6 +51,9 @@ try {
     }
 
     foreach ($queue as $item) {
+        // Missing configuration is a pause, not a delivery attempt or recipient failure.
+        if (($item['type']==='email' && (!filter_var($config['EMAIL_SMTP_ENABLED']??true,FILTER_VALIDATE_BOOLEAN) || empty($config['SMTP_HOST']))) || ($item['type']==='sms' && (empty($config['SMS_CLIENT_ID']) || empty($config['SMS_CLIENT_SECRET'])))) continue;
+
         $success = false;
         $error = null;
 
@@ -124,6 +127,7 @@ try {
     }
 } catch (Exception $e) {
     logger("error", "NOTIF_WORKER", "Fatal worker error: " . $e->getMessage());
+    exit(1);
 }
 
 $pdo->query("SELECT RELEASE_LOCK('electrocom_notification_worker')");

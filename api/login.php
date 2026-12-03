@@ -206,8 +206,8 @@ try {
         // Generate a new code using cryptographically secure randomness
         $newCode = str_pad(random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
         if (in_array('verification_code', $userColumns, true)) {
-            $stmt = $pdo->prepare("UPDATE users SET verification_code = ? WHERE id = ?");
-            $stmt->execute([$newCode, $user['id']]);
+            $stmt = $pdo->prepare("UPDATE users SET verification_code = ?,verification_expires_at=?,verification_attempts=0 WHERE id = ?");
+            $stmt->execute(['sha256:'.hash_hmac('sha256',$newCode,$config['JWT_SECRET']),gmdate('Y-m-d H:i:s',time()+600),$user['id']]);
         }
 
         // Dispatch new code

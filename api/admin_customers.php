@@ -225,7 +225,7 @@ try {
         );
     }
     $stmt = $pdo->prepare(
-        "UPDATE users SET $column=?,admin_version=admin_version+1 WHERE id=?",
+        "UPDATE users SET $column=?,admin_version=admin_version+1,auth_version=auth_version+1 WHERE id=?",
     );
     $stmt->execute([$value, $id]);
     $pdo->prepare(

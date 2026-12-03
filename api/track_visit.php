@@ -10,16 +10,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 
 require_once __DIR__ . '/../app/db.php';
+require_once __DIR__ . '/../app/security.php';
+checkRateLimit($pdo,60,60,'visit');
+if($_SERVER['REQUEST_METHOD']!=='POST'){http_response_code(405);exit;}
 
 try {
     $data = json_decode(file_get_contents('php://input'), true);
 
     // Generate or get visitor ID from cookie/localstorage
     $visitor_id = $data['visitor_id'] ?? null;
-    $user_id = $data['user_id'] ?? null;
+    $user_id = authenticate($pdo,false);
     $is_registered = $user_id ? 1 : 0;
 
-    if (!$visitor_id) {
+    if (!is_string($visitor_id) || !preg_match('/^[a-zA-Z0-9_-]{8,80}$/D',$visitor_id)) {
         echo json_encode([
             'success' => false,
             'message' => 'Visitor ID is required'

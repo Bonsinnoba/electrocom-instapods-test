@@ -21,6 +21,7 @@ try {
     $engine->processQueue(50);
 } catch (Throwable $e) {
     logger('error', 'EMAIL_WORKER', 'Fatal email worker error: ' . $e->getMessage());
+    exit(1);
 }
 
 @file_put_contents($heartbeatFile, gmdate('c') . "\n" . (function_exists('gethostname') ? gethostname() : 'worker'), LOCK_EX);

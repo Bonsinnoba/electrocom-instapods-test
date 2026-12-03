@@ -130,7 +130,7 @@ class Regression(unittest.TestCase):
 
     def sql(self, sql, args=()):
         if ARGS.mysql_client:
-            sql = sql.replace("datetime('now', '+1 hour')", 'DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 HOUR)')
+            sql = re.sub(r"datetime\('now',\s*'([+-])(\d+) (minute|hour|day)s?'\)",lambda m:f"DATE_{'ADD' if m[1]=='+' else 'SUB'}(UTC_TIMESTAMP(), INTERVAL {m[2]} {m[3].upper()})",sql,flags=re.I)
             for arg in args:
                 literal = str(arg) if isinstance(arg, (int, float)) else "'" + str(arg).replace('\\', '\\\\').replace("'", "''") + "'"
                 sql = sql.replace('?', literal, 1)
@@ -1056,7 +1056,7 @@ class Regression(unittest.TestCase):
         self.assertEqual(status,200,result)
         self.tool_post('admin_pin.php',{'action':'lock'})
         self.assertEqual(self.request('/api/admin_staff_report.php?dl_token='+result['dl_token'],user=None)[0],423)
-        self.assertEqual(self.request('/api/admin_staff_report.php?token='+token(2,'super'),user=None)[0],423)
+        self.assertEqual(self.request('/api/admin_staff_report.php?token='+token(2,'super'),user=None)[0],401)
 
     def test_pin_audit_failure_keeps_workspace_locked(self):
         self.pin_fixture();self.tool_post('admin_pin.php',{'action':'lock'});self.sql('DROP TABLE admin_pin_audit')
@@ -1164,6 +1164,7 @@ class Regression(unittest.TestCase):
                 self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0], 10)
 
     def test_policy_migration_archives_and_consolidates_visibility_once(self):
+        if ARGS.mysql_client:self.skipTest('Policy migration fixture uses a disposable SQLite file; deployment migration is separately verified.')
         self.sql('CREATE TABLE site_settings (setting_key VARCHAR(100),setting_value TEXT,value_type VARCHAR(20),category VARCHAR(20),is_public INTEGER)')
         self.sql("INSERT INTO site_settings (setting_key,setting_value) VALUES ('flashSaleBannerEnabled','true'),('primaryColor','#ff0000')")
         self.sql('CREATE TABLE flash_sale_banner_settings (id INTEGER PRIMARY KEY,is_enabled INTEGER,include_promotion_items INTEGER,low_stock_enabled INTEGER,new_arrivals_days INTEGER,promotion_enabled INTEGER)')
@@ -1409,7 +1410,7 @@ class Regression(unittest.TestCase):
         status, body, _ = self.request('/api/test_real_boot.php', user=None)
         self.assertEqual(status, 200, body)
         self.assertEqual(self.sql('SELECT COUNT(*) FROM traffic_logs')[0][0], 1)
-        self.assertEqual(self.sql("SELECT request_count FROM api_rate_limits WHERE action='global'")[0][0], 1)
+        self.assertEqual(self.sql("SELECT requests FROM security_request_limits")[0][0], 1)
         self.sql("INSERT INTO access_restrictions VALUES ('ip','127.0.0.1','offline-test')")
         self.assertEqual(self.request('/api/test_real_boot.php', user=None)[0], 403)
 
@@ -1628,6 +1629,94 @@ class Regression(unittest.TestCase):
         self.assertEqual(self.picking_post('pack',user=2,reviewed=True)[0],409)
         self.assertEqual(self.picking_post('claim_inspection',user=2,reason='Contents changed and need independent reinspection')[0],200)
         self.assertIsNone(self.sql('SELECT inspection_passed_at FROM picking_orders WHERE order_id=11')[0][0])
+
+    def test_security_access_version_and_revocation_storage_fail_closed(self):
+        self.assertEqual(self.request('/api/orders.php?order_id=999')[0],404)
+        self.sql('UPDATE users SET auth_version=1 WHERE id=1')
+        self.assertEqual(self.request('/api/check_user_status.php')[0],401)
+        self.sql('UPDATE users SET auth_version=0 WHERE id=1')
+        self.sql('DROP TABLE revoked_tokens')
+        self.assertEqual(self.request('/api/check_user_status.php')[0],503)
+
+    def test_security_url_tokens_are_rejected_and_internal_status_is_private(self):
+        self.assertEqual(self.request('/api/invoice.php?order_id=1&token='+token(),user=None)[0],401)
+        self.assertEqual(self.request('/api/status.php',user=None)[0],401)
+        self.assertEqual(self.request('/api/status.php')[0],403)
+        self.assertEqual(self.request('/api/auth.php','POST',{'action':'register','role':'super'},user=None)[0],410)
+
+    def test_security_logout_revokes_access_without_clearing_other_app(self):
+        access=token();h={'Authorization':'Bearer '+access,'X-App-ID':'storefront'}
+        status,text,headers=self.request('/api/logout.php','POST',{},headers=h)
+        self.assertEqual(status,200,text)
+        self.assertEqual(self.request('/api/check_user_status.php',headers=h)[0],401)
+        cookies=' '.join(v for k,v in headers if k.lower()=='set-cookie')
+        self.assertNotIn('ehub_admin_session',cookies)
+        self.assertNotIn('ehub_admin_refresh_token',cookies)
+
+    def test_security_strict_jwt_claims_and_algorithm(self):
+        def sign(header,claims):
+            enc=lambda v:base64.urlsafe_b64encode(json.dumps(v).encode()).rstrip(b'=')
+            body=enc(header)+b'.'+enc(claims)
+            return (body+b'.'+base64.urlsafe_b64encode(hmac.new(SECRET,body,hashlib.sha256).digest()).rstrip(b'=')).decode()
+        for claims in [{'user_id':1},{'user_id':0,'exp':int(time.time())+60},{'user_id':1,'exp':str(int(time.time())+60)}]:
+            self.assertEqual(self.request('/api/check_user_status.php',headers={'Authorization':'Bearer '+sign({'alg':'HS256','typ':'JWT'},claims)})[0],401)
+        self.assertEqual(self.request('/api/check_user_status.php',headers={'Authorization':'Bearer '+sign({'alg':'none','typ':'JWT'},{'user_id':1,'exp':int(time.time())+60})})[0],401)
+
+    def test_security_reset_attempts_one_time_use_and_session_invalidation(self):
+        for col in ['password_hash TEXT','login_attempts INTEGER DEFAULT 0','lockout_until TEXT','is_verified INTEGER DEFAULT 0','verification_code TEXT']:self.sql('ALTER TABLE users ADD COLUMN '+col)
+        self.sql('CREATE TABLE password_resets(id INTEGER '+('AUTO_INCREMENT ' if ARGS.mysql_client else '')+'PRIMARY KEY,email TEXT,token TEXT,expires_at DATETIME,attempts INTEGER DEFAULT 0)')
+        self.sql("UPDATE users SET email='reset@example.invalid' WHERE id=1")
+        codehash='sha256:'+hmac.new(SECRET,b'123456',hashlib.sha256).hexdigest()
+        self.sql("INSERT INTO password_resets(email,token,expires_at) VALUES(?,?,datetime('now','+10 minutes'))",('reset@example.invalid',codehash))
+        body={'email':'reset@example.invalid','token':'999999','password':'ChangedPassword2026!'}
+        for n in range(5):self.assertEqual(self.request('/api/reset_password.php','POST',body,user=None)[0],400)
+        self.assertEqual(self.request('/api/reset_password.php','POST',{**body,'token':'123456'},user=None)[0],400)
+        self.assertEqual(self.sql('SELECT auth_version FROM users WHERE id=1')[0][0],0)
+        self.sql('UPDATE password_resets SET attempts=0')
+        status,text,_=self.request('/api/reset_password.php','POST',{**body,'token':'123456'},user=None);self.assertEqual(status,200,text)
+        self.assertEqual(self.sql('SELECT auth_version FROM users WHERE id=1')[0][0],1)
+        self.assertEqual(self.request('/api/check_user_status.php')[0],401)
+        self.assertEqual(self.request('/api/reset_password.php','POST',{**body,'token':'123456'},user=None)[0],400)
+
+    def test_variant_quote_checkout_reservation_payment_and_replay(self):
+        self.sql('CREATE TABLE product_variants(id INTEGER PRIMARY KEY,product_id INTEGER,sku VARCHAR(255),attributes TEXT,price_modifier NUMERIC,stock_quantity INTEGER)')
+        self.add_coupon(value=10)
+        self.assertEqual(self.coupon_quote([{'id':1,'quantity':1}])[0],200)
+        self.sql("INSERT INTO product_variants(id,product_id,sku,attributes,price_modifier,stock_quantity) VALUES(51,1,'QA-RED','{\"Color\":\"Red\"}',20,2),(52,1,'QA-BLUE','{}',-10,2),(53,2,'FOREIGN','{}',999,1)")
+        items=[{'id':'1-51','quantity':1,'price':0,'variant_sku':'FORGED','selected_color':'Red'}]
+        quoted,quote=self.coupon_quote(items)
+        self.assertEqual(quoted,200,quote);self.assertEqual(quote['data']['discountAmount'],12)
+        result=self.checkout(items=items)
+        order=result['order_id']
+        self.assertEqual(self.sql('SELECT product_id,variant_id,variant_sku,quantity,price_at_purchase FROM order_items WHERE order_id=?',(order,)),[(1,51,'QA-RED',1,120)])
+        self.assertEqual(self.request('/api/orders.php','POST',{'items':[{'id':1,'variant_id':51,'quantity':2}],'pickup_location_id':1})[0],400)
+        self.assertEqual(self.request('/api/orders.php','POST',{'items':[{'id':1,'variant_id':53,'quantity':1}],'pickup_location_id':1})[0],400)
+        self.assertEqual(self.request('/api/orders.php','POST',{'items':[{'id':1,'variant_id':52,'quantity':19}],'pickup_location_id':1})[0],400)
+        self.sql('UPDATE test_gateway SET amount=12000')
+        self.assertEqual(self.request('/api/verify_payment.php','POST',{'reference':result['payment_reference'],'order_id':order})[0],200)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM product_variants WHERE id=51')[0][0],1)
+        before=self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0]
+        self.request('/api/verify_payment.php','POST',{'reference':result['payment_reference'],'order_id':order})
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=1')[0][0],before)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM product_variants WHERE id=51')[0][0],1)
+
+    def test_security_verification_expiry_attempts_and_single_use(self):
+        for col in ['verification_code TEXT','verification_expires_at DATETIME','verification_attempts INTEGER DEFAULT 0','is_verified INTEGER DEFAULT 0','push_notif INTEGER DEFAULT 1','theme TEXT']:self.sql('ALTER TABLE users ADD COLUMN '+col)
+        codehash='sha256:'+hmac.new(SECRET,b'123456',hashlib.sha256).hexdigest()
+        self.sql("UPDATE users SET verification_code=?,verification_expires_at=datetime('now','+10 minutes') WHERE id=1",(codehash,))
+        for n in range(5):self.assertEqual(self.request('/api/verify.php','POST',{'user_id':1,'code':'999999'},user=None)[0],400)
+        self.assertEqual(self.request('/api/verify.php','POST',{'user_id':1,'code':'123456'},user=None)[0],400)
+        self.sql("UPDATE users SET verification_attempts=0,verification_expires_at=datetime('now','-1 minute') WHERE id=1")
+        self.assertEqual(self.request('/api/verify.php','POST',{'user_id':1,'code':'123456'},user=None)[0],400)
+        self.sql("UPDATE users SET verification_attempts=0,verification_expires_at=datetime('now','+10 minutes') WHERE id=1")
+        status,text,_=self.request('/api/verify.php','POST',{'user_id':1,'code':'123456'},user=None);self.assertEqual(status,200,text)
+        self.assertEqual(self.sql('SELECT is_verified,verification_code FROM users WHERE id=1'),[(1,None)])
+        self.assertEqual(self.request('/api/verify.php','POST',{'user_id':1,'code':'123456'},user=None)[0],400)
+
+    def test_security_rate_limit_ignores_spoofed_forwarded_ips(self):
+        for n in range(4):self.assertEqual(self.request('/api/forgot_password.php','POST',{},user=None,headers={'X-Forwarded-For':f'198.51.100.{n}'})[0],400)
+        self.assertEqual(self.request('/api/forgot_password.php','POST',{},user=None,headers={'X-Forwarded-For':'203.0.113.222'})[0],429)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM security_request_limits')[0][0],1)
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()

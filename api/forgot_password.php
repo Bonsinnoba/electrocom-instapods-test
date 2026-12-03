@@ -17,21 +17,6 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
-// --- Self-healing Schema: password_resets table ---
-try {
-    $pdo->exec("CREATE TABLE IF NOT EXISTS password_resets (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        email VARCHAR(255) NOT NULL,
-        token VARCHAR(255) NOT NULL,
-        expires_at DATETIME NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        INDEX (email),
-        INDEX (token)
-    )");
-} catch (Exception $e) {
-    error_log("password_resets schema self-healing failed: " . $e->getMessage());
-}
-
 $rawData = file_get_contents('php://input');
 $data = json_decode($rawData, true);
 
@@ -52,7 +37,7 @@ try {
 
     if ($user) {
         // Generate a 6-digit OTP code
-        $token = str_pad(rand(100000, 999999), 6, '0', STR_PAD_LEFT);
+        $token = str_pad(random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
         $expiresAt = date('Y-m-d H:i:s', time() + 600); // 10 minutes expiry
 
         // Store token (delete old ones first for this email)
@@ -60,7 +45,7 @@ try {
         $stmt->execute([$email]);
 
         $stmt = $pdo->prepare("INSERT INTO password_resets (email, token, expires_at) VALUES (?, ?, ?)");
-        $stmt->execute([$email, $token, $expiresAt]);
+        $stmt->execute([$email, 'sha256:' . hash_hmac('sha256', $token, $config['JWT_SECRET']), $expiresAt]);
 
         $notifier = new NotificationService();
         $emailEngine = new EmailEngine($pdo, $config);

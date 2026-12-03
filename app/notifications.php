@@ -90,6 +90,7 @@ class NotificationService
      */
     public function sendEmail($to, $subject, $message, $altBody = '')
     {
+        if (!filter_var($this->config['EMAIL_SMTP_ENABLED']??true,FILTER_VALIDATE_BOOLEAN) || empty($this->config['SMTP_HOST'])) { logger('error','EMAIL_SERVICE','SMTP is not configured; delivery deferred.'); return false; }
         $autoloadPath = __DIR__ . '/vendor/autoload.php';
         if (!file_exists($autoloadPath)) {
             logger('error', 'EMAIL_SERVICE', "Cannot send email to {$to}: vendor/autoload.php not found at {$autoloadPath}.");
@@ -140,7 +141,7 @@ class NotificationService
             
             // In development, we might want to log the simulated email even on failure
             if ($this->config['APP_ENV'] === 'development') {
-                logger('info', 'EMAIL_SERVICE', "SIMULATED EMAIL (Fell back due to error) to {$to}: {$message}");
+                logger('info', 'EMAIL_SERVICE', 'Email delivery failed; message content omitted.');
             }
             return false;
         }
@@ -157,7 +158,7 @@ class NotificationService
 
         if (!$clientId || !$clientSecret) {
             logger('warning', 'SMS_SERVICE', "Hubtel credentials missing in .env.php. Falling back to log.");
-            logger('info', 'SMS_SERVICE', "SIMULATED SMS to {$to}: {$message}");
+            logger('info', 'SMS_SERVICE', 'SMS delivery deferred; message content omitted.');
             return false;
         }
 

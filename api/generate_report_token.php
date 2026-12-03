@@ -35,8 +35,9 @@ try {
     }
     
     $tokens = [];
-    if (file_exists($tokenFile)) {
-        $tokens = json_decode(file_get_contents($tokenFile), true) ?: [];
+    {
+        $tokenHandle=fopen($tokenFile,'c+');if(!$tokenHandle||!flock($tokenHandle,LOCK_EX))throw new RuntimeException('Download token store unavailable');
+        $tokens = json_decode(stream_get_contents($tokenHandle), true) ?: [];
     }
     
     // Clean expired tokens dynamically
@@ -56,10 +57,10 @@ try {
         'expires_at' => $now + 90
     ];
     
-    file_put_contents($tokenFile, json_encode($activeTokens, JSON_PRETTY_PRINT));
+    $json=json_encode($activeTokens,JSON_THROW_ON_ERROR);rewind($tokenHandle);if(!ftruncate($tokenHandle,0)||fwrite($tokenHandle,$json)!==strlen($json)||!fflush($tokenHandle))throw new RuntimeException('Download token store unavailable');flock($tokenHandle,LOCK_UN);fclose($tokenHandle);
     
     echo json_encode(['success' => true, 'dl_token' => $token]);
 } catch (Exception $e) {
     http_response_code(500);
-    echo json_encode(['success' => false, 'message' => 'Server Error: ' . $e->getMessage()]);
+    echo json_encode(['success' => false, 'message' => 'Unable to create download. Please retry.']);
 }

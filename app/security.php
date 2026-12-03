@@ -227,8 +227,9 @@ if (!function_exists('encryptData')) {
 if (!function_exists('getClientIP')) {
     function getClientIP()
     {
-        if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-            return trim(explode(',', $_SERVER['HTTP_X_FORWARDED_FOR'])[0]);
+        if (getenv('TRUST_PROXY_HEADERS') === 'true' && !empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+            $forwarded=trim(explode(',', $_SERVER['HTTP_X_FORWARDED_FOR'])[0]);
+            if(filter_var($forwarded,FILTER_VALIDATE_IP))return $forwarded;
         }
         return $_SERVER['REMOTE_ADDR'] ?? 'unknown';
     }
@@ -267,6 +268,7 @@ if (!function_exists('generateToken')) {
         
         $payload = json_encode([
             'user_id' => $userId,
+            'auth_version' => currentAuthVersion($userId),
             'role' => $role,
             'exp' => time() + (60 * 60 * $expirationHours),
             'iat' => time()
@@ -440,15 +442,6 @@ if (!function_exists('authenticate')) {
     function authenticate(?PDO $pdo = null, bool $dieOnError = true)
     {
         $pdo = $pdo ?? ($GLOBALS['pdo'] ?? null);
-        // EMERGENCY DEBUG LOG - Log raw request data to catch hidden session drops
-        // Only enabled in development mode to prevent exposing sensitive tokens in production
-        if (function_exists('isDebugEnabled') && isDebugEnabled()) {
-            if (!is_dir(__DIR__ . '/logs')) @mkdir(__DIR__ . '/logs', 0755, true);
-            $debugHeaders = function_exists('getallheaders') ? getallheaders() : [];
-            $debugLog = date('Y-m-d H:i:s') . " | AUTH_REQ | " . $_SERVER['REQUEST_METHOD'] . " " . $_SERVER['REQUEST_URI'] . " | IP: " . getClientIP() . " | AuthHeader: " . ($debugHeaders['Authorization'] ?? $debugHeaders['authorization'] ?? 'NONE') . " | Cookie: " . ($_COOKIE['ehub_session'] ?? 'NONE') . "\n";
-            @file_put_contents(__DIR__ . '/logs/debug_auth.log', $debugLog, FILE_APPEND);
-        }
-
         $token = null;
         $headers = function_exists('getallheaders') ? getallheaders() : [];
 
@@ -463,14 +456,6 @@ if (!function_exists('authenticate')) {
 
         if (!$token) {
             $token = $headers['X-Session-Token'] ?? $headers['x-session-token'] ?? null;
-        }
-
-        // 1.5. Query Parameter Fallback (Useful for direct file downloads / print links)
-        if (!$token && !empty($_GET['token'])) {
-            $token = $_GET['token'];
-            if (!$appId) {
-                $appId = 'storefront';
-            }
         }
 
         // 2. Isolated Cookie Check
@@ -488,7 +473,7 @@ if (!function_exists('authenticate')) {
         }
 
         if (!$token) {
-            if (function_exists('logApp')) logApp('error', 'AUTH', "AUTH FAIL: No token found. App-ID: $appId | Headers: " . json_encode($headers));
+            if (function_exists('logApp')) logApp('error', 'AUTH', "AUTH FAIL: No token found.");
             if ($dieOnError) {
                 header('Content-Type: application/json');
                 http_response_code(401);
@@ -498,7 +483,7 @@ if (!function_exists('authenticate')) {
             return null;
         }
 
-        $parts = explode('.', $token);
+        $parts = is_string($token) && strlen($token) <= 8192 ? explode('.', $token) : [];
         if (count($parts) !== 3) {
             if (function_exists('logApp')) logApp('error', 'AUTH', "AUTH FAIL: Invalid token format. Token parts count: " . count($parts));
             if ($dieOnError) {
@@ -520,7 +505,7 @@ if (!function_exists('authenticate')) {
         $encodedSig = str_replace(['+', '/', '='], ['-', '_', ''], base64_encode($expectedSig));
 
         if (!hash_equals($encodedSig, $parts[2])) {
-            if (function_exists('logApp')) logApp('error', 'AUTH', "AUTH FAIL: Invalid token signature. Header+Payload: " . $headerAndPayload);
+            if (function_exists('logApp')) logApp('error', 'AUTH', "AUTH FAIL: Invalid token signature.");
             if ($dieOnError) {
                 header('Content-Type: application/json');
                 http_response_code(401);
@@ -547,14 +532,17 @@ if (!function_exists('authenticate')) {
                     return null;
                 }
             } catch (Exception $e) {
-                // Log error but continue - don't block auth if blacklist check fails
-                error_log("Token blacklist check error: " . $e->getMessage());
+                // Revocation storage is a security boundary; fail closed if unavailable.
+                error_log("Token blacklist check unavailable");
+                if ($dieOnError) { http_response_code(503); header("Content-Type: application/json"); echo json_encode(["success"=>false,"message"=>"Authentication temporarily unavailable."]); exit; }
+                return null;
             }
         }
 
         $payload = json_decode(base64_decode(str_replace(['-', '_'], ['+', '/'], $parts[1])), true);
 
-        if (isset($payload['exp']) && $payload['exp'] < time()) {
+        $jwtHeader = json_decode(base64_decode(strtr($parts[0], '-_', '+/'), true) ?: '', true);
+        if (!is_array($jwtHeader) || ($jwtHeader['alg'] ?? '') !== 'HS256' || ($jwtHeader['typ'] ?? '') !== 'JWT' || !is_array($payload) || !is_int($payload['exp'] ?? null) || $payload['exp'] <= time() || !is_int($payload['user_id'] ?? null) || $payload['user_id'] < 1) {
             if (function_exists('logApp')) logApp('error', 'AUTH', "AUTH FAIL: Token expired.");
             clearSession();
             if ($dieOnError) {
@@ -569,51 +557,9 @@ if (!function_exists('authenticate')) {
         $userId = $payload['user_id'] ?? null;
         $role = $payload['role'] ?? 'customer';
 
-        // Device fingerprint validation for admin panel only (not storefront).
-        // Skip for check_user_status.php: the JWT signature is already cryptographic
-        // proof of identity, and background fetch requests may omit optional browser
-        // headers (Sec-CH-UA, etc.), causing spurious mismatches immediately after refresh.
-        $currentScript = basename($_SERVER['SCRIPT_NAME'] ?? '');
-        $skipFingerprintScripts = ['check_user_status.php', 'refresh.php'];
-        
-        if ($appId === 'admin' && $pdo && in_array($role, ['admin', 'staff', 'super']) && !in_array($currentScript, $skipFingerprintScripts)) {
-            $currentFingerprint = generateDeviceFingerprint();
-            
-            try {
-                // Query refresh_tokens (maintained by the refresh flow) rather than
-                // user_sessions (legacy table not updated by the new token rotation flow).
-                $stmt = $pdo->prepare("
-                    SELECT device_fingerprint 
-                    FROM refresh_tokens 
-                    WHERE user_id = ? AND is_revoked = FALSE 
-                    ORDER BY created_at DESC 
-                    LIMIT 1
-                ");
-                $stmt->execute([$userId]);
-                $rtRecord = $stmt->fetch();
-                
-                if ($rtRecord && $rtRecord['device_fingerprint'] && $rtRecord['device_fingerprint'] !== $currentFingerprint) {
-                    if (function_exists('logApp')) {
-                        logApp('warn', 'AUTH_DEVICE', "Device fingerprint mismatch for admin user $userId. Possible session hijack.");
-                    }
-                    logSuspiciousActivity($pdo, $userId, 'device_fingerprint_mismatch', 'Device fingerprint mismatch detected during authentication', 'high');
-                    if ($dieOnError) {
-                        header('Content-Type: application/json');
-                        http_response_code(401);
-                        echo json_encode(['success' => false, 'message' => 'Security Alert: Device change detected. Please log in again.']);
-                        exit;
-                    }
-                    return null;
-                }
-            } catch (Exception $e) {
-                // Log error but don't block auth if fingerprint check fails
-                error_log("Device fingerprint check error: " . $e->getMessage());
-            }
-        }
-
         // If PDO is available, verify the user actually exists and is not suspended
         if ($userId && $pdo) {
-            $stmt = $pdo->prepare("SELECT id, status, role FROM users WHERE id = ?");
+            $stmt = $pdo->prepare("SELECT id, status, role, auth_version FROM users WHERE id = ?");
             $stmt->execute([$userId]);
             $user = $stmt->fetch();
 
@@ -629,7 +575,10 @@ if (!function_exists('authenticate')) {
                 return null;
             }
 
-            if (in_array(($user['status'] ?? ''), ['Suspended','Deleted','Purged'], true)) {
+            if ((int)($payload['auth_version'] ?? 0) !== (int)$user['auth_version']) {
+                if($dieOnError){http_response_code(401);header('Content-Type: application/json');echo json_encode(['success'=>false,'message'=>'Your sign-in has expired. Sign in again.']);exit;}return null;
+            }
+            if (($user['status'] ?? '') !== 'Active') {
                 if (function_exists('logApp')) logApp('warn', 'AUTH', "AUTH BLOCKED: User ID $userId is suspended.");
                 clearSession();
                 if ($dieOnError) {
@@ -659,6 +608,8 @@ if (!function_exists('authenticate')) {
  */
 if (!function_exists('clearSession')) {
     function clearSession() {
+        $headers = function_exists("getallheaders") ? getallheaders() : [];
+        $appId = $headers["X-App-ID"] ?? $headers["x-app-id"] ?? "storefront";
         $isProd = ($GLOBALS['config']['APP_ENV'] ?? 'production') === 'production';
         $cookieParams = [
             'expires' => time() - 3600,
@@ -671,8 +622,7 @@ if (!function_exists('clearSession')) {
         
         // Clear all possible session cookies to ensure clean isolation
         setcookie('ehub_session', '', $cookieParams);
-        setcookie('ehub_admin_session', '', $cookieParams);
-        setcookie('ehub_store_session', '', $cookieParams);
+        setcookie($appId === 'admin' ? 'ehub_admin_session' : 'ehub_store_session', '', $cookieParams);
         setcookie('ehub_refresh_token', '', $cookieParams);
     }
 }
@@ -827,7 +777,7 @@ if (!function_exists('logger')) {
         }
 
         if ($token) {
-            $parts = explode('.', $token);
+            $parts = is_string($token) && strlen($token) <= 8192 ? explode('.', $token) : [];
             if (count($parts) === 3) {
                 $payload = json_decode(base64_decode(str_replace(['-', '_'], ['+', '/'], $parts[1])), true);
                 if (isset($payload['user_id'])) {
@@ -924,141 +874,19 @@ if (!function_exists('logger')) {
 if (!function_exists('checkRateLimit')) {
     function checkRateLimit(PDO $pdo, int $limit = 300, int $window = 60, string $action = 'default')
     {
-        // 1. Dynamic Table Self-Healing / Migration from legacy ip_address column to rate_key
+        // Fixed windows are counted atomically. Request paths never run schema DDL.
+        $bucket=(int)(floor(time()/max(1,$window))*max(1,$window));
+        $key=hash('sha256',getClientIP().'|'.$action.'|'.$window.'|'.$bucket);
         try {
-            // Check if legacy table exists with ip_address column
-            $colCheck = $pdo->query("SHOW COLUMNS FROM api_rate_limits LIKE 'ip_address'")->fetch();
-            if ($colCheck) {
-                // Drop legacy table to transition to rate_key schema cleanly
-                $pdo->exec("DROP TABLE api_rate_limits");
+            $q=$pdo->prepare('INSERT INTO security_request_limits (bucket_key,requests,expires_at) VALUES (?,1,?) ON DUPLICATE KEY UPDATE requests=requests+1');
+            $q->execute([$key,gmdate('Y-m-d H:i:s',$bucket+$window)]);
+            $q=$pdo->prepare('SELECT requests FROM security_request_limits WHERE bucket_key=?');$q->execute([$key]);
+            if((int)$q->fetchColumn()>$limit) {
+                header('Retry-After: '.max(1,$bucket+$window-time()));http_response_code(429);
+                header('Content-Type: application/json');echo json_encode(['success'=>false,'message'=>'Too many attempts. Please retry later.']);exit;
             }
-        } catch (Exception $e) {}
-
-        // Create new session-compatible rate limits table
-        try {
-            $pdo->exec("CREATE TABLE IF NOT EXISTS api_rate_limits (
-                rate_key VARCHAR(100) NOT NULL,
-                action VARCHAR(50) DEFAULT 'default',
-                request_count INT DEFAULT 1,
-                last_request TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                PRIMARY KEY (rate_key, action)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;");
-        } catch (Exception $e) {}
-
-        // 2. Identify the rate limiting key: User Session or Guest IP
-        $ip = getClientIP();
-        $rateKey = $ip; // Default fallback
-
-        try {
-            $token = null;
-            $headers = function_exists('getallheaders') ? getallheaders() : [];
-            $appId = $headers['X-App-ID'] ?? $headers['x-app-id'] ?? null;
-
-            // Extract Token from Authorization Header, custom Header, or Cookies
-            $authHeader = $headers['Authorization'] ?? $headers['authorization'] ?? null;
-            if ($authHeader && preg_match('/Bearer\s(\S+)/', $authHeader, $matches)) {
-                $token = $matches[1];
-            }
-
-            if (!$token) {
-                $token = $headers['X-Session-Token'] ?? $headers['x-session-token'] ?? null;
-            }
-
-            if (!$token) {
-                if ($appId === 'admin') {
-                    $token = $_COOKIE['ehub_admin_session'] ?? null;
-                } elseif ($appId === 'storefront') {
-                    $token = $_COOKIE['ehub_store_session'] ?? null;
-                }
-                if (!$token) {
-                    $token = $_COOKIE['ehub_session'] ?? null;
-                }
-            }
-
-            // Cryptographically verify token signature before using it for rate limiting
-            if ($token) {
-                $parts = explode('.', $token);
-                if (count($parts) === 3) {
-                    $config = $GLOBALS['config'] ?? require 'config.php';
-                    $secret = $config['JWT_SECRET'] ?? '';
-                    $headerAndPayload = $parts[0] . '.' . $parts[1];
-                    
-                    $expectedSig = hash_hmac('sha256', $headerAndPayload, $secret, true);
-                    $encodedSig = str_replace(['+', '/', '='], ['-', '_', ''], base64_encode($expectedSig));
-                    
-                    if (hash_equals($encodedSig, $parts[2])) {
-                        $payload = json_decode(base64_decode(str_replace(['-', '_'], ['+', '/'], $parts[1])), true);
-                        $userId = $payload['user_id'] ?? null;
-                        if ($userId && (!isset($payload['exp']) || $payload['exp'] > time())) {
-                            $rateKey = "user_id:" . $userId;
-                        }
-                    }
-                }
-            }
-        } catch (Exception $tokenErr) {
-            // Ignore token parsing exceptions, default back to IP rate key
-        }
-
-        try {
-            $stmt = $pdo->prepare("SELECT request_count, last_request FROM api_rate_limits WHERE rate_key = ? AND action = ?");
-            $stmt->execute([$rateKey, $action]);
-            $row = $stmt->fetch();
-            
-            if ($row) {
-                $lastTime = strtotime($row['last_request']);
-                // Check if we are still within the same window since the last request
-                if (time() - $lastTime < $window) {
-                    if ($row['request_count'] >= $limit) {
-                        // Real-time Brute Force Alert for login failures
-                        if ($action === 'login' && $row['request_count'] == $limit) {
-                            try {
-                                $stmt = $pdo->prepare("INSERT INTO notifications (user_id, title, message, type) 
-                                                       SELECT id, ?, ?, 'error' FROM users WHERE role IN ('store_manager', 'super')");
-                                $stmt->execute([
-                                    "Security Alert: Brute Force Attempt", 
-                                    "System has blocked key/IP {$rateKey} after too many login attempts. Action: {$action}."
-                                ]);
-
-                                // Real-time SMS Alert
-                                try {
-                                    require_once 'notifications.php';
-                                    $notifier = new NotificationService();
-                                    $adminPhones = $pdo->query("SELECT phone FROM users WHERE role = 'super' AND phone IS NOT NULL AND phone != ''")->fetchAll(PDO::FETCH_COLUMN);
-                                    foreach ($adminPhones as $phone) {
-                                        $notifier->queueNotification('sms', $phone, "SECURITY ALERT: Brute force attempt blocked from key {$rateKey} on ElectrCom.");
-                                    }
-                                } catch (Exception $smsErr) {
-                                    logger('error', 'SECURITY', "Failed to queue SMS alert: " . $smsErr->getMessage());
-                                }
-
-                                logger('warn', 'SECURITY', "Admin alerted for brute force attempt from key: {$rateKey}");
-                            } catch (Exception $e) {
-                                logger('error', 'SECURITY', "Failed to log security notification: " . $e->getMessage());
-                            }
-                        }
-
-                        header('Content-Type: application/json');
-                        http_response_code(429);
-                        $remainingSeconds = max(0, $window - (time() - $lastTime));
-                        $unit = ($window >= 3600) ? 'hour' : 'minute';
-                        $waitLabel = ($remainingSeconds >= 60) ? ceil($remainingSeconds / 60) . ' minutes' : $remainingSeconds . ' seconds';
-                        
-                        echo json_encode([
-                            'success' => false, 
-                            'message' => "Too many attempts ($limit per $unit). Please wait about $waitLabel."
-                        ]);
-                        exit;
-                    }
-                    $pdo->prepare("UPDATE api_rate_limits SET request_count = request_count + 1, last_request = CURRENT_TIMESTAMP WHERE rate_key = ? AND action = ?")->execute([$rateKey, $action]);
-                } else {
-                    // Reset if the window has passed since the last attempt
-                    $pdo->prepare("UPDATE api_rate_limits SET request_count = 1, last_request = CURRENT_TIMESTAMP WHERE rate_key = ? AND action = ?")->execute([$rateKey, $action]);
-                }
-            } else {
-                $pdo->prepare("INSERT INTO api_rate_limits (rate_key, action, request_count, last_request) VALUES (?, ?, 1, CURRENT_TIMESTAMP)")->execute([$rateKey, $action]);
-            }
-        } catch (Exception $e) {
-            if (function_exists('logger')) logger('error', 'SECURITY', "Rate limit error: " . $e->getMessage());
+        } catch(Throwable $e) {
+            error_log('Rate-limit storage unavailable');http_response_code(503);header('Content-Type: application/json');echo json_encode(['success'=>false,'message'=>'Security checks temporarily unavailable.']);exit;
         }
     }
 }
@@ -1417,6 +1245,7 @@ if (!function_exists('generateAccessToken')) {
         
         $payload = json_encode([
             'user_id' => $userId,
+            'auth_version' => currentAuthVersion($userId),
             'role' => $role,
             'exp' => time() + (60 * 15), // 15 minutes
             'iat' => time(),
@@ -1429,4 +1258,16 @@ if (!function_exists('generateAccessToken')) {
         $b64Sig = str_replace(['+', '/', '='], ['-', '_', ''], base64_encode($sig));
         return "$b64Header.$b64Payload.$b64Sig";
     }
+}
+
+/** Invalidates all previously issued access tokens after sensitive changes. */
+if (!function_exists('currentAuthVersion')) {
+function currentAuthVersion(int $userId): int {
+    $db = $GLOBALS['pdo'] ?? null;
+    if (!$db) throw new RuntimeException('Authentication database unavailable');
+    $q=$db->prepare('SELECT auth_version FROM users WHERE id=?');$q->execute([$userId]);
+    $version=$q->fetchColumn();
+    if ($version === false) throw new RuntimeException('Authentication account unavailable');
+    return (int)$version;
+}
 }

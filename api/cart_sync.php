@@ -41,7 +41,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
+    require_once __DIR__.'/../app/checkout.php';
     foreach($decoded['cart'] as $line){
+        try {$canonical=normalizeCheckoutItems([$line])[0];$line['id']=$canonical['id'];}catch(InvalidArgumentException $e){http_response_code(400);echo json_encode(['success'=>false,'message'=>$e->getMessage()]);exit;}
         if(!is_array($line)||!filter_var($line['id']??$line['product_id']??null,FILTER_VALIDATE_INT)||(int)($line['id']??$line['product_id']??0)<1||!filter_var($line['quantity']??null,FILTER_VALIDATE_INT)||(int)$line['quantity']<1||(int)$line['quantity']>999){http_response_code(400);echo json_encode(['success'=>false,'message'=>'Cart items require a valid product ID and whole quantity from 1 to 999.']);exit;}
     }
     $cartData = json_encode($decoded['cart']);

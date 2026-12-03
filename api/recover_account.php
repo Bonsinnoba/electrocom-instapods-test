@@ -12,6 +12,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 $rawData = file_get_contents('php://input');
 $data = json_decode($rawData, true);
 
+checkRateLimit($pdo,5,3600,'account_recovery');
 $email = trim($data['email'] ?? '');
 $password = $data['password'] ?? '';
 
@@ -64,6 +65,7 @@ try {
         exit;
     }
 
+    if (($user['role']??'customer')!=='customer') { http_response_code(403);echo json_encode(['success'=>false,'message'=>'Staff access requires an administrator.']);exit; }
     if ($user['status'] !== 'Deleted' && $user['deleted_at'] === null) {
         http_response_code(400);
         echo json_encode(['success' => false, 'message' => 'This account does not require recovery. Please login normally.']);
@@ -78,7 +80,7 @@ try {
     }
 
     // Reactivate the account
-    $stmt = $pdo->prepare("UPDATE users SET deleted_at = NULL, status = 'Active' WHERE id = ?");
+    $stmt = $pdo->prepare("UPDATE users SET deleted_at = NULL, status = 'Active', auth_version=auth_version+1 WHERE id = ?");
     $stmt->execute([$user['id']]);
 
     // Re-fetch the updated user for the payload

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Package, Truck, CheckCircle, Clock, ExternalLink, Calendar, Hash, MapPin, Loader, FileText, RotateCcw, X, XCircle } from 'lucide-react';
 import { formatDateTime } from '../utils/dateFormatter';
 import { useUser } from '../hooks/useUser';
-import { fetchOrders, getInvoiceUrl, requestReturn, fetchMyReturns, cancelOrder } from '../services/api';
+import { fetchOrders, downloadInvoice, requestReturn, fetchMyReturns, cancelOrder } from '../services/api';
 import { useSettings } from '../hooks/useSettings';
 import OrderTimeline from '../components/OrderTimeline';
 import OrderTrackingModal from '../components/OrderTrackingModal';
@@ -375,10 +375,9 @@ export default function Orders() {
         >
           Track Order <ExternalLink size={14} />
         </button>
-        <a
-          href={getInvoiceUrl(order.id)}
-          target="_blank"
-          rel="noopener noreferrer"
+        <button
+          type="button"
+          onClick={() => downloadInvoice(order.id).catch(error => addToast(error.message, 'error'))}
           className="btn-secondary"
           style={{
             fontSize: '13px',
@@ -395,7 +394,7 @@ export default function Orders() {
           }}
         >
           <FileText size={14} /> Receipt
-        </a>
+        </button>
       </div>
 
       <div className="card-hover-bg" style={{ 

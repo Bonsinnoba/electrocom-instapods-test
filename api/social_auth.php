@@ -120,12 +120,12 @@ try {
 
     switch ($provider) {
         case 'google':
-            $email = $userInfo['email'] ?? null;
+            $email = !empty($userInfo['verified_email']) || !empty($userInfo['email_verified']) ? ($userInfo['email']??null) : null;
             $name = $userInfo['name'] ?? null;
             $picture = $userInfo['picture'] ?? null;
             break;
         case 'github':
-            $email = $userInfo['email'] ?? null;
+            $email = null;
             $name = $userInfo['name'] ?? $userInfo['login'] ?? null;
             $picture = $userInfo['avatar_url'] ?? null;
             // GitHub users can set their email to private; fetch from /user/emails API as fallback
@@ -204,6 +204,7 @@ try {
         logger('info', 'AUTH_SOCIAL', "User logged in via $provider: {$email}");
     }
 
+    if (($user['status']??'Active')!=='Active' || ($user['role']??'customer')!=='customer') throw new RuntimeException('This account requires password sign-in.');
     // issue token
     $token = generateToken($user['id'], $user['role'] ?? 'customer');
 
@@ -261,23 +262,12 @@ try {
         if (!is_dir(__DIR__ . '/data')) {
             mkdir(__DIR__ . '/data', 0755, true);
         }
-        $codes = [];
-        if (file_exists($codeFile)) {
-            $codes = json_decode(file_get_contents($codeFile), true) ?: [];
-        }
-        // Purge any expired codes while we're here
-        $now = time();
-        $codes = array_filter($codes, fn($c) => isset($c['expires_at']) && $c['expires_at'] > $now);
-        $codes[$opaqueCode] = [
-            'token'      => $token,
-            'user'       => $minimalUser,
-            'expires_at' => $now + 600 // 10 minutes (increased from 5)
-        ];
-        $writeResult = @file_put_contents($codeFile, json_encode($codes, JSON_PRETTY_PRINT), LOCK_EX);
-        if ($writeResult === false) {
-            error_log("Failed to write to social_auth_codes.json in social_auth.php");
-        }
-        
+        require_once __DIR__.'/../app/social_codes.php';
+        updateSocialCodes(function(&$codes) use($opaqueCode,$token,$minimalUser) {
+            $codes[$opaqueCode]=['token'=>$token,'user'=>$minimalUser,'expires_at'=>time()+120];
+            return true;
+        });
+
         // Redirect with opaque code instead of actual token
         $location = rtrim($frontend, '/') . '/?social_auth=' . urlencode($opaqueCode);
         

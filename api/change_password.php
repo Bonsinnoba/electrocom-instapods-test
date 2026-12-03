@@ -68,18 +68,21 @@ try {
         exit;
     }
 
+    $pdo->beginTransaction();
     // Hash and update
     $newHash = hashPassword($newPassword);
-    $update = $pdo->prepare("UPDATE users SET password_hash = ? WHERE id = ?");
+    $update = $pdo->prepare("UPDATE users SET password_hash = ?, auth_version=auth_version+1 WHERE id = ?");
     $update->execute([$newHash, $userId]);
     $pdo->prepare('UPDATE admin_pin_sessions SET revoked_at=NOW() WHERE user_id=?')->execute([$userId]);
     revokeAllUserRefreshTokens($pdo,$userId);
 
+    $pdo->commit();
     logger('info', 'AUTH', "User #{$userId} changed their password successfully.");
 
     echo json_encode(['success' => true, 'message' => 'Password changed successfully.']);
 
 } catch (PDOException $e) {
+    if ($pdo->inTransaction()) $pdo->rollBack();
     error_log("Change password error: " . $e->getMessage());
     http_response_code(500);
     echo json_encode(['success' => false, 'message' => 'An internal error occurred. Please try again.']);

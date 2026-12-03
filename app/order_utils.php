@@ -41,7 +41,7 @@ function completeOrder($orderId, $pdo) {
             SELECT oi.*, p.name as product_name, p.stock_quantity
             FROM order_items oi
             JOIN products p ON oi.product_id = p.id
-            WHERE oi.order_id = ?
+            WHERE oi.order_id = ? ORDER BY oi.product_id,oi.variant_id,oi.id
         ");
         $itemStmt->execute([$orderId]);
         $items = $itemStmt->fetchAll(PDO::FETCH_ASSOC);
@@ -69,6 +69,12 @@ function completeOrder($orderId, $pdo) {
             $updateStockStmt->execute([$item['quantity'], $item['product_id'], $item['quantity']]);
             if ($updateStockStmt->rowCount() === 0) {
                 throw new Exception("Insufficient stock for '{$item['product_name']}'. Requested: {$item['quantity']}, Available: {$currentStock}.");
+            }
+
+            if(!empty($item['variant_id'])) {
+                $v=$pdo->prepare('UPDATE product_variants SET stock_quantity=stock_quantity-? WHERE id=? AND product_id=? AND stock_quantity>=?');
+                $v->execute([$item['quantity'],$item['variant_id'],$item['product_id'],$item['quantity']]);
+                if($v->rowCount()!==1)throw new RuntimeException('Insufficient selected variant stock.');
             }
 
             // Low Stock Check

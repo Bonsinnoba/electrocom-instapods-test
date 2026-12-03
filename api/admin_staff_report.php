@@ -20,7 +20,8 @@ $userRole = null;
 if (!empty($dlToken)) {
     $tokenFile = __DIR__ . '/data/report_tokens.json';
     if (file_exists($tokenFile)) {
-        $tokens = json_decode(file_get_contents($tokenFile), true) ?: [];
+        $tokenHandle=fopen($tokenFile,'c+');if(!$tokenHandle||!flock($tokenHandle,LOCK_EX))throw new RuntimeException('Download token store unavailable');
+        $tokens = json_decode(stream_get_contents($tokenHandle), true) ?: [];
         $now = time();
         $activeTokens = [];
         foreach ($tokens as $t => $meta) {
@@ -39,7 +40,7 @@ if (!empty($dlToken)) {
 
             unset($activeTokens[$dlToken]); // Consume one-time token
         }
-        file_put_contents($tokenFile, json_encode($activeTokens, JSON_PRETTY_PRINT));
+        $json=json_encode($activeTokens,JSON_THROW_ON_ERROR);rewind($tokenHandle);if(!ftruncate($tokenHandle,0)||fwrite($tokenHandle,$json)!==strlen($json)||!fflush($tokenHandle))throw new RuntimeException('Download token store unavailable');flock($tokenHandle,LOCK_UN);fclose($tokenHandle);
     }
 } elseif (!empty($token)) {
     $userId=authenticate($pdo);

@@ -3,6 +3,9 @@
 require_once __DIR__ . '/../app/db.php';
 require_once __DIR__ . '/../app/cors_middleware.php';
 
+require_once __DIR__.'/../app/security.php';
+checkRateLimit($pdo,30,600,'order_tracking');
+$viewer=authenticate($pdo,false);
 header('Content-Type: application/json');
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET' || $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -22,6 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' || $_SERVER['REQUEST_METHOD'] === 'POST
         exit;
     }
 
+    if (!$viewer && preg_match('/^(?:ORD-)?[0-9]+$/i',(string)$orderIdStr)) {http_response_code(404);echo json_encode(['error'=>'Order not found or email does not match.']);exit;}
     // Usually orders are referenced directly or by ID if fallback
     $ref = $orderIdStr;
     $id = str_replace('ORD-', '', $orderIdStr);
@@ -29,7 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' || $_SERVER['REQUEST_METHOD'] === 'POST
     try {
         // Query order and verify email matches the user who placed it
         $stmt = $pdo->prepare("
-            SELECT o.id, o.payment_reference, o.order_number, o.total_amount, o.status, o.created_at, o.updated_at, o.shipping_address, o.payment_method, o.delivery_method, o.pickup_location_id, u.email, u.name as customer_name
+            SELECT o.user_id,o.id, o.payment_reference, o.order_number, o.total_amount, o.status, o.created_at, o.updated_at, o.shipping_address, o.payment_method, o.delivery_method, o.pickup_location_id, u.email, u.name as customer_name
             FROM orders o
             JOIN users u ON o.user_id = u.id
             WHERE (o.payment_reference = ? OR o.order_number = ? OR o.id = ?) AND u.email = ?
@@ -43,11 +47,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' || $_SERVER['REQUEST_METHOD'] === 'POST
             exit;
         }
 
+        if ($viewer && (int)$order['user_id']!==(int)$viewer) {http_response_code(404);echo json_encode(['error'=>'Order not found or email does not match.']);exit;}
+        unset($order['user_id']);
+        if(!$viewer)unset($order['shipping_address'],$order['email'],$order['customer_name']);
         $orderId = $order['id'];
 
         // Fetch order items
         $itemStmt = $pdo->prepare("
-            SELECT p.name, oi.quantity as qty, oi.price_at_purchase as price, p.image_url
+            SELECT p.name, oi.quantity as qty, oi.price_at_purchase as price, p.image_url,oi.variant_sku,oi.selected_color
             FROM order_items oi
             JOIN products p ON oi.product_id = p.id
             WHERE oi.order_id = ?

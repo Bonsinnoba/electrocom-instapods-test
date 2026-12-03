@@ -31,7 +31,7 @@ function quoteCheckoutCoupon(PDO $pdo, string $code, array $items): array
         $productStatement->execute([$item['id']]);
         $product = $productStatement->fetch(PDO::FETCH_ASSOC);
         if (!$product || ($product['status'] ?? '') !== 'active') throw new InvalidArgumentException('A selected product is unavailable.');
-        $lineTotal = getEffectivePrice($product) * $item['quantity'];
+        $lineTotal = checkoutLinePrice($pdo,$product,$item) * $item['quantity'];
         $subtotal += $lineTotal;
         if (!$restricted || in_array($item['id'], $productIds, true)
             || in_array(strtolower(trim($product['category'] ?? '')), $categories, true)) {

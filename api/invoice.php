@@ -318,7 +318,7 @@ try {
                             $subtotal = $item['quantity'] * $item['price_at_purchase'];
                         ?>
                             <tr>
-                                <td><strong><?= htmlspecialchars($item['product_name'] ?? 'Product') ?></strong></td>
+                                <td><strong><?= htmlspecialchars(($item['product_name'] ?? 'Product') . (!empty($item['variant_sku']) ? ' — '.$item['variant_sku'] : '') . (!empty($item['selected_color']) ? ' · '.$item['selected_color'] : '')) ?></strong></td>
                                 <td><?= htmlspecialchars($item['product_code'] ?? '—') ?></td>
                                 <td style="text-align: center;"><?= $item['quantity'] ?></td>
                                 <td style="text-align: right;">GHS <?= number_format($item['price_at_purchase'], 2) ?></td>

@@ -86,6 +86,11 @@ try {
     // Store new refresh token and revoke old one
     try {
         $pdo->beginTransaction();
+        $refreshLock=$pdo->prepare('SELECT is_revoked,expires_at FROM refresh_tokens WHERE token_hash=? FOR UPDATE');
+        $refreshLock->execute([hashRefreshToken($refreshToken)]);$freshToken=$refreshLock->fetch(PDO::FETCH_ASSOC);
+        if (!$freshToken || $freshToken['is_revoked'] || strtotime($freshToken['expires_at'].' UTC') <= time()) {
+            $pdo->rollBack();http_response_code(401);echo json_encode(['success'=>false,'message'=>'Session renewal already used.']);exit;
+        }
         if ($adminSid) {
             $lock=$pdo->prepare('SELECT refresh_hash,revoked_at,expires_at FROM admin_pin_sessions WHERE id=? FOR UPDATE');$lock->execute([$adminSid]);$fresh=$lock->fetch(PDO::FETCH_ASSOC);
             if (!$fresh || $fresh['revoked_at'] || !hash_equals($fresh['refresh_hash'],hash('sha256',$refreshToken)) || strtotime($fresh['expires_at'].' UTC')<=time()) { $pdo->rollBack();adminSessionError('ADMIN_SESSION_EXPIRED','Session renewal changed. Sign in again.',401); }

@@ -86,8 +86,10 @@ try {
         }
         // -----------------------------
 
-        checkRateLimit($pdo, 300, 60, 'global');
-        checkMaintenanceMode($pdo);
+        if (PHP_SAPI !== 'cli') {
+            checkRateLimit($pdo, 300, 60, 'global');
+            checkMaintenanceMode($pdo);
+        }
 
         // Include traffic monitor now that $pdo is ready
         if (file_exists(__DIR__ . '/traffic_monitor.php')) {
