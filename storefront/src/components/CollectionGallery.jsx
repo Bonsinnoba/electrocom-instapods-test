@@ -14,12 +14,20 @@ function GalleryVideo({ src, playing }) {
 
 export default function CollectionGallery({ slides, title = 'Explore the collection' }) {
   const [activeIndex, setActiveIndex] = useState(0);
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 1024px)').matches);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [hidden, setHidden] = useState(() => document.hidden);
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const indexFor = position => ((position % slides.length) + slides.length) % slides.length;
   const index = slides.length ? indexFor(activeIndex) : 0;
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 1024px)');
+    const update = () => setCompact(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -59,7 +67,7 @@ export default function CollectionGallery({ slides, title = 'Explore the collect
           const slideIndex = indexFor(position);
           const slide = slides[slideIndex];
           const active = offset === 0;
-          const accessible = Math.abs(offset) <= 2 && !offsets.some(other =>
+          const accessible = compact ? active : Math.abs(offset) <= 2 && !offsets.some(other =>
             Math.abs(other) <= 2 && indexFor(activeIndex + other) === slideIndex &&
             (Math.abs(other) < Math.abs(offset) || (Math.abs(other) === Math.abs(offset) && other > offset)));
           return (
