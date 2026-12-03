@@ -1,4 +1,5 @@
 import { secureStorage } from '../utils/secureStorage';
+import { sessionIntent, locallySignedOut } from '../utils/sessionIntent';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api';
 
@@ -195,10 +196,12 @@ const fetchWithRetry = async (url, options, maxRetries = 3, baseDelay = 1000) =>
  * Includes retry mechanism for network failures and server errors.
  */
 const apiFetch = async (url, options = {}, _isRetry = false) => {
+    const requestIntent = sessionIntent();
     const response = await fetchWithRetry(url, options, 3, 1000);
     
     // Check for HTTP 401 status
     if (response.status === 401) {
+        if (locallySignedOut() || requestIntent !== sessionIntent()) return response;
         if (!_isRetry) {
             // Try a silent refresh before treating this as a real session expiration.
             // The access token naturally expires every 15 minutes; a still-valid
@@ -325,29 +328,34 @@ export const loginUser = async (credentials) => {
  * token. Uses a raw fetch (not apiFetch) so a failed refresh doesn't trigger
  * apiFetch's own 401 handling and cause a loop.
  */
-export const refreshSession = async () => {
-    try {
-        const response = await fetch(`${API_BASE_URL}/refresh.php`, {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'X-App-ID': 'storefront' }
-        });
-
-        if (response.status === 401 || response.status === 403) {
-            return null;
-        }
-
-        const result = await response.json();
-        if (result.success && result.data?.access_token) {
-            secureStorage.setItem('token', result.data.access_token, 'shared');
-            return result.data.access_token;
-        }
+let refreshInFlight = null;
+export const refreshSession = () => {
+    if (locallySignedOut()) return Promise.resolve(null);
+    if (refreshInFlight) return refreshInFlight;
+    const intent = sessionIntent();
+    const previousToken = secureStorage.getItem('token', 'shared');
+    const renew = async () => {
+        if (locallySignedOut() || sessionIntent() !== intent) return null;
+        const currentToken = secureStorage.getItem('token', 'shared');
+        if (currentToken && currentToken !== previousToken) return currentToken;
+        try {
+            const response = await fetch(`${API_BASE_URL}/refresh.php`, {
+                method: 'POST', credentials: 'include', headers: { 'X-App-ID': 'storefront' }
+            });
+            if (!response.ok) return null;
+            const result = await response.json();
+            if (locallySignedOut() || sessionIntent() !== intent) return null;
+            if (result.success && result.data?.access_token) {
+                secureStorage.setItem('token', result.data.access_token, 'shared');
+                return result.data.access_token;
+            }
+        } catch { /* network failure does not create or restore a session */ }
         return null;
-    } catch (error) {
-        // Network error — don't treat as a hard failure, caller decides what to do
-        console.error('Session refresh failed (network error):', error);
-        return null;
-    }
+    };
+    refreshInFlight = (navigator.locks
+        ? navigator.locks.request('electrocom-storefront-refresh', renew)
+        : renew()).finally(() => { refreshInFlight = null; });
+    return refreshInFlight;
 };
 
 export const logoutUser = async (accessToken) => {

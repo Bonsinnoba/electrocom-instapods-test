@@ -1,6 +1,7 @@
 import { UserContext } from '../hooks/useUser';
 import React, { useState, useEffect, useRef, useCallback, startTransition } from 'react';
 import { logoutUser, checkUserStatus, refreshSession } from '../services/api';
+import { sessionIntent, locallySignedOut, changeSessionIntent, STORE_SIGNOUT_KEY } from '../utils/sessionIntent';
 import { secureStorage } from '../utils/secureStorage';
 import IdleWarningModal from '../components/IdleWarningModal';
 
@@ -37,6 +38,7 @@ const decodeJwtExp = (token) => {
 
 export const UserProvider = ({ children }) => {
   const [user, setUser] = useState(() => {
+    if (locallySignedOut()) return null;
     // Try to recover the last active user session from local storage safely
     let lastUserId;
     try {
@@ -48,6 +50,14 @@ export const UserProvider = ({ children }) => {
     }
     return lastUserId ? secureStorage.getItem('user', lastUserId) : null;
   });
+
+  useEffect(() => {
+    const syncSignout = (event) => {
+      if (event.key === STORE_SIGNOUT_KEY && event.newValue === '1') setUser(null);
+    };
+    window.addEventListener('storage', syncSignout);
+    return () => window.removeEventListener('storage', syncSignout);
+  }, []);
 
   const [idleWarning, setIdleWarning] = useState({ show: false, secondsLeft: 0 });
 
@@ -186,6 +196,7 @@ export const UserProvider = ({ children }) => {
   }, [user?.id]);
 
   const updateUser = (newData) => {
+    if (locallySignedOut()) return;
     setUser(prev => {
         if (!prev) return newData;
         return { ...prev, ...newData };
@@ -197,6 +208,8 @@ export const UserProvider = ({ children }) => {
    * This prevents accidental "merging" of data between different accounts.
    */
   const login = useCallback((userData, token = null) => {
+    if (token) changeSessionIntent(false);
+    else if (locallySignedOut()) return;
     // 1. Wipe any stale shared data first
     secureStorage.removeItem('user', 'shared');
     
@@ -227,6 +240,7 @@ export const UserProvider = ({ children }) => {
   }, []);
 
   const logout = useCallback(async () => {
+    changeSessionIntent(true);
     if (proactiveRefreshTimerRef.current) {
       clearTimeout(proactiveRefreshTimerRef.current);
       proactiveRefreshTimerRef.current = null;
@@ -278,7 +292,7 @@ export const UserProvider = ({ children }) => {
   // If a session cookie or shared token exists, we should validate it even when the local user object
   // is absent due to browser refresh or missing secure storage state.
   useEffect(() => {
-      if (hasCheckedStatus.current) return;
+      if (hasCheckedStatus.current || locallySignedOut()) return;
 
       const hasStoredToken = Boolean(secureStorage.getItem('token', 'shared'));
       let lastUserId = null;
@@ -293,7 +307,9 @@ export const UserProvider = ({ children }) => {
       if (!user && !hasStoredToken && !lastUserId) return;
 
       hasCheckedStatus.current = true;
+      const intent = sessionIntent();
       checkUserStatus().then(res => {
+          if (locallySignedOut() || sessionIntent() !== intent) return;
           if (res && res.success && res.data && res.data.user) {
               // Use the login helper to ensure storage is synced to the confirmed ID
               login(res.data.user);

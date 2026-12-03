@@ -26,7 +26,7 @@ try:
     if re.search(rb'(?im)^\s*(USE\s|CREATE\s+DATABASE|DROP\s+DATABASE)',dump):raise RuntimeError('Snapshot can switch database; refusing')
     if re.search(rb'`electrocom_staging`\s*\.',dump):raise RuntimeError('Snapshot contains qualified live database references; refusing')
     sql(f'CREATE DATABASE `{name}`');created=True
-    command(MYSQL+[name],dump)
+    command(MYSQL,f'USE `{name}`;\n'.encode()+dump)
     tables=sql(f'SHOW TABLES FROM `{name}`').splitlines()
     live=sql('SHOW TABLES FROM electrocom_staging').splitlines()
     if tables!=live:raise RuntimeError('Restored table inventory differs')
