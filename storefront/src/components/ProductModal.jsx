@@ -246,7 +246,7 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
 
         <div className="product-modal-content">
           {/* Left Column: Image & Actions */}
-          <div className="product-modal-image" style={{ minWidth: 0 }}>
+          <div className="product-modal-image" role="region" aria-label="Product image and purchase controls" tabIndex={0} style={{ minWidth: 0 }}>
             {/* Main Image View Area */}
             <div className="modal-gallery-layout">
               {/* Vertical Sidebar Thumbnails */}
@@ -291,10 +291,7 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
               </div>
             </div>
 
-          </div>
-
-          {/* Right Column: Info & Details */}
-          <div className="product-modal-details" style={{ scrollBehavior: 'smooth', minWidth: 0 }}>
+            <div className="store-product-purchase">
             <div className="store-product-meta-line"><span>{product.category || 'Components & tools'}</span>{product.product_code && <span>Part #{product.product_code}</span>}</div>
             <h2 className="product-title" style={{ marginBottom: '4px' }}>{product.name}</h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
@@ -573,9 +570,9 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                 </div>
               )}
             </div>
+            </div>
           </div>
-        </div>
-
+          <div className="product-modal-details" role="region" aria-label="Product information" tabIndex={0} style={{minWidth:0}}>
             <div className="product-info-tabs">
               <div className="store-product-reference">
               {(product.datasheet_url || product.directions) && (
@@ -837,6 +834,8 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                   </div>
                 </div>
               )}
+            </div>
+          </div>
         </div>
       </div>
     </div>

@@ -85,3 +85,31 @@
 .storefront-refresh .store-product-dialog .store-product-meta-line span { color: var(--store-muted) !important; }
 .storefront-refresh .store-product-dialog .store-product-stock span:first-child { color: var(--success) !important; }
 .storefront-refresh .store-product-dialog .store-product-stock span.unavailable { color: var(--danger) !important; }
+
+/* Keep purchasing available while the independent information pane scrolls. */
+@media(min-width:701px){
+ .storefront-refresh .store-product-dialog.product-modal{position:relative!important;inset:auto!important;transform:none!important;display:flex;flex-direction:column;height:min(880px,calc(100dvh - 48px))!important;max-height:calc(100dvh - 48px)!important;overflow:hidden!important;}
+ .storefront-refresh .store-product-dialog .product-modal-header{flex-shrink:0;}
+ .storefront-refresh .store-product-dialog .product-modal-content{flex:1;min-height:0;height:auto;overflow:hidden;align-items:stretch;gap:0;}
+ .storefront-refresh .store-product-dialog .product-modal-image{height:auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:20px 24px;gap:16px;border-right:1px solid var(--store-line);}
+ .storefront-refresh .store-product-dialog .modal-image-stage{height:clamp(120px,24dvh,220px);}
+ .storefront-refresh .store-product-dialog .product-modal-details{min-height:0;height:auto;overflow-y:auto;overscroll-behavior:contain;padding:8px 24px 24px;}
+ .storefront-refresh .store-product-dialog .product-info-tabs{display:block;padding:0;}
+}
+.storefront-refresh .store-product-purchase{display:flex;flex-direction:column;gap:12px;min-width:0;}
+.storefront-refresh .store-product-purchase .product-title{font-size:23px;}
+.storefront-refresh .store-product-purchase .modal-primary-actions{margin-top:0;margin-bottom:0;}
+.storefront-refresh .store-product-purchase .detail-section{margin-bottom:0;}
+@media(max-width:700px){
+ .storefront-refresh .store-product-dialog .product-modal-content{display:block;height:auto;overflow:visible;}
+ .storefront-refresh .store-product-dialog .product-modal-image{height:auto;overflow:visible;gap:20px;padding-bottom:20px;}
+ .storefront-refresh .store-product-dialog .product-modal-details{height:auto;overflow:visible;padding-top:0;}
+ .storefront-refresh .store-product-dialog .product-info-tabs{display:block;padding:0;}
+ .storefront-refresh .store-product-dialog .product-modal-header{position:sticky;top:0;z-index:2;background:var(--store-paper);}
+}
+
+@media(max-width:700px){
+ .storefront-refresh .store-product-dialog.product-modal{position:relative!important;inset:auto!important;transform:none!important;display:flex;flex-direction:column;height:auto!important;max-height:calc(100dvh - 24px)!important;overflow:hidden!important;}
+ .storefront-refresh .store-product-dialog .product-modal-header{flex-shrink:0;position:relative;}
+ .storefront-refresh .store-product-dialog .product-modal-content{flex:1;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain;padding-bottom:0;}
+}
