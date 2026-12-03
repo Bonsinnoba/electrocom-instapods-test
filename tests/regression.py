@@ -27,10 +27,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SECRET = b'test-only-' * 8
 
 
-def token(user=1, role='customer'):
+def token(user=1, role='customer', app=None):
     encode = lambda value: base64.urlsafe_b64encode(value).rstrip(b'=')
     body = b'.'.join(encode(json.dumps(v).encode()) for v in (
-        {'alg': 'HS256', 'typ': 'JWT'}, {'user_id': user, 'role': role, 'admin_sid': 'fixture-session-'+str(user) if user and user>=2 else None, 'exp': int(time.time()) + 600}))
+        {'alg': 'HS256', 'typ': 'JWT'}, {'user_id': user, 'role': role, 'admin_sid': 'fixture-session-'+str(user) if user and user>=2 and app!='storefront' else None, **({'session_app':app} if app else {}), 'exp': int(time.time()) + 600}))
     return (body + b'.' + encode(hmac.new(SECRET, body, hashlib.sha256).digest())).decode()
 
 
@@ -185,7 +185,7 @@ class Regression(unittest.TestCase):
 
 
     def tool_post(self,path,body,user=2):
-        status,text,_=self.request('/api/'+path,'POST',body,user=user,role={2:'super',3:'store_manager',4:'marketing',5:'accountant',6:'picker'}.get(user,'customer'))
+        status,text,_=self.request('/api/'+path,'POST',body,user=user,role={2:'super',3:'store_manager',4:'marketing',5:'accountant',6:'picker'}.get(user,'customer'),headers={'X-App-ID':'admin'} if path.startswith('get_notifications.php') else None)
         return status,json.loads(text)
 
     def catalog_payload(self,**changes):
@@ -1479,14 +1479,82 @@ class Regression(unittest.TestCase):
         self.assertEqual(self.tool_post('admin_chat.php?action=remove',{'message_id':mid,'expected_version':0,'reviewed':True,'reason':'Remove this test attachment','operation_key':uuid.uuid4().hex})[0],500)
         self.assertIsNone(self.sql('SELECT deleted_at FROM admin_messages WHERE id=?',(mid,))[0][0])
 
+    def scoped_request(self,path,method='GET',body=None,user=2,app='storefront',**headers):
+        role={1:'customer',2:'super',3:'store_manager',4:'marketing',5:'accountant',6:'picker'}.get(user,'customer')
+        return self.request(path,method,body,user=None,headers={'Authorization':'Bearer '+token(user,role,app),'X-App-ID':app,**headers})
+
+    def notification_scope_fixture(self):
+        self.sql("INSERT INTO notifications(id,user_id,title,message,type,audience,recipient_role) VALUES(101,2,'Own purchase','Customer order','order','customer',NULL),(102,2,'Operations need attention','Private operations','security','staff','super'),(103,2,'Staff campaign','Staff only','promo','staff','super'),(104,3,'Other user','Private manager','info','staff','store_manager'),(105,2,'Old picker work','Wrong role','info','staff','picker'),(106,2,'Unknown legacy','Ambiguous','info','unclassified',NULL),(107,1,'Customer promotion','Public offer','promo','customer',NULL)")
+
+    def test_notification_interfaces_isolate_list_counts_batch_and_all_mutations(self):
+        self.notification_scope_fixture()
+        status,text,_=self.scoped_request('/api/get_notifications.php');data=json.loads(text);self.assertEqual(status,200,data);self.assertEqual([n['id'] for n in data['data']],[101]);self.assertEqual(data['meta']['unread_count'],1)
+        status,text,_=self.scoped_request('/api/get_notifications.php',app='admin');data=json.loads(text);self.assertEqual(status,200,data);self.assertEqual([n['id'] for n in data['data']],[103,102]);self.assertEqual(data['meta']['unread_count'],2)
+        for app,expected in [('storefront',[101]),('admin',[103,102])]:
+            status,text,_=self.scoped_request('/api/batch.php','POST',{'resources':['notifications']},app=app);self.assertEqual(status,200,text);self.assertEqual([n['id'] for n in json.loads(text)['data']['notifications']],expected)
+        for action in ['mark_read','dismiss','restore','delete']:
+            self.assertEqual(self.scoped_request('/api/get_notifications.php?action='+action,'POST',{'id':102})[0],404)
+            self.assertEqual(self.scoped_request('/api/get_notifications.php?action='+action,'POST',{'id':101},app='admin')[0],404)
+            self.assertEqual(self.scoped_request('/api/get_notifications.php?action='+action,'POST',{'id':104},app='admin')[0],404)
+            self.assertEqual(self.scoped_request('/api/get_notifications.php?action='+action,'POST',{'id':105},app='admin')[0],404)
+        self.assertEqual(self.scoped_request('/api/get_notifications.php?action=mark_all_read','POST',{'through_id':999})[0],200)
+        self.assertEqual(self.sql('SELECT id FROM notifications WHERE is_read=1'),[(101,)])
+        self.assertEqual(self.scoped_request('/api/get_notifications.php?action=mark_all_read','POST',{'through_id':999},app='admin')[0],200)
+        self.assertEqual(self.sql('SELECT id FROM notifications WHERE is_read=1 ORDER BY id'),[(101,),(102,),(103,)])
+        self.assertEqual(self.scoped_request('/api/get_notifications.php?action=dismiss','POST',{'id':102},app='admin')[0],200)
+        archived=json.loads(self.scoped_request('/api/get_notifications.php?scope=archived',app='admin')[1]);self.assertEqual([n['id'] for n in archived['data']],[102])
+        self.assertEqual(json.loads(self.scoped_request('/api/get_notifications.php?scope=archived')[1])['data'],[])
+
+    def test_storefront_staff_token_cannot_escalate_via_headers_roles_or_refresh(self):
+        self.notification_scope_fixture()
+        self.assertEqual(self.scoped_request('/api/get_notifications.php?admin=true')[0],403)
+        self.assertEqual(self.scoped_request('/api/get_notifications.php',**{'X-App-ID':'admin'})[0],403)
+        self.assertEqual(self.scoped_request('/api/admin_catalog.php',**{'X-App-ID':'admin'})[0],403)
+        self.assertEqual(self.scoped_request('/api/batch.php','POST',{'resources':['users']},**{'X-App-ID':'admin'})[0],403)
+        self.assertEqual(self.scoped_request('/api/get_notifications.php',user=1,app='admin')[0],403)
+        self.sql("UPDATE admin_pin_sessions SET locked_at=CURRENT_TIMESTAMP WHERE user_id=2")
+        self.assertEqual(self.scoped_request('/api/get_notifications.php')[0],200)
+        self.assertEqual(self.scoped_request('/api/get_notifications.php',app='admin')[0],423)
+        self.sql("INSERT INTO notifications(user_id,title,message,type,audience,recipient_role) VALUES(6,'Assignment','Picker only','info','staff','picker')")
+        self.assertEqual(len(json.loads(self.scoped_request('/api/get_notifications.php',user=6,app='admin')[1])['data']),1)
+        self.sql("UPDATE users SET role='marketing' WHERE id=6")
+        self.assertEqual(json.loads(self.scoped_request('/api/get_notifications.php',user=6,app='admin')[1])['data'],[])
+
+    def test_staff_refresh_credentials_remain_bound_to_their_interface(self):
+        for column in ['ip_address VARCHAR(45)','user_agent TEXT','expires_at DATETIME','last_used_at DATETIME']:
+            self.sql('ALTER TABLE refresh_tokens ADD COLUMN '+column)
+        cookie='staff-storefront-only';digest=hashlib.sha256(cookie.encode()).hexdigest()
+        self.sql("INSERT INTO refresh_tokens(user_id,token_hash,expires_at,last_used_at) VALUES(2,?,datetime('now','+1 day'),datetime('now'))",(digest,))
+        self.assertEqual(self.request('/api/refresh.php','POST',user=None,headers={'Cookie':'ehub_admin_refresh_token='+cookie,'X-App-ID':'admin'})[0],401)
+        self.sql("UPDATE admin_pin_sessions SET locked_at=CURRENT_TIMESTAMP WHERE user_id=2")
+        status,text,headers=self.request('/api/refresh.php','POST',user=None,headers={'Cookie':'ehub_store_refresh_token='+cookie,'X-App-ID':'storefront'});self.assertEqual(status,200,text)
+        access=json.loads(text)['data']['access_token'];payload=json.loads(base64.urlsafe_b64decode(access.split('.')[1]+'='*(-len(access.split('.')[1])%4)))
+        self.assertEqual(payload['session_app'],'storefront');self.assertIsNone(payload['admin_sid'])
+        self.assertEqual(self.request('/api/get_notifications.php',user=None,headers={'Authorization':'Bearer '+access,'X-App-ID':'storefront'})[0],200)
+        self.assertEqual(self.request('/api/admin_catalog.php',user=None,headers={'Authorization':'Bearer '+access,'X-App-ID':'admin'})[0],403)
+        bound='staff-admin-only';digest=hashlib.sha256(bound.encode()).hexdigest();self.sql("INSERT INTO refresh_tokens(user_id,token_hash,expires_at,last_used_at) VALUES(2,?,datetime('now','+1 day'),datetime('now'))",(digest,))
+        self.sql('UPDATE admin_pin_sessions SET refresh_hash=? WHERE user_id=2',(digest,))
+        self.assertEqual(self.request('/api/refresh.php','POST',user=None,headers={'Cookie':'ehub_store_refresh_token='+bound,'X-App-ID':'storefront'})[0],401)
+        status,text,_=self.request('/api/refresh.php','POST',user=None,headers={'Cookie':'ehub_admin_refresh_token='+bound,'X-App-ID':'admin'});self.assertEqual(status,200,text)
+        payload=json.loads(text)['data']['access_token'].split('.')[1];payload=json.loads(base64.urlsafe_b64decode(payload+'='*(-len(payload)%4)));self.assertEqual(payload['session_app'],'admin');self.assertEqual(payload['admin_sid'],'fixture-session-2')
+
+    def test_notification_legacy_classification_is_idempotent_and_preserves_unread_and_unknown(self):
+        self.sql("INSERT INTO notifications(id,user_id,title,message,type,is_read) VALUES(1,2,'Operations need attention','Private operations','security',0),(2,2,'New Order Received','Other buyer order','order',1),(3,2,'Order Placed Successfully','Own buyer order','order',0),(4,2,'Unclassified staff info','Unknown','info',0),(5,2,'Old staff campaign','Ambiguous audience','promo',0),(6,1,'Offer','Customer promo','promo',0),(7,2,'Picking assignment','Old role','info',0)")
+        program="require $argv[1].'/app/notification_migration.php';require $argv[1].'/app/db.php';echo json_encode(classifyLegacyNotifications($pdo));"
+        def run():return subprocess.run([*self.php,'-d','extension=pdo_sqlite','-r',program,str(self.site)],capture_output=True,text=True,check=True).stdout
+        first=run();self.assertEqual(run(),first)
+        self.assertEqual(self.sql('SELECT id,audience,recipient_role,is_read FROM notifications ORDER BY id'),[(1,'staff','super',0),(2,'staff','super',1),(3,'customer',None,0),(4,'unclassified',None,0),(5,'unclassified',None,0),(6,'customer',None,0),(7,'staff','picker',0)])
+        self.assertEqual([n['id'] for n in json.loads(self.scoped_request('/api/get_notifications.php')[1])['data']],[3])
+        self.assertEqual([n['id'] for n in json.loads(self.scoped_request('/api/get_notifications.php',app='admin')[1])['data']],[2,1])
+
     def test_inbox_ownership_snapshot_and_dismissal(self):
-        self.sql("INSERT INTO notifications(id,user_id,title,message,type) VALUES(1,2,'First','Own alert','info'),(2,3,'Private','Other staff alert','system'),(3,2,'Later','After snapshot','promo')")
-        status,text,_=self.request('/api/get_notifications.php?admin=true',user=2,role='super');result=json.loads(text);self.assertEqual(status,200,result);self.assertEqual(result['meta']['unread_count'],2);self.assertEqual([n['id'] for n in result['data']],[3,1])
+        self.sql("INSERT INTO notifications(id,user_id,title,message,type,audience,recipient_role) VALUES(1,2,'First','Own alert','info','staff','super'),(2,3,'Private','Other staff alert','system','staff','store_manager'),(3,2,'Later','After snapshot','promo','staff','super')")
+        status,text,_=self.request('/api/get_notifications.php?admin=true',user=2,role='super',headers={'X-App-ID':'admin'});result=json.loads(text);self.assertEqual(status,200,result);self.assertEqual(result['meta']['unread_count'],2);self.assertEqual([n['id'] for n in result['data']],[3,1])
         self.assertEqual(self.tool_post('get_notifications.php?action=delete',{'id':2})[0],404)
         self.assertEqual(self.tool_post('get_notifications.php?action=mark_all_read',{'through_id':1})[0],200)
         self.assertEqual(self.sql('SELECT is_read FROM notifications WHERE id=3')[0][0],0)
         self.assertEqual(self.tool_post('get_notifications.php?action=dismiss',{'id':1})[0],200)
-        archived=json.loads(self.request('/api/get_notifications.php?scope=archived',user=2,role='super')[1]);self.assertEqual([n['id'] for n in archived['data']],[1])
+        archived=json.loads(self.request('/api/get_notifications.php?scope=archived',user=2,role='super',headers={'X-App-ID':'admin'})[1]);self.assertEqual([n['id'] for n in archived['data']],[1])
         self.assertEqual(self.tool_post('get_notifications.php?action=restore',{'id':1})[0],200);self.assertEqual(self.sql('SELECT COUNT(*) FROM notifications')[0][0],3)
         self.assertEqual(self.tool_post('get_notifications.php?action=mark_all_read',{})[0],400)
 

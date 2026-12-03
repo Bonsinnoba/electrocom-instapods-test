@@ -441,6 +441,7 @@ if (!function_exists('verifyReauthentication')) {
 if (!function_exists('authenticate')) {
     function authenticate(?PDO $pdo = null, bool $dieOnError = true)
     {
+        unset($GLOBALS['authenticated_user_id'],$GLOBALS['authenticated_app'],$GLOBALS['authenticated_account_role']);
         $pdo = $pdo ?? ($GLOBALS['pdo'] ?? null);
         $token = null;
         $headers = function_exists('getallheaders') ? getallheaders() : [];
@@ -591,7 +592,8 @@ if (!function_exists('authenticate')) {
             }
         }
 
-        if ($userId && $pdo && isset($user) && ($user['role'] !== 'customer' || !empty($payload['admin_sid']))) {
+        if (isset($payload['session_app']) && !in_array($payload['session_app'],['storefront','admin'],true)) { if($dieOnError)sendResponse(false,'Invalid session context.',null,401);return null; }
+        if ($userId && $pdo && isset($user) && (($user['role'] !== 'customer' && ($payload['session_app']??null)!=='storefront') || !empty($payload['admin_sid']))) {
             require_once __DIR__ . '/admin_pin_sessions.php';
             if (adminInterfaceRole($user['role']) || !empty($payload['admin_sid'])) {
                 $pinEndpoint = realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === realpath(dirname(__DIR__) . '/api/admin_pin.php');
@@ -599,6 +601,10 @@ if (!function_exists('authenticate')) {
                 $GLOBALS['admin_pin_session'] = $session;
             }
         }
+        $GLOBALS['authenticated_user_id']=(int)$userId;
+        $GLOBALS['authenticated_app']=$payload['session_app']??(!empty($payload['admin_sid'])?'admin':'storefront');
+        $GLOBALS['authenticated_account_role']=$user['role']??$role;
+        if($GLOBALS['authenticated_app']==='storefront' && preg_match('/^(admin_|super_|pos_)/',basename($_SERVER['SCRIPT_FILENAME']??''))){if($dieOnError)sendResponse(false,'Use a staff-interface session for this action.',null,403);return null;}
         return $userId;
     }
 }
@@ -643,6 +649,7 @@ if (!function_exists('getUserRole')) {
             echo json_encode(['success' => false, 'message' => 'Your account is not active.']);
             exit;
         }
+        if(($GLOBALS['authenticated_user_id']??null)===$userId && ($GLOBALS['authenticated_app']??null)==='storefront')return 'customer';
         return $row['role'];
     }
 }
@@ -1237,7 +1244,7 @@ if (!function_exists('revokeAllUserRefreshTokens')) {
  * Used for API requests, stored in memory only
  */
 if (!function_exists('generateAccessToken')) {
-    function generateAccessToken(int $userId, string $role = 'customer', ?string $adminSid = null)
+    function generateAccessToken(int $userId, string $role = 'customer', ?string $adminSid = null, ?string $sessionApp = null)
     {
         $config = $GLOBALS['config'] ?? require_once 'config.php';
         $secret = $config['JWT_SECRET'];
@@ -1250,6 +1257,7 @@ if (!function_exists('generateAccessToken')) {
             'exp' => time() + (60 * 15), // 15 minutes
             'iat' => time(),
             'admin_sid' => $adminSid,
+            'session_app' => $sessionApp ?? ($adminSid ? 'admin' : 'storefront'),
             'type' => 'access'
         ]);
         $b64Header = str_replace(['+', '/', '='], ['-', '_', ''], base64_encode($header));

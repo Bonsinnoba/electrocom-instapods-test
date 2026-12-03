@@ -57,7 +57,7 @@ function completeOrder($orderId, $pdo) {
 
         // 4. Update Global Stock (for storefront availability)
         $updateStockStmt = $pdo->prepare("UPDATE products SET stock_quantity = stock_quantity - ? WHERE id = ? AND stock_quantity >= ?");
-        $adminNotifyStmt = $pdo->prepare("INSERT INTO notifications (user_id, title, message, type) SELECT id, ?, ?, 'info' FROM users WHERE role = 'store_manager' OR role = 'super'");
+        $adminNotifyStmt = $pdo->prepare("INSERT INTO notifications(user_id,title,message,type,audience,recipient_role) SELECT id, ?, ?, 'info','staff',role FROM users WHERE role = 'store_manager' OR role = 'super'");
 
         foreach ($items as $item) {
             if ((int)$item['quantity'] <= 0) throw new RuntimeException('Invalid stored order quantity.');
@@ -95,10 +95,10 @@ function completeOrder($orderId, $pdo) {
         // 7. In-App Notifications
         $paymentRef = $order['payment_reference'] ?: $order['order_number'] ?: "ORD-{$orderId}";
         
-        $pdo->prepare("INSERT INTO notifications (user_id, title, message, type) VALUES (?, ?, ?, 'order')")
+        $pdo->prepare("INSERT INTO notifications (user_id, title, message, type,audience) VALUES (?, ?, ?, 'order','customer')")
             ->execute([$order['user_id'], "Order Placed Successfully", "Your order {$paymentRef} has been received and is being processed."]);
 
-        $pdo->prepare("INSERT INTO notifications (user_id, title, message, type) SELECT id, ?, ?, 'order' FROM users WHERE role IN ('store_manager', 'super')")
+        $pdo->prepare("INSERT INTO notifications(user_id,title,message,type,audience,recipient_role) SELECT id, ?, ?, 'order','staff',role FROM users WHERE role IN ('store_manager', 'super')")
             ->execute(["New Order Received", "Order {$paymentRef} has been placed by {$order['user_name']} for GH\xc2\xa2 {$order['total_amount']}."]);
 
         // 7b. Award new Loyalty Points (1 point per GHS 10 spent)

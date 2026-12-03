@@ -94,7 +94,7 @@ try {
         $ids[] = (int) $pdo->lastInsertId();
     }
     $pdo->prepare(
-        "INSERT INTO notifications(user_id,title,message,type) SELECT id,'Return request received',?,'info' FROM users WHERE role IN ('super','store_manager')",
+        "INSERT INTO notifications(user_id,title,message,type,audience,recipient_role) SELECT id,'Return request received',?,'info','staff',role FROM users WHERE role IN ('super','store_manager')",
     )->execute([
         "A customer requested a return for ORD-" .
         $orderId .

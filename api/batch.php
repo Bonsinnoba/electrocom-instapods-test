@@ -12,6 +12,7 @@ require __DIR__ . '/../app/cache.php';
 require __DIR__ . '/../app/cors_middleware.php';
 require __DIR__ . '/../app/security.php';
 require_once __DIR__ . '/../app/batch_access.php';
+require_once __DIR__ . '/../app/notification_scope.php';
 header('Content-Type: application/json');
 
 $body = json_decode(file_get_contents('php://input'), true);
@@ -132,8 +133,9 @@ if (in_array('notifications', $requestedResources)) {
     try {
         $userId = authenticate($pdo, false);
         if ($userId) {
-            $stmt = $pdo->prepare("SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 20");
-            $stmt->execute([$userId]);
+            [$scopeWhere,$scopeArgs]=notificationPredicate(notificationScope($pdo,$userId));
+            $stmt = $pdo->prepare("SELECT id,title,message,type,is_read,created_at FROM notifications WHERE user_id=? AND $scopeWhere AND dismissed_at IS NULL ORDER BY id DESC LIMIT 20");
+            $stmt->execute(array_merge([$userId],$scopeArgs));
             $notifications = $stmt->fetchAll();
             $response['data']['notifications'] = $notifications;
         } else {

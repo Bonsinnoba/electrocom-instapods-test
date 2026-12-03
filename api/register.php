@@ -109,7 +109,7 @@ try {
 
     // Create a welcome notification
     $bn = eh_brand_site_name();
-    $welcomeStmt = $pdo->prepare("INSERT INTO notifications (user_id, title, message, type) VALUES (?, ?, ?, 'info')");
+    $welcomeStmt = $pdo->prepare("INSERT INTO notifications (user_id, title, message, type,audience) VALUES (?, ?, ?, 'info','customer')");
     $welcomeStmt->execute([$userId, "Welcome to {$bn}!", 'We are excited to have you here. Start exploring our catalog!']);
 
     echo json_encode([

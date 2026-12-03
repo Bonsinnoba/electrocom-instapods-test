@@ -127,11 +127,13 @@ try {
         foreach ($target["routes"] as $channel => $recipient) {
             if ($channel === "in_app") {
                 $pdo->prepare(
-                    "INSERT INTO notifications (user_id,title,message,type) VALUES (?,?,?,'promo')",
+                    "INSERT INTO notifications (user_id,title,message,type,audience,recipient_role) VALUES (?,?,?,'promo',?,?)",
                 )->execute([
                     $target["id"],
                     $payload["title"],
                     $payload["message"],
+                    $target["role"] === "customer" ? "customer" : "staff",
+                    $target["role"] === "customer" ? null : $target["role"],
                 ]);
             } else {
                 $text =

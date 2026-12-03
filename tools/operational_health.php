@@ -24,8 +24,8 @@ foreach (
         : ["status" => "missing"];
     if (
         !$s ||
-        !in_array($s["status"], ["ok", "paused_configuration"], true) ||
-        time() - strtotime($s["finished_at"] ?? "1970-01-01") > $maxAge
+        !in_array($s["status"], ["ok", "paused_configuration", "running"], true) ||
+        time() - strtotime(($s["status"] === "running" ? ($s["started_at"] ?? null) : ($s["finished_at"] ?? null)) ?? "1970-01-01") > $maxAge
     ) {
         $issues[] = "$job worker missing, stale or failed";
     }
@@ -81,7 +81,7 @@ if ($issues && in_array("--notify", $argv, true)) {
     $throttle = $root . "/api/data/operational_alert_at";
     if (!is_file($throttle) || time() - filemtime($throttle) > 3600) {
         $q = $pdo->prepare(
-            "INSERT INTO notifications(user_id,title,message,type) SELECT id,'Operations need attention',?,'security' FROM users WHERE role='super' AND status='Active'",
+            "INSERT INTO notifications(user_id,title,message,type,audience,recipient_role) SELECT id,'Operations need attention',?,'security','staff',role FROM users WHERE role='super' AND status='Active'",
         );
         $q->execute([implode("; ", $issues)]);
         file_put_contents($throttle, gmdate("c"));

@@ -166,7 +166,7 @@ try {
             } else {
                 $custMessage = "We didn't hear back about the unavailable item in {$orderRef}. Our team is reviewing your order manually and will be in touch shortly.";
             }
-            $pdo->prepare("INSERT INTO notifications (user_id, title, message, type) VALUES (?, 'Order Update', ?, 'order')")
+            $pdo->prepare("INSERT INTO notifications (user_id, title, message, type,audience) VALUES (?, 'Order Update', ?, 'order','customer')")
                 ->execute([(int)$order['user_id'], $custMessage]);
             if (!empty($cust['email'])) {
                 $notifier->queueNotification('email', $cust['email'], $custMessage, "Update on your order {$orderRef}");
@@ -177,9 +177,9 @@ try {
             $staffStmt = $pdo->query("SELECT id FROM users WHERE role IN ('super','store_manager') AND status = 'active'");
             $staffIds = $staffStmt->fetchAll(PDO::FETCH_COLUMN) ?: [];
             if (!empty($staffIds)) {
-                $staffNotif = $pdo->prepare("INSERT INTO notifications (user_id, title, message, type) VALUES (?, 'Refund Needed: Missing-Item Confirmation Expired', ?, 'system')");
+                $staffNotif = $pdo->prepare("INSERT INTO notifications (user_id, title, message, type,audience,recipient_role) VALUES (?, 'Refund Needed: Missing-Item Confirmation Expired', ?, 'system','staff',(SELECT role FROM users WHERE id=?))");
                 foreach ($staffIds as $sid) {
-                    $staffNotif->execute([(int)$sid, $staffMessage]);
+                    $staffNotif->execute([(int)$sid, $staffMessage,(int)$sid]);
                 }
             }
 

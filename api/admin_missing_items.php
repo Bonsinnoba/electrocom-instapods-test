@@ -84,7 +84,7 @@ try {
                 ]),
             ]);
             $pdo->prepare(
-                "INSERT INTO notifications(user_id,title,message,type) VALUES (?,'Order action required',?,'order')",
+                "INSERT INTO notifications(user_id,title,message,type,audience) VALUES (?,'Order action required',?,'order','customer')",
             )->execute([
                 $order["user_id"],
                 "An item in ORD-" .

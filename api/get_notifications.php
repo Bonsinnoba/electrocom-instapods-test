@@ -2,22 +2,20 @@
 require_once __DIR__ . "/../app/cors_middleware.php";
 require_once __DIR__ . "/../app/db.php";
 require_once __DIR__ . "/../app/security.php";
+require_once __DIR__."/../app/notification_scope.php";
 header("Content-Type: application/json");
 header("Cache-Control: no-store");
 $actor = authenticate($pdo);
-$role = getUserRole($actor, $pdo);
-$staff = in_array($role, RBAC_ALL_ADMINS, true);
+$scope=notificationScope($pdo,$actor);
+[$audienceWhere,$audienceArgs]=notificationPredicate($scope);
 try {
     if ($_SERVER["REQUEST_METHOD"] === "GET") {
         $page = max(1, min(100000, (int) ($_GET["page"] ?? 1)));
-        $archived = $staff && ($_GET["scope"] ?? "") === "archived";
-        $args = [$actor];
+        $archived = ($_GET["scope"] ?? "") === "archived";
+        $args = array_merge([$actor],$audienceArgs);
         $where =
-            "user_id=? AND dismissed_at IS " .
+            "user_id=? AND $audienceWhere AND dismissed_at IS " .
             ($archived ? "NOT NULL" : "NULL");
-        if (!$staff) {
-            $where .= " AND type IN ('order','promo','info')";
-        }
         $q = substr(trim((string) ($_GET["q"] ?? "")), 0, 150);
         if ($q !== "") {
             $where .= " AND (title LIKE ? OR message LIKE ?)";
@@ -49,10 +47,9 @@ try {
         $stmt->execute($args);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         $stmt = $pdo->prepare(
-            "SELECT COUNT(*) FROM notifications WHERE user_id=? AND dismissed_at IS NULL AND is_read=0" .
-                ($staff ? "" : " AND type IN ('order','promo','info')"),
+            "SELECT COUNT(*) FROM notifications WHERE user_id=? AND $audienceWhere AND dismissed_at IS NULL AND is_read=0",
         );
-        $stmt->execute([$actor]);
+        $stmt->execute(array_merge([$actor],$audienceArgs));
         $unread = (int) $stmt->fetchColumn();
         echo json_encode([
             "success" => true,
@@ -82,8 +79,8 @@ try {
             );
         }
         $pdo->prepare(
-            "UPDATE notifications SET is_read=1 WHERE user_id=? AND id<=? AND dismissed_at IS NULL",
-        )->execute([$actor, $through]);
+            "UPDATE notifications SET is_read=1 WHERE user_id=? AND id<=? AND $audienceWhere AND dismissed_at IS NULL",
+        )->execute(array_merge([$actor,$through],$audienceArgs));
         sendResponse(
             true,
             "Notifications through the reviewed snapshot marked read.",
@@ -99,9 +96,9 @@ try {
         sendResponse(false, "Notification ID required.", null, 400);
     }
     $stmt = $pdo->prepare(
-        "SELECT id FROM notifications WHERE id=? AND user_id=?",
+        "SELECT id FROM notifications WHERE id=? AND user_id=? AND $audienceWhere",
     );
-    $stmt->execute([$id, $actor]);
+    $stmt->execute(array_merge([$id,$actor],$audienceArgs));
     if (!$stmt->fetchColumn()) {
         sendResponse(false, "Notification not found in your inbox.", null, 404);
     }
@@ -112,8 +109,8 @@ try {
                 ? "dismissed_at=NULL"
                 : "dismissed_at=UTC_TIMESTAMP()");
     $pdo->prepare(
-        "UPDATE notifications SET " . $set . " WHERE id=? AND user_id=?",
-    )->execute([$id, $actor]);
+        "UPDATE notifications SET " . $set . " WHERE id=? AND user_id=? AND $audienceWhere",
+    )->execute(array_merge([$id,$actor],$audienceArgs));
     sendResponse(
         true,
         $action === "mark_read"

@@ -17,7 +17,7 @@ try {
     // Fetch order
     $roleStmt = $pdo->prepare("SELECT role FROM users WHERE id = ?");
     $roleStmt->execute([$userId]);
-    $userRole = $roleStmt->fetchColumn();
+    $userRole = getUserRole($userId,$pdo);
     $isAdmin = in_array($userRole, ['store_manager', 'super', 'accountant']);
 
     if ($isAdmin) {

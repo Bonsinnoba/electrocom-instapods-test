@@ -133,8 +133,8 @@ try {
                 
                 // Real-time Admin Alert
                 try {
-                    $stmt = $pdo->prepare("INSERT INTO notifications (user_id, title, message, type) 
-                                           SELECT id, ?, ?, 'error' FROM users WHERE role IN ('store_manager', 'super')");
+                    $stmt = $pdo->prepare("INSERT INTO notifications(user_id,title,message,type,audience,recipient_role)
+                                           SELECT id, ?, ?, 'error','staff',role FROM users WHERE role IN ('store_manager', 'super')");
                     $stmt->execute([
                         "Security Alert: Account Locked", 
                         "User account {$user['email']} has been locked for {$lockoutMins} minutes due to excessive failed attempts."
@@ -247,6 +247,9 @@ try {
     $headers = function_exists('getallheaders') ? getallheaders() : [];
     $appId = $headers['X-App-ID'] ?? $headers['x-app-id'] ?? ($data['app_source'] ?? 'storefront');
     $cookieName = ($appId === 'admin') ? 'ehub_admin_refresh_token' : 'ehub_store_refresh_token';
+    if(!in_array($appId,['admin','storefront'],true))sendResponse(false,'Invalid application.',null,400);
+    if($appId==='admin'&&!in_array($user['role'],RBAC_ALL_ADMINS,true))sendResponse(false,'Staff access is required.',null,403);
+    $accessToken=generateAccessToken((int)$user['id'],$user['role'],null,$appId);
 
     // Get device info for refresh token storage
     $deviceFingerprint = null;
@@ -270,9 +273,9 @@ try {
     $adminSession = null;
     $pdo->beginTransaction();
     storeRefreshToken($pdo, $user['id'], $refreshToken, $deviceFingerprint, $ipAddress, $userAgent);
-    if (adminInterfaceRole($user['role'])) {
+    if ($appId==='admin' && adminInterfaceRole($user['role'])) {
         $adminSid = createAdminPinSession($pdo,(int)$user['id'],$refreshToken);
-        $accessToken = generateAccessToken((int)$user['id'],$user['role'],$adminSid);
+        $accessToken = generateAccessToken((int)$user['id'],$user['role'],$adminSid,$appId);
         $adminSession = adminPinSessionView(readAdminPinSession($pdo,(int)$user['id'],$adminSid,true));
     }
     $pdo->commit();

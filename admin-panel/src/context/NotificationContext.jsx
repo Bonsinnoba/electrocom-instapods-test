@@ -14,8 +14,8 @@ const NotificationContext = createContext();
 export const useNotifications = () => useContext(NotificationContext);
 export function NotificationProvider({ children }) {
   const { user, isAuthenticated, pinSession } = useAuth(),
-    owner = user?.id ?? null,
-    unlocked = pinSession?.state === "unlocked";
+    unlocked = pinSession?.state === "unlocked",
+    owner = isAuthenticated && unlocked && user ? `staff:${user.id}:${user.role}` : null;
   const [snapshot, setSnapshot] = useState({
       owner: null,
       items: [],
@@ -66,8 +66,9 @@ export function NotificationProvider({ children }) {
       });
       setError("");
     } catch (e) {
-      if (run === generation.current && ownerRef.current === owner)
-        setError(e.message);
+      if (run === generation.current && ownerRef.current === owner) {
+        setSnapshot({owner,items:[],unread:0});setError(e.message);
+      }
     }
   }, [owner, isAuthenticated, unlocked]);
   useEffect(() => {

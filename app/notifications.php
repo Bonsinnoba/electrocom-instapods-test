@@ -238,8 +238,8 @@ class NotificationService
         }
 
         try {
-            $stmt = $pdo->prepare("INSERT INTO notifications (user_id, title, message, type) 
-                                   SELECT id, ?, ?, ? FROM users WHERE role IN ('store_manager', 'super')");
+            $stmt = $pdo->prepare("INSERT INTO notifications(user_id,title,message,type,audience,recipient_role)
+                                   SELECT id, ?, ?, ?,'staff',role FROM users WHERE role IN ('store_manager', 'super')");
             return $stmt->execute([$title, $message, $type]);
         } catch (Exception $e) {
             logger('error', 'SYSTEM', "Failed to log admin notification: " . $e->getMessage());

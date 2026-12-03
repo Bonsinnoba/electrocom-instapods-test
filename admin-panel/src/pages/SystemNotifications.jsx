@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { adminToolRequest } from "../services/api";
+import { useAuth } from "../context/AuthContext";
 import { useNotifications } from "../context/NotificationContext";
 import {
   ToolHeading,
@@ -12,8 +13,10 @@ import {
   Pagination,
 } from "../components/tools/ToolUI";
 export default function SystemNotifications() {
-  const { refresh: refreshHeader } = useNotifications();
-  const [data, setData] = useState(null),
+  const { refresh: refreshHeader, error: inboxAccessError } = useNotifications();
+  const {user,pinSession}=useAuth();
+  const owner=user && pinSession?.state==='unlocked' ? `staff:${user.id}:${user.role}` : null;
+  const [storedData, setData] = useState(null),
     [scope, setScope] = useState("inbox"),
     [type, setType] = useState(""),
     [q, setQ] = useState(""),
@@ -22,9 +25,11 @@ export default function SystemNotifications() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
+  const data=owner && !inboxAccessError && storedData?.owner===owner ? storedData : null;
   const generation = useRef(0);
   const load = useCallback(async () => {
     const run = ++generation.current;
+    if(!owner){setData(null);setLoading(false);return;}
     setLoading(true);
     setData(null);
     try {
@@ -33,7 +38,7 @@ export default function SystemNotifications() {
           new URLSearchParams({ admin: "true", scope, type, q, page }),
       );
       if (run === generation.current) {
-        setData(result);
+        setData({...result,owner});
         setError("");
       }
     } catch (e) {
@@ -41,7 +46,7 @@ export default function SystemNotifications() {
     } finally {
       if (run === generation.current) setLoading(false);
     }
-  }, [scope, type, q, page]);
+  }, [scope, type, q, page, owner]);
   useEffect(() => {
     const ref = generation,
       timer = setTimeout(load, 200);

@@ -33,8 +33,8 @@ function notifySupers($pdo, $title, $message)
 {
     try {
         $stmt = $pdo->prepare("
-            INSERT INTO notifications (user_id, title, message, type)
-            SELECT id, ?, ?, 'security' FROM users WHERE role = 'super'
+            INSERT INTO notifications(user_id,title,message,type,audience,recipient_role)
+            SELECT id, ?, ?, 'security','staff',role FROM users WHERE role = 'super'
         ");
         $stmt->execute([$title, $message]);
     } catch (Exception $e) {

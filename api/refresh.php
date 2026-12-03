@@ -15,6 +15,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 $headers = function_exists('getallheaders') ? getallheaders() : [];
 $appId = $headers['X-App-ID'] ?? $headers['x-app-id'] ?? 'storefront';
+if(!in_array($appId,['admin','storefront'],true))sendResponse(false,'Invalid application.',null,400);
 $cookieName = ($appId === 'admin') ? 'ehub_admin_refresh_token' : 'ehub_store_refresh_token';
 
 // Get refresh token from cookie — prefer the new app-specific cookie, but fall
@@ -63,13 +64,13 @@ try {
     
     require_once __DIR__ . '/../app/admin_pin_sessions.php';
     $adminSession = null;$adminSid = null;
-    if (adminInterfaceRole($user['role'])) {
-        $stmt=$pdo->prepare('SELECT id FROM admin_pin_sessions WHERE refresh_hash=? AND user_id=?');
-        $stmt->execute([hash('sha256',$refreshToken),$userId]);$adminSid=$stmt->fetchColumn();
-        $adminSession=readAdminPinSession($pdo,$userId,$adminSid?:null,true);
-    }
+    $bound=$pdo->prepare('SELECT id FROM admin_pin_sessions WHERE refresh_hash=? AND user_id=?');$bound->execute([hash('sha256',$refreshToken),$userId]);$boundSid=$bound->fetchColumn();
+    if($appId==='admin'){
+        if(!adminInterfaceRole($user['role']))sendResponse(false,'Staff access is required.',null,403);
+        $adminSid=$boundSid?:null;$adminSession=readAdminPinSession($pdo,$userId,$adminSid,true);
+    }elseif($boundSid){sendResponse(false,'Sign in to the storefront separately to renew this session.',null,401);}
     // Generate new access token (15 minutes)
-    $newAccessToken = generateAccessToken($user['id'], $user['role'], $adminSid);
+    $newAccessToken = generateAccessToken($user['id'], $user['role'], $adminSid,$appId);
     
     // Optional: Rotate refresh token (generate new one, revoke old)
     // This is a security best practice - if a refresh token is stolen, it can only be used once

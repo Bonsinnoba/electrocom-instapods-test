@@ -108,7 +108,7 @@ function pickingOffer(
         $shift["id"],
     ]);
     $pdo->prepare(
-        "INSERT INTO notifications(user_id,title,message,type) VALUES(?,'Picking assignment',?,'info')",
+        "INSERT INTO notifications(user_id,title,message,type,audience,recipient_role) VALUES(?,'Picking assignment',?,'info','staff','picker')",
     )->execute([
         $shift["user_id"],
         "Order #" .
@@ -309,7 +309,7 @@ function pickingNotify(
     $st->execute([$order, $title, $message]);
     if (!$st->fetchColumn()) {
         $pdo->prepare(
-            "INSERT INTO notifications(user_id,title,message,type) SELECT user_id,?,?,'order' FROM orders WHERE id=? AND user_id IS NOT NULL",
+            "INSERT INTO notifications(user_id,title,message,type,audience) SELECT user_id,?,?,'order','customer' FROM orders WHERE id=? AND user_id IS NOT NULL",
         )->execute([$title, $message, $order]);
     }
 }

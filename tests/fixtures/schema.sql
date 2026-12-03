@@ -8,7 +8,7 @@ CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, orde
 CREATE TABLE order_items (id INTEGER PRIMARY KEY, order_id INTEGER, product_id INTEGER, quantity INTEGER, price_at_purchase NUMERIC, variant_id INTEGER,variant_sku VARCHAR(255),selected_attributes TEXT,selected_color VARCHAR(80));
 CREATE TABLE order_status_logs (id INTEGER PRIMARY KEY, order_id INTEGER, status_key TEXT, message TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE order_idempotency (id INTEGER PRIMARY KEY, user_id INTEGER, idempotency_key TEXT, status TEXT, order_id INTEGER, payment_reference TEXT, response_json TEXT, UNIQUE(user_id, idempotency_key));
-CREATE TABLE notifications (id INTEGER PRIMARY KEY, user_id INTEGER, title TEXT, message TEXT, type TEXT, is_read INTEGER DEFAULT 0, dismissed_at DATETIME NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE notifications (audience VARCHAR(16) NOT NULL DEFAULT 'unclassified',recipient_role VARCHAR(32) NULL,id INTEGER PRIMARY KEY, user_id INTEGER, title TEXT, message TEXT, type TEXT, is_read INTEGER DEFAULT 0, dismissed_at DATETIME NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE coupons (id INTEGER PRIMARY KEY,admin_version INTEGER DEFAULT 0,auth_version INTEGER NOT NULL DEFAULT 0, code TEXT UNIQUE, discount_type TEXT DEFAULT 'fixed', discount_value NUMERIC DEFAULT 0, min_spend NUMERIC DEFAULT 0, max_uses INTEGER NULL, valid_until TEXT NULL, is_active INTEGER DEFAULT 1, current_uses INTEGER DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE coupon_products (id INTEGER PRIMARY KEY, coupon_id INTEGER, product_id INTEGER);
 CREATE TABLE coupon_categories (id INTEGER PRIMARY KEY, coupon_id INTEGER, category TEXT);

@@ -13,6 +13,8 @@ export const NotificationProvider = ({ children }) => {
 
   const [notificationState, setNotificationState] = useState({ owner: null, items: [] });
   const owner = user?.id ?? null;
+  const currentOwner = useRef(owner); currentOwner.current = owner;
+  const generation = useRef(0);
   const notifications = useMemo(() => notificationState.owner === owner ? notificationState.items : [], [notificationState, owner]);
   const setNotifications = useCallback(update => {
     setNotificationState(previous => ({
@@ -43,6 +45,7 @@ export const NotificationProvider = ({ children }) => {
       pollingIntervalRef.current = null;
     }
     isPollingActiveRef.current = false;
+    generation.current++;
   }, []);
 
   const fetchServerNotifications = useCallback(async () => {
@@ -52,6 +55,7 @@ export const NotificationProvider = ({ children }) => {
     }
     if (!isPollingActiveRef.current) return;
 
+    const run=++generation.current; const expectedOwner=owner;
     try {
       const token = secureStorage.getItem('token', 'shared');
       const response = await fetch(`${API_BASE_URL}/get_notifications.php`, {
@@ -62,13 +66,15 @@ export const NotificationProvider = ({ children }) => {
         }
       });
 
+      if(run!==generation.current || currentOwner.current!==expectedOwner)return;
       // A session refresh may be in flight; try again on the next bounded poll.
-      if (response.status === 401) {
+      if ([401,403,423].includes(response.status)) {
         setNotifications([]);
         return;
       }
 
       const result = await response.json();
+      if(run!==generation.current || currentOwner.current!==expectedOwner)return;
       if (result.success) {
         // Map server notifications to local format
         const mapped = result.data.map(n => ({
@@ -85,7 +91,7 @@ export const NotificationProvider = ({ children }) => {
       console.error("Failed to fetch notifications", error);
       // Keep the bounded 30-second subscription alive after transient outages.
     }
-  }, [user, stopPolling, setNotifications]);
+  }, [user, owner, stopPolling, setNotifications]);
 
   useEffect(() => {
     if (user) {

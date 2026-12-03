@@ -166,7 +166,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->execute([$userId]);
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
         
-        if (!$user || !in_array($user['role'], ['super', 'store_manager'])) {
+        if (!$user || !in_array(getUserRole($userId,$pdo), ['super', 'store_manager'])) {
             http_response_code(403);
             echo json_encode(['success' => false, 'message' => 'Forbidden: Only authorized staff can update inventory.']);
             exit;

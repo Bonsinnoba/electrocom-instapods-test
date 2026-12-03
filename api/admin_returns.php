@@ -183,7 +183,7 @@ try {
     }
     if ($action !== "create" && !empty($order["user_id"])) {
         $pdo->prepare(
-            "INSERT INTO notifications(user_id,title,message,type) VALUES (?,'Return request update',?,'info')",
+            "INSERT INTO notifications(user_id,title,message,type,audience) VALUES (?,'Return request update',?,'info','customer')",
         )->execute([
             $order["user_id"],
             "Your return request for ORD-" .

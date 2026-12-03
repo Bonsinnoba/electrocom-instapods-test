@@ -141,3 +141,5 @@ Homepage media upgrades require `docker compose run --rm --no-deps --user www-da
 Exact-variant return upgrades require `docker compose run --rm --no-deps --user www-data app php tools/migrate_return_lines.php --apply` before replacing the app. Historical requests remain unassigned until inspected; see `docs/exact-variant-returns.md`.
 
 Variant prices and review pictures require `docker compose run --rm --no-deps --user www-data app php tools/migrate_review_images.php --apply` before replacing the app. The additive migration is safe to replay. Review files live in the persistent private `api/data/review_images` directory; back up this directory alongside the database. See `docs/variant-pricing-review-pictures.md`.
+
+Notification interface isolation requires `docker compose run --rm --no-deps --user www-data app php tools/migrate_notification_audiences.php --apply` before replacing the app. Back up first. See `docs/notification-interface-isolation.md` for role-scoped inboxes, conservative historical classification and separate storefront/admin sessions.
