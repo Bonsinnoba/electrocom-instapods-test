@@ -609,6 +609,7 @@ try {
                 );
             }
         } elseif ($action === "claim_inspection") {
+            if($role==='picker'){$st=$pdo->prepare('SELECT id FROM picker_shifts WHERE user_id=? AND closed_at IS NULL AND available=1');$st->execute([$actor]);if(!$st->fetchColumn())throw new InvalidArgumentException('Start or resume your shift before claiming an inspection.');}
             if (
                 $own ||
                 !in_array(

@@ -21,6 +21,7 @@ const labels = {
   packaging: "Approved · packaging",
   ready: "Packed · ready for dispatch",
 };
+const findingSummary=value=>{try{const d=JSON.parse(value);return 'Expected '+d.expected+'; counted '+d.actual.quantity+'. '+d.inspector_note;}catch{return value;}};
 export default function PickingWorkspace() {
   const { user, pinSession } = useAuth(),
     manager = ["super", "store_manager"].includes(user?.role);
@@ -349,7 +350,7 @@ export default function PickingWorkspace() {
                       <p>
                         {i.picker_name} · {i.kind.replaceAll("_", " ")}
                       </p>
-                      <small>{i.details}</small>
+                      <small>{findingSummary(i.details)}</small>
                     </div>
                     <button
                       className="btn"
@@ -857,7 +858,7 @@ export default function PickingWorkspace() {
           }
         >
           <ToolError message={error} />
-          <p>{incident.details}</p>
+          <p>{findingSummary(incident.details)}</p>
           <Field label="Attribution decision">
             <select
               value={confirmed ? "confirm" : "dismiss"}

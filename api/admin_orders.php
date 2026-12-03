@@ -92,7 +92,7 @@ if ($method === 'GET') {
             
             $itemStmt = $pdo->prepare("
                 SELECT
-                    oi.order_id,
+                    oi.order_id,oi.id as line_id,
                     oi.product_id,
                     p.name,
                     p.product_code,

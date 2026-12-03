@@ -337,7 +337,7 @@ export default function OrderManager() {
                         </strong>
                         <small>
                           {item.product_code || `#${item.product_id}`} ·{" "}
-                          {pickLocation(item)}
+                          {pickLocation(item)}{item.line_id?" · line "+item.line_id:""}
                         </small>
                         <small>{formatPrice(item.price)} each</small>
                       </div>
