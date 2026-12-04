@@ -7,7 +7,7 @@ $allowedOrigins = $config['ALLOWED_ORIGINS'] ?? [];
 $frontendUrl = $config['FRONTEND_URL'] ?? 'http://localhost:5174';
 
 // The admin host accepts browser calls only from its own origin.
-if(!empty($config['ADMIN_APP_URL']) && !empty($config['APP_URL'])) {
+if(PHP_SAPI!=='cli' && !empty($config['ADMIN_APP_URL']) && !empty($config['APP_URL'])) {
     $host=strtolower($_SERVER['HTTP_HOST']??'');
     $admin=parse_url($config['ADMIN_APP_URL']);$store=parse_url($config['APP_URL']);
     $adminHost=strtolower($admin['host']??'').(isset($admin['port'])?':'.$admin['port']:'');
