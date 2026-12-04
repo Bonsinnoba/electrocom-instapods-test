@@ -54,9 +54,10 @@ try{
  await p.getByRole('button',{name:'Switch to dark mode',exact:true}).click();for(const width of [1440,390,768]){await p.setViewportSize({width,height:900});await p.getByRole('button',{name:'Open order #11',exact:true}).click();assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await shot('picking-ready-dark-'+width);await p.getByRole('button',{name:'Close order',exact:true}).click();}await p.getByRole('button',{name:'Open order #11',exact:true}).click();await p.getByRole('checkbox',{name:'I checked this order is packed and ready for release.',exact:true}).check();await p.getByRole('button',{name:'Release for customer pickup',exact:true}).click();assert.equal(order.stage,'dispatched');
  await p.getByRole('link',{name:'Open order #11 for handover',exact:true}).click();
  await p.getByRole('heading',{name:'ORD-11',exact:true}).waitFor();
+ await p.getByRole('button',{name:'Enter customer handover code',exact:true}).click();
  await p.getByRole('heading',{name:'Verify customer handover',exact:true}).waitFor();
  assert.equal(await p.getByRole('dialog').locator('.tool-step').count(),7);
- assert.equal(await p.getByLabel('Customer pickup code',{exact:true}).isVisible(),true);
+ assert.equal(await p.getByLabel('Customer pickup code',{exact:true}).isVisible(),true);assert.equal(await p.getByLabel('Customer pickup code',{exact:true}).evaluate(el=>el===document.activeElement),true);
  await shot('customer-timeline-handover');
  order.stage='inspection';order.items[0].reported_missing=1;order.version++;
  await p.goto(origin+'/admin/picking');await p.getByRole('button',{name:'Open order #11',exact:true}).click();

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { RefreshCw } from "lucide-react";
 import {
@@ -26,6 +26,7 @@ const stageLabels = {
   dispatched: "Dispatch order",
 };
 export default function OrderManager() {
+  const handoverInput = useRef(null);
   const [params] = useSearchParams();
   const requestedOrder = params.get('orderId')?.replace(/^ORD-/, '');
   const { user } = useAuth(),
@@ -302,6 +303,7 @@ export default function OrderManager() {
           footer={
             <>
               <Badge tone="info">{order.status}</Badge>
+              {manager && orderStatus(order) === 'shipped' && <button className="btn btn-primary" disabled={busy} onClick={() => handoverInput.current?.focus()}>Enter customer handover code</button>}
               <button
                 className="btn"
                 disabled={busy}
@@ -457,6 +459,7 @@ export default function OrderManager() {
                     hint="Ask the customer for their code after handover."
                   >
                     <input
+                      ref={handoverInput}
                       value={code}
                       inputMode="numeric"
                       autoComplete="off"
