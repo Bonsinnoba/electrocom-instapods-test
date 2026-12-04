@@ -1,856 +1,110 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { BookOpen, ChevronRight, Search, Lightbulb } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import {
-  BookOpen,
-  LayoutDashboard,
-  Package,
-  ShoppingCart,
-  Zap,
-  Users,
-  Megaphone,
-  Bell,
-  Settings,
-  ShieldAlert,
-  ChevronRight,
-  ExternalLink,
-  Lightbulb,
-  MessageSquare,
-  Mail,
-  FileText,
-} from 'lucide-react';
-import {
-  HelpScreenshot,
-  MockSidebar,
-  MockCard,
-  MockStatRow,
-  MockTable,
-  MockTabs,
-  MockPOSCart,
-} from '../components/help/HelpIllustration';
 
-function StepList({ items }) {
-  return (
-    <ol className="help-steps">
-      {items.map((t, i) => (
-        <li key={i}>{t}</li>
-      ))}
-    </ol>
-  );
-}
-
-const CALLOUT_STYLES = {
-  tip:     { bg: 'rgba(34,197,94,0.08)',  border: 'var(--success)',      icon: '💡', label: 'Tip' },
-  warning: { bg: 'rgba(239,68,68,0.08)',   border: 'var(--danger)',       icon: '⚠️', label: 'Important' },
-  note:    { bg: 'rgba(59,130,246,0.08)',  border: 'var(--primary-blue)', icon: 'ℹ️', label: 'Note' },
-};
-
-function Callout({ type = 'note', children }) {
-  const s = CALLOUT_STYLES[type];
-  return (
-    <div style={{
-      margin: '14px 0',
-      padding: '14px 18px',
-      borderRadius: 12,
-      background: s.bg,
-      borderLeft: `4px solid ${s.border}`,
-      fontSize: 13,
-      lineHeight: 1.65,
-      color: 'var(--text-main)',
-    }}>
-      <span style={{ fontWeight: 800, marginRight: 6 }}>{s.icon} {s.label}:</span>{children}
-    </div>
-  );
-}
-
-function Section({ id, icon, title, children }) {
-  return (
-    <section id={id} className="help-section card">
-      <h2 className="help-section-title">
-        <span className="help-section-icon">{icon}</span>
-        {title}
-      </h2>
-      <div className="help-section-body">{children}</div>
-    </section>
-  );
-}
-
-function JumpLink({ to, children }) {
-  return (
-    <Link to={to} className="help-jump-link">
-      {children}
-      <ChevronRight size={14} />
-    </Link>
-  );
-}
+const managers = ['super', 'store_manager'];
+const guides = [
+  { id: 'access', title: 'Sign-in, PIN and sessions', steps: [
+    'Open the admin workspace from its own bookmarked address. The storefront and admin workspace have separate sign-ins and notification inboxes.',
+    'Sign in with your staff email and password, then create your required six-digit PIN during setup or unlock with your existing PIN.',
+    'After 30 minutes without activity, enter your PIN to continue. Background refreshes do not count as activity. The admin session ends after seven hours and requires your email and password again.',
+    'Change your own PIN in Preferences. Lock the workspace when stepping away and sign out on shared devices. Never share your password, PIN or verification codes.',
+    'If access fails, check that you are on the admin address. Use password recovery when needed, or contact your super administrator. A locked PIN screen does not grant access to staff tools.'
+  ], links: [['/settings', 'Open preferences']] },
+  { id: 'catalog', title: 'Catalog, variants and product reviews', roles: [...managers, 'marketing'], steps: [
+    'Open Catalog, find the product and use its editor. Save changes and check the storefront product details before announcing an update.',
+    'Configure each variant with the correct attributes, SKU, price and stock. Variants can have different prices; verify every option rather than assuming the base price applies.',
+    'Keep color names consistent with variant attributes. Existing purchased variant identities are protected; use the supported retirement workflow instead of changing an old purchased option into another product.',
+    'Discounted products show a red percentage badge and their current price. Check sale dates and selected variant prices when investigating a difference.',
+    'Customer reviews can include up to three photos. Review photos appear with the review on the storefront. Stock and bulk actions remain restricted to authorized roles.'
+  ], links: [['/catalog', 'Open catalog']] },
+  { id: 'orders', title: 'Orders and customer timelines', roles: [...managers, 'picker', 'accountant'], steps: [
+    'Use Orders & sales to inspect the order, payment state, selected variants and fulfilment method. Available actions depend on your role and the current order state.',
+    'Follow the Picking & inspection workflow before packaging. Do not skip inspection by manually advancing the order.',
+    'For collection, confirm the selected pickup location and use the required handover verification. For delivery, record the permitted dispatch and completion steps.',
+    'Customers see the recorded fulfilment timeline in their order details. An in-app update does not prove that an email or SMS was delivered.',
+    'When an item is unavailable, use the supported missing-item decision flow. Customer choices, refund decisions and inventory changes must be recorded through the order tools.'
+  ], links: [['/sales', 'Open orders & sales']] },
+  { id: 'picking', title: 'Picking, inspection and packaging', roles: [...managers, 'picker'], steps: [
+    'Open Picking & inspection and keep your availability current. The backend assigns eligible work using availability, workload and reviewed quality information.',
+    'Accept and work on your assigned task. Check each product, variant and quantity against the order; report shortages or mismatches through the task.',
+    'Submit completed picking for inspection. Items must pass inspection before packaging. A failed inspection goes through correction and reinspection.',
+    'Managers review failures and attribution before they affect quality records. Wrong items, missing items and missed assignments are different incidents; do not count the same incident twice.',
+    'Use the available pause, resume and reassignment controls when work cannot continue. Do not claim another picker’s active task outside the supported workflow.'
+  ], links: [['/picking', 'Open picking & inspection']] },
+  { id: 'returns', title: 'Online returns and refunds', roles: managers, steps: [
+    'Open Orders & sales and its returns workspace. Review the original order, requested items, quantities, reasons and any previous returns.',
+    'Record the supported review and receipt decisions. Restocking and refund eligibility are controlled by the backend and the return state.',
+    'Check the calculated approved amount and supported refund method. A queued or pending gateway request is not a completed refund.',
+    'Refresh the recorded outcome before retrying an uncertain payment or refund. Keep online returns separate from POS receipt returns.'
+  ], links: [['/sales', 'Open orders & returns']] },
+  { id: 'pos', title: 'Point of sale and counter returns', roles: managers, steps: [
+    'Open Point of sale and start or resume the required shift. Select exact variants and quantities; confirm the server-calculated quote before taking payment.',
+    'Complete the sale with the supported payment method and retain the receipt. Recheck an uncertain result before submitting the same sale again.',
+    'For a POS return, use the original receipt in the POS return workflow. The backend checks the allowed window, remaining returnable quantities and refund amount.',
+    'Close the shift with the actual cash count and review any discrepancy. Do not use online returns to reverse a counter sale.'
+  ], links: [['/pos', 'Open point of sale']] },
+  { id: 'broadcasts', title: 'Broadcasts, opt-outs and delivery', roles: [...managers, 'marketing'], steps: [
+    'Choose the message, channels, audience roles and customer verification filter, then select Preview audience. All verification levels does not override notification preferences.',
+    'Review matched, eligible and skipped counts, channel exclusion reasons and the storefront/admin inbox breakdown. An account with in-app promotions disabled is excluded from promotional in-app broadcasts.',
+    'Customers receive promotional notices in their storefront inbox. Staff-role recipients receive them in the admin workspace. A staff member browsing the storefront will not see their staff notice there.',
+    'Confirm the review and submit the same preview once. In-app notices are saved during publication; they do not wait for a delivery worker. Reopening a published review does not resend it.',
+    'Email and SMS require configured providers and use the delivery queue. Queued or sent status does not confirm delivery to a person. If the outcome is uncertain, refresh the review history before retrying.',
+    'Previews expire after 15 minutes. Generate a fresh preview when the audience or preferences change, or when an older preview is no longer valid.'
+  ], links: [['/broadcast', 'Open broadcasts']] },
+  { id: 'promotions', title: 'Coupons and homepage content', roles: [...managers, 'marketing'], steps: [
+    'Use your available marketing tools to review coupon dates, limits, product eligibility and redemption rules. The backend checks eligibility against the current cart.',
+    'Homepage & promotions contains banners and campaign content for authorized managers. Preview the saved result on desktop and mobile before announcing a campaign.',
+    'Coordinate the coupon, product discount and homepage copy. Do not describe a campaign as active before its saved dates and conditions allow it.'
+  ] },
+  { id: 'customers', title: 'Customer records and reports', roles: [...managers, 'accountant'], steps: [
+    'Use Customers to inspect the account and related order history. Account changes require the appropriate role, supported action and reason.',
+    'Use Reports for the available financial and operational views. Check the date range and payment or refund state before comparing totals.',
+    'Saved cart estimates are not completed orders or recovered revenue. Inspect the actual sale and payment records before drawing a conclusion.'
+  ], links: [['/customers', 'Open customers'], ['/reports', 'Open reports']] },
+  { id: 'content', title: 'Content pages and store information', roles: managers, steps: [
+    'Open Content pages, edit the draft and review it before publishing. A saved draft does not replace the published storefront page.',
+    'If another editor has changed the page, reload and review the newer version instead of overwriting it. Use recorded revisions for the supported restore workflow.',
+    'Store contact details and working hours are managed separately in Store settings by a super administrator. Check the storefront after saving; returning to the storefront refreshes its settings.'
+  ], links: [['/cms', 'Open content pages']] },
+  { id: 'inbox', title: 'Notifications and staff messages', steps: [
+    'Open Notifications for your own staff alerts and announcements. The admin and storefront inboxes stay separate, even for the same account.',
+    'Use Refresh inbox if a recent notice is not visible. Check filters and the archive; dismissed notices are retained there. A role change can change which staff notices you are allowed to read.',
+    'Marking notices read does not remove them. Staff messages is a separate conversation workspace; system logs and delivery queues are separate operational tools.'
+  ], links: [['/notifications', 'Open notifications'], ['/staff-chat', 'Open staff messages']] },
+  { id: 'administration', title: 'Store settings, pickup locations and operations', roles: ['super'], steps: [
+    'Use Staff & access for role and account access changes. Give each person their own account and only the permissions needed for their work.',
+    'Use Pickup locations to maintain collection addresses, contact details, fees, deadlines and availability. Check the customer-facing location details after saving.',
+    'Store settings controls business contacts, working hours and permitted operational policies. Store name, logo, colors and security deadlines are maintained through application releases.',
+    'System overview and System logs help diagnose worker failures and operational issues. Keep credentials out of screenshots, messages and support requests.',
+    'Encrypted recovery tooling is prepared and a local restore drill has passed. An off-site backup destination is still unconfigured; a local encrypted copy does not protect against losing the server. Contact deployment operations for provider credentials, off-site storage and recovery procedures.'
+  ], links: [['/super/settings', 'Open store settings'], ['/super/pickup-locations', 'Open pickup locations'], ['/super/dashboard', 'Open system overview']] }
+];
 
 export default function HelpCenter() {
   const { user } = useAuth();
-  const role = user?.role || 'store_manager';
-  const isSuper = role === 'super';
-  const isAccountant = role === 'accountant';
-  const isPicker = role === 'picker';
-  const isMarketing = role === 'marketing';
-  const isManager = role === 'store_manager' || role === 'super';
-
-  const toc = [
-    { id: 'start', label: 'First steps' },
-    ...(!isPicker && !isAccountant ? [{ id: 'dashboard', label: 'Dashboard' }] : []),
-    ...(!isAccountant && !isPicker ? [{ id: 'inventory', label: 'Inventory' }] : []),
-    ...(!isMarketing ? [{ id: 'sales', label: 'Sales & fulfillment' }] : []),
-    ...(!isMarketing && !isAccountant && !isPicker ? [{ id: 'pos', label: 'POS & returns' }] : []),
-    ...(isMarketing ? [{ id: 'marketing', label: 'Marketing' }] : []),
-    ...(!isMarketing && !isPicker ? [{ id: 'customers', label: 'Customers' }] : []),
-    ...(!isAccountant ? [{ id: 'staffhub', label: 'Staff Hub' }] : []),
-    ...(isManager ? [{ id: 'cms', label: 'Content Management' }] : []),
-    { id: 'alerts', label: 'Alerts' },
-    ...(!isMarketing ? [{ id: 'settings', label: 'Settings' }] : []),
-    ...(isSuper ? [{ id: 'env-config', label: 'Brand & store policy' }, { id: 'super', label: 'Super admin' }] : []),
-    { id: 'new-features', label: 'New Features (Phases 3-6)' },
-  ];
-
-  // ── Scrollspy: track which section is in view ─────────────────────────────
-  const [activeId, setActiveId] = useState(toc[0]?.id ?? 'start');
-  const observerRef = useRef(null);
-
-  useEffect(() => {
-    const ids = toc.map((t) => t.id);
-    const elements = ids.map((id) => document.getElementById(id)).filter(Boolean);
-
-    // Use a small negative top margin so the section is considered "active"
-    // slightly before it reaches the very top of the viewport.
-    observerRef.current = new IntersectionObserver(
-      (entries) => {
-        // Find all entries currently intersecting and pick the one
-        // closest to the top of the viewport.
-        const visible = entries
-          .filter((e) => e.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        if (visible.length > 0) {
-          setActiveId(visible[0].target.id);
-        }
-      },
-      {
-        rootMargin: '-10% 0px -70% 0px',
-        threshold: 0,
-      }
-    );
-
-    elements.forEach((el) => observerRef.current.observe(el));
-    return () => observerRef.current?.disconnect();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [role]);
-
-  return (
-    <div className="help-page animate-fade-in">
-      <header className="help-hero">
-        <span className="admin-eyebrow">Help &amp; guidance</span>
-        <h1>Admin help &amp; how-to</h1>
-        <p>Step-by-step guidance for managing the store and completing daily tasks.</p>
-        <div className="help-role-note"><Lightbulb size={16} aria-hidden="true"/><span>Signed in as <strong>{role}</strong>. Guides below match your available tools.</span></div>
-      </header>
-
-      <div className="help-layout">
-        <nav className="help-toc card glass" aria-label="On this page">
-          <div style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', marginBottom: 12 }}>
-            On this page
-          </div>
-          <ul>
-            {toc.map((item) => {
-              const isActive = item.id === activeId;
-              return (
-                <li key={item.id} style={{ position: 'relative' }}>
-                  {/* Active accent bar */}
-                  {isActive && (
-                    <span
-                      style={{
-                        position: 'absolute',
-                        left: -12,
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        width: 3,
-                        height: '70%',
-                        borderRadius: 4,
-                        background: 'var(--primary-blue)',
-                        transition: 'all 0.25s ease',
-                      }}
-                    />
-                  )}
-                  <a
-                    href={`#${item.id}`}
-                    style={{
-                      display: 'block',
-                      padding: '5px 10px',
-                      borderRadius: 8,
-                      fontSize: isActive ? 13 : 13,
-                      fontWeight: isActive ? 800 : 500,
-                      color: isActive ? 'var(--primary-blue)' : 'var(--text-muted)',
-                      background: isActive ? 'rgba(var(--primary-blue-rgb, 30,58,138), 0.08)' : 'transparent',
-                      transition: 'all 0.2s ease',
-                      textDecoration: 'none',
-                      letterSpacing: isActive ? '-0.01em' : 'normal',
-                    }}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setActiveId(item.id);
-                      document.getElementById(item.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    }}
-                  >
-                    {item.label}
-                  </a>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-
-        <div className="help-articles">
-          <Section id="start" icon={<BookOpen size={22} />} title="First steps">
-            <p className="help-lead">
-              Use the <strong>left sidebar</strong> to move between areas of the admin panel. The items visible to you depend on your role — hidden items are not a bug, they are intentional access controls.
-            </p>
-            <StepList
-              items={[
-                'Log in with your assigned staff email and password. Super users land on the Global Overview; all other roles land on their role-specific home screen.',
-                'Keep one browser tab on the admin URL. If you need to verify what customers see on the storefront, open it in a separate tab — changes you save reflect in real time.',
-                'The session will automatically expire after a period of inactivity (configured by your super admin). You will be logged out and shown a message; simply log back in.',
-                'If a page fails to load or shows an error, check System Alerts first — it often contains the relevant warning or event that explains the failure.',
-                ...(isAccountant
-                  ? ['Your home screen is the Finance Dashboard — revenue cards, expense summaries, and data exports are all accessible from there.']
-                  : []),
-                ...(isPicker
-                  ? ['As a picker, your workflow runs through Picker Hub (home) and Sales & Fulfillment. Inventory catalog and POS are hidden from your sidebar by design.']
-                  : []),
-              ]}
-            />
-            <Callout type="tip">
-              Bookmark the admin URL directly in your browser. Use your browser's tab pinning feature to keep it always accessible without accidentally closing it during a busy shift.
-            </Callout>
-            <Callout type="note">
-              If you see fewer sidebar items than a colleague, your roles differ. Speak to your super admin if you believe a section has been hidden incorrectly.
-            </Callout>
-            <HelpScreenshot title="ElectrCom Admin" urlBar="admin.example.com / Dashboard">
-              <MockSidebar activeLabel="Dashboard" />
-              <div className="help-mock-main">
-                <div className="help-mock-h1" />
-                <div className="help-mock-sub" />
-                <MockCard>
-                  <MockStatRow />
-                </MockCard>
-              </div>
-            </HelpScreenshot>
-          </Section>
-
-          {!isPicker && !isAccountant && (
-            <Section id="dashboard" icon={<LayoutDashboard size={22} />} title="Dashboard & analytics">
-              <p className="help-lead">
-                The dashboard gives a real-time summary of store health — revenue, orders, and actionable suggestions — all on one screen. Charts load asynchronously so the page is usable immediately while data is fetched in the background.
-              </p>
-              <JumpLink to="/">Open Dashboard</JumpLink>
-              <StepList
-                items={[
-                  'Review the stat cards at the top row: today\'s revenue, total orders, pending orders, and low-stock count give a fast health check.',
-                  'Use the chart range toggles (7d / 30d / 90d / 1y) to change the revenue and orders graph window without reloading the page.',
-                  'The Suggested Actions panel highlights items that need attention — low stock items, pending orders awaiting processing, and marketing opportunities.',
-                  'Click any suggested action card to navigate directly to the relevant module (e.g. clicking a low-stock card opens Inventory Hub pre-filtered).',
-                  'The Revenue chart plots gross sales by day. Hover over any data point to see the exact figure for that date.',
-                ]}
-              />
-              <Callout type="tip">
-                Switch to the 90d view at the start of each month to spot seasonal revenue trends. If a period shows a sharp dip, cross-reference it with System Alerts from that date — maintenance events or provider outages often explain anomalies.
-              </Callout>
-              <Callout type="note">
-                Charts are loaded after the initial page render to keep the dashboard fast. If a chart appears empty, wait 2–3 seconds or do a soft refresh — a blank chart on first load is normal, not an error.
-              </Callout>
-              <HelpScreenshot file="dashboard.png" title="Dashboard — ElectrCom" urlBar="…/ (home)">
-                <MockSidebar activeLabel="Dashboard" />
-                <div className="help-mock-main">
-                  <div className="help-mock-h1" />
-                  <div className="help-mock-sub" />
-                  <MockCard>
-                    <MockStatRow />
-                  </MockCard>
-                  <MockCard style={{ minHeight: 80 }}>
-                    <div style={{ height: 48, borderRadius: 8, background: 'rgba(var(--accent-blue-rgb), 0.12)' }} />
-                  </MockCard>
-                </div>
-              </HelpScreenshot>
-            </Section>
-          )}
-
-          {!isAccountant && !isPicker && (
-            <Section id="inventory" icon={<Package size={22} />} title="Inventory & products">
-              <p className="help-lead">
-                <strong>Product Catalog</strong> is your master list of every SKU the store sells. It handles pricing,
-                images, stock levels, and physical shelving locations. The <strong>Bulk Shelving</strong> tab lets you
-                update Aisle / Rack / Bin for dozens of SKUs in a single operation.
-              </p>
-              <JumpLink to="/catalog">Open Inventory Hub</JumpLink>
-
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Adding &amp; editing products</h3>
-              <StepList
-                items={[
-                  'Click Add Product (top-right) to open the product form. Fill in Name, Category, Price, and initial Stock quantity.',
-                  'Product Code is optional but strongly recommended for barcode scanning at the POS — when you scan a code the POS adds the item with zero clicks.',
-                  'Product codes must be globally unique. The API will reject a duplicate and return a clear error.',
-                  'Upload a product image (up to 4 MB, any common format). Images are resized server-side; the storefront always serves the optimised version.',
-                  'The Description field supports plain text and displays on the storefront product detail page.',
-                  'Shelving fields (Aisle, Rack, Bin) help pickers locate items on the warehouse floor. Use the free-text Location field for any overflow notes.',
-                  'Save — stock and pricing sync to the POS terminal and storefront immediately, with no cache to clear.',
-                ]}
-              />
-              <Callout type="warning">
-                Avoid deleting products that have open, processing, or fulfilment-pending orders. Those order lines will appear as "missing item" and
-                break the picker workflow. Instead set stock to 0 so the item is blocked at checkout, then deactivate or hide it from the storefront.
-              </Callout>
-              <Callout type="tip">
-                Use the search and category filter at the top of the Catalog to find a product quickly before editing. Sorting by Stock helps spot items
-                that are running low before they hit zero.
-              </Callout>
-
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Bulk shelving</h3>
-              <StepList
-                items={[
-                  'Switch to the Bulk Shelving tab inside Inventory Hub.',
-                  'Use the Category dropdown to narrow the product list, or manually check individual rows.',
-                  'Enter target values for Aisle, Rack, and Bin — you can set any combination; fields left blank are left unchanged on those rows.',
-                  'Click Apply. Only selected rows are updated; all other products remain as-is.',
-                  'Verify results by switching back to the Catalog tab and sorting by Aisle.',
-                ]}
-              />
-              <Callout type="tip">
-                Run bulk shelving per-category (e.g. "Beverages", then "Dairy") to avoid accidentally overwriting locations in unrelated aisles.
-                It is faster and safer than selecting the entire catalog at once.
-              </Callout>
-              <HelpScreenshot file="inventory-catalog.png" title="Inventory Hub — Product Catalog" urlBar="…/catalog">
-                <MockSidebar activeLabel="Inventory" />
-                <div className="help-mock-main">
-                  <div className="help-mock-h1" />
-                  <MockTabs labels={['Product Catalog', 'Bulk shelving']} activeIndex={0} />
-                  <MockCard>
-                    <MockTable rows={4} />
-                  </MockCard>
-                </div>
-              </HelpScreenshot>
-              <HelpScreenshot file="inventory-bulk.png" title="Inventory Hub — Bulk shelving" urlBar="…/catalog (Bulk tab)">
-                <MockSidebar activeLabel="Inventory" />
-                <div className="help-mock-main">
-                  <MockTabs labels={['Product Catalog', 'Bulk shelving']} activeIndex={1} />
-                  <MockCard>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 10 }}>
-                      <div style={{ height: 28, borderRadius: 8, background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-light)' }} />
-                      <div style={{ height: 28, borderRadius: 8, background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-light)' }} />
-                      <div style={{ height: 28, borderRadius: 8, background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-light)' }} />
-                    </div>
-                    <MockTable rows={3} />
-                  </MockCard>
-                </div>
-              </HelpScreenshot>
-            </Section>
-          )}
-
-          {!isMarketing && (
-            <Section id="sales" icon={<ShoppingCart size={22} />} title="Sales & fulfillment">
-              <p className="help-lead">
-                Sales &amp; Fulfillment is the nerve centre for everything that happens after a customer clicks <em>Buy</em>.
-                It covers online <strong>order management</strong>, <strong>online returns</strong>, and the <strong>saved customer cart</strong> inspection workspace.
-                Pickers see a focused queue showing only their relevant tasks.
-              </p>
-              <JumpLink to="/sales">Open Sales &amp; Fulfillment</JumpLink>
-
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Order lifecycle</h3>
-              <StepList
-                items={[
-                  'New orders arrive with status Pending. Move them to Processing once picking and packing begins.',
-                  'Use the picker workflow (Received → Picked → Ready) to track packing progress - the last step is labeled "Mark Dispatched" for door-to-door orders or "Mark Ready for Pickup" for in-store pickup orders.',
-                  'Once ready, both delivery and pickup orders are finalized the same way: enter the 6-digit code the customer received by email/SMS under Delivery/Pickup Verification. This marks the order Delivered/Completed and cannot be skipped.',
-                  'If a customer cancels before that point, use Cancel Order — the reserved inventory is released back to stock automatically.',
-                  'Filter by status, date range, or customer name to manage high-volume queues efficiently.',
-                  'Order notes entered by the customer (e.g. delivery instructions) appear on the order detail row.',
-                ]}
-              />
-              <Callout type="note">
-                Pickers only see orders in Pending or Processing states and can only update fulfillment status. They cannot edit financial data, customer details, or cancel orders.
-              </Callout>
-              <Callout type="tip">
-                Process orders in batches by status: work through all Pending → Processing first, then all Processing → Shipped. This keeps the queue clean and reduces context-switching.
-              </Callout>
-
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Online returns</h3>
-              <StepList
-                items={[
-                  'Open the Returns tab. Search by order ID (e.g. ORD-128) or by customer email.',
-                  'Select the order. The panel displays all line items in a multi-item returns table showing purchased quantities and what has already been returned.',
-                  'Check the box next to each item you want to return, and specify the exact return quantity (bounded by the max returnable limit). You can select and process multiple different items in a single action.',
-                  'Provide a return reason (e.g. "Wrong item", "Defective") — this is saved in the audit log and is useful for supplier claims.',
-                  'Click Process Return. The product stock counts for all selected items increase immediately, a transaction-safe database update processes the batch, and return events are logged.',
-                  'Once the return is processed, issue a consolidated refund (either through Paystack or Cash) using the calculated total return value. The system bundles multiple returns to issue one clean refund, preventing extra gateway transaction fees and customer statement clutter.',
-                ]}
-              />
-              <Callout type="warning">
-                Online returns (Sales → Returns) and POS in-store returns (POS → Return 48h) are completely separate flows with different inventory reconciliation logic. Never process an in-store POS receipt through the online returns tab — use the POS mode instead.
-              </Callout>
-
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Saved carts</h3>
-              <StepList
-                items={[
-                  'The Saved carts tab separates carts inactive for two hours, recently active carts and cleared carts.',
-                  'Review current catalog prices and availability. Estimated values exclude tax, delivery, coupons, loyalty and checkout reservation checks.',
-                  'A cleared cart does not prove a completed purchase. This workspace does not report recovery rates or send messages.',
-                ]}
-              />
-              <Callout type="tip">
-                Use the separate broadcast workspace for customer communications. Preview the eligible audience and review the message and channel before sending.
-              </Callout>
-              <HelpScreenshot file="sales-orders.png" title="Sales — Orders" urlBar="…/sales">
-                <MockSidebar activeLabel="Sales" />
-                <div className="help-mock-main">
-                  <MockTabs labels={['Orders', 'Returns', 'Saved carts']} activeIndex={0} />
-                  <MockCard>
-                    <MockTable rows={5} />
-                  </MockCard>
-                </div>
-              </HelpScreenshot>
-              <HelpScreenshot file="sales-returns.png" title="Sales — Returns" urlBar="…/sales (Returns)">
-                <MockSidebar activeLabel="Sales" />
-                <div className="help-mock-main">
-                  <MockTabs labels={['Orders', 'Returns', 'Saved carts']} activeIndex={1} />
-                  <MockCard>
-                    <div style={{ height: 36, borderRadius: 8, background: 'var(--bg-surface-secondary)', marginBottom: 10 }} />
-                    <MockTable rows={3} />
-                  </MockCard>
-                </div>
-              </HelpScreenshot>
-            </Section>
-          )}
-
-          {!isMarketing && !isAccountant && !isPicker && (
-            <Section id="pos" icon={<Zap size={22} />} title="POS checkout & in-store returns">
-              <p className="help-lead">
-                The POS terminal is designed for speed — walk-in transactions from search to receipt in under 30 seconds.
-                It runs in two modes: <strong>Sale</strong> (ringing up new walk-in purchases) and{' '}
-                <strong>Return&nbsp;(48h)</strong> (reversing a POS sale within the 48-hour return window).
-              </p>
-              <JumpLink to="/pos">Open POS</JumpLink>
-
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Running a sale</h3>
-              <StepList
-                items={[
-                  'The search bar receives focus automatically on page load. Start typing a product name or scan a barcode — exact barcode matches auto-add the item to the cart instantly with no click needed.',
-                  'Click any search result to add it. Use the + / − buttons to adjust quantity; the POS will not allow you to exceed the current stock level.',
-                  'If a product appears in search results but has stock = 0, it is blocked from being added. Restock it through Inventory Hub first.',
-                  'Choose payment method: Cash or MoMo (Mobile Money). This is recorded on the receipt and the order record.',
-                  'Customer email is optional. Entering it lets you email a digital receipt after payment — useful for warranty and future return reference.',
-                  'Press Process Payment. The system creates an order record, decrements stock, and shows the Transaction Complete screen.',
-                  'From the success screen: click Print to send to a connected receipt printer via the browser print dialog, or click Email to dispatch an email receipt on the spot.',
-                ]}
-              />
-              <Callout type="tip">
-                Connect a USB barcode scanner to the workstation running the admin panel. When the scanner fires, it types the product code into the search field
-                and the POS auto-adds the matching item — zero mouse interaction needed for any standard SKU with a code set in the catalog.
-              </Callout>
-              <Callout type="note">
-                The POS shows a live READY indicator while the inventory feed is loaded. If it shows a yellow or red state, reload the page — the cart will not accept items until the feed is healthy.
-              </Callout>
-
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>In-store returns (48-hour window)</h3>
-              <StepList
-                items={[
-                  'Click the Return (48h) tab in the top-right mode switcher.',
-                  'Enter the order number printed on the customer receipt (e.g. ORD-128 or just 128) and click Load.',
-                  'The system fetches every line item from that POS order and shows: product name, units sold, units already returned, and the maximum returnable quantity.',
-                  'The remaining time in the 48-hour window is displayed prominently (e.g. "~36.4h left"). If it has expired, the Load fails with a clear message — escalate to management for a manual adjustment.',
-                  'Enter return quantities for each line. Partial returns are allowed — returning 1 of 3 units on a single line is valid; the remaining 2 units stay on the original order.',
-                  'Optionally enter a return reason (e.g. "Wrong item", "Defective") — stored in the audit log and attached to the return record.',
-                  'Click Confirm Return & Restock. Stock increases immediately, the return is logged, and the cash/MoMo refund should be processed at the counter.',
-                ]}
-              />
-              <Callout type="warning">
-                The 48-hour clock starts from the original <em>transaction time</em>, not the date of purchase. A sale completed at 23:00 can only be
-                reversed at the POS until 23:00 two days later, regardless of when the store opens the next morning.
-              </Callout>
-              <Callout type="warning">
-                Online orders placed through the storefront are <strong>not</strong> eligible for POS returns. Use Sales → Returns for those — the workflow,
-                refund logic, and inventory reconciliation are entirely different.
-              </Callout>
-              <HelpScreenshot file="pos-sale.png" title="POS — Sale mode" urlBar="…/pos">
-                <MockSidebar activeLabel="POS" />
-                <div className="help-mock-main">
-                  <div className="help-mock-tabs" style={{ marginBottom: 8 }}>
-                    <span className="is-active">Sale</span>
-                    <span>Return (48h)</span>
-                  </div>
-                  <MockCard>
-                    <MockPOSCart />
-                  </MockCard>
-                </div>
-              </HelpScreenshot>
-              <HelpScreenshot file="pos-return.png" title="POS — Return mode" urlBar="…/pos">
-                <MockSidebar activeLabel="POS" />
-                <div className="help-mock-main">
-                  <div className="help-mock-tabs" style={{ marginBottom: 8 }}>
-                    <span>Sale</span>
-                    <span className="is-active">Return (48h)</span>
-                  </div>
-                  <MockCard>
-                    <div style={{ height: 32, borderRadius: 8, background: 'var(--bg-surface-secondary)', marginBottom: 10 }} />
-                    <MockTable rows={3} />
-                  </MockCard>
-                </div>
-              </HelpScreenshot>
-            </Section>
-          )}
-
-          {!isPicker && (!isAccountant || !isMarketing) && (
-            <Section id="marketing" icon={<Megaphone size={22} />} title="Marketing & growth">
-              <p className="help-lead">
-                Marketing &amp; Growth groups all customer-facing promotional tools: <strong>Coupons</strong>,
-                the storefront <strong>Hero Slider</strong>, product <strong>Reviews</strong> moderation,
-                mass <strong>Broadcasts</strong> via email and/or SMS, and a <strong>Delivery Analytics</strong> tab for monitoring those sends.
-              </p>
-              <JumpLink to="/marketing">Open Marketing &amp; Growth</JumpLink>
-
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Coupons</h3>
-              <StepList
-                items={[
-                  'Create a coupon with a unique code, discount type (percentage off the order total, or a fixed GH₵ amount), and an optional minimum order value threshold.',
-                  'Set start and end dates to automatically activate and expire the coupon — no manual toggle needed at midnight.',
-                  'Usage limit caps how many orders can redeem the code across all customers — ideal for flash sales with a fixed reward budget.',
-                  'Enable One-time use per customer to prevent a single customer from stacking the discount on repeat orders.',
-                  'Toggle Active to deactivate a coupon instantly. Any live checkout referencing that code will be blocked the moment it is deactivated.',
-                ]}
-              />
-              <Callout type="tip">
-                Use Sales → Saved carts to inspect current catalog estimates. Customer messages require the separate broadcast audience preview and review; saved cart activity alone does not establish a recovered sale.
-              </Callout>
-
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Broadcasts</h3>
-              <StepList
-                items={[
-                  'Open the Broadcasts tab. Write a subject line (used for email only) and the message body.',
-                  'Select your channel: Email, SMS, or both simultaneously. Both channels are dispatched in the same send action.',
-                  'Choose your audience by role segment (e.g. all store customers, all staff, or a specific role like "marketing").',
-                  'Click Send Broadcast. Small lists send immediately; large audiences are queued in the background so the page does not time out.',
-                  'Switch to the Delivery Analytics tab to track the send — you will see totals for sent, failed, and pending jobs broken down by channel and role.',
-                  'Admins and super users can retry individual failed jobs or bulk-retry all failures from within Delivery Analytics.',
-                ]}
-              />
-              <Callout type="warning">
-                SMS messages carry a per-unit cost billed through your provider. Always double-check the audience segment before hitting Send — a mistargeted mass SMS cannot be recalled.
-              </Callout>
-              <Callout type="note">
-                Broadcast emails share the same delivery queue as transactional emails (order confirmations, receipts). If a broadcast appears stuck, open the Email Engine dashboard to check queue health and retry any failed jobs.
-              </Callout>
-
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Hero Slider &amp; Reviews</h3>
-              <StepList
-                items={[
-                  'Hero Slider: add, reorder, or remove the promotional banner slides shown at the top of the storefront homepage. All changes go live immediately — no deploy required.',
-                  'Each slide supports a title, subtitle, call-to-action link, and a background image. The recommended image ratio is 16:9 at a minimum of 1200 px wide for sharp rendering on all screens.',
-                  'Drag-and-drop the slide order to control which banner appears first. The slider auto-advances through slides in order.',
-                  'Reviews: view customer reviews for all products. Approve reviews to publish them on the storefront, or hide/flag reviews that violate store policy — hidden reviews remain in the admin for audit purposes.',
-                ]}
-              />
-              <Callout type="tip">
-                Coordinate new slider banners with your broadcast calendar. Launch the banner first so customers who click through the SMS/email link land on a page that already matches the campaign creative.
-              </Callout>
-              <HelpScreenshot file="marketing-broadcast.png" title="Marketing — Broadcasts" urlBar="…/marketing">
-                <MockSidebar activeLabel="Marketing" />
-                <div className="help-mock-main">
-                  <MockTabs labels={['Coupons', 'Broadcasts', 'Delivery analytics']} activeIndex={1} />
-                  <MockCard>
-                    <div style={{ height: 64, borderRadius: 8, background: 'var(--bg-surface-secondary)', marginBottom: 8 }} />
-                    <div className="help-mock-btn-lg" style={{ opacity: 0.6 }}>Send broadcast</div>
-                  </MockCard>
-                </div>
-              </HelpScreenshot>
-              <HelpScreenshot file="marketing-analytics.png" title="Marketing — Delivery analytics" urlBar="…/marketing">
-                <MockSidebar activeLabel="Marketing" />
-                <div className="help-mock-main">
-                  <MockTabs labels={['Coupons', 'Broadcasts', 'Delivery analytics']} activeIndex={2} />
-                  <MockCard>
-                    <MockTable rows={4} />
-                  </MockCard>
-                </div>
-              </HelpScreenshot>
-            </Section>
-          )}
-
-          {!isMarketing && !isPicker && (
-            <Section id="customers" icon={<Users size={22} />} title="Customers">
-              <p className="help-lead">
-                The Customers section gives you a full view of every registered storefront account. Search by name or
-                email, review account details, and manage roles where your permission level allows.
-              </p>
-              <JumpLink to="/customers">Open Customers</JumpLink>
-              <StepList
-                items={[
-                  'Use the search bar at the top to filter by customer name or email address — results update as you type.',
-                  'Click a customer row to expand their profile: registration date, order history summary, and current account status.',
-                  'Admins and super users can change a customer account role or mark an account as inactive if needed.',
-                  'Accountants see this list as a Billing List — useful for cross-referencing order totals against customer profiles.',
-                  'Role changes take effect immediately on next login for the affected user.',
-                ]}
-              />
-              <Callout type="warning">
-                Role changes are irreversible without a second change. Double-check before promoting any account — especially to admin or store manager level, as those roles unlock sensitive data and bulk operations.
-              </Callout>
-              <Callout type="tip">
-                Use the customer list as a sanity check when investigating a reported order issue — search by email to pull up the exact account and confirm the order is associated correctly.
-              </Callout>
-              <HelpScreenshot file="customers.png" title="Customers" urlBar="…/customers">
-                <MockSidebar activeLabel="Customers" />
-                <div className="help-mock-main">
-                  <div className="help-mock-h1" />
-                  <MockCard>
-                    <MockTable rows={5} />
-                  </MockCard>
-                </div>
-              </HelpScreenshot>
-            </Section>
-          )}
-
-          {!isAccountant && (
-            <Section id="staffhub" icon={<MessageSquare size={22} />} title="Staff Hub">
-              <p className="help-lead">
-                <strong>Staff Hub</strong> is the internal real-time communication tool for your team. It has a shared
-                <strong> Global Staff Channel</strong> (visible to everyone) and private{' '}
-                <strong>one-to-one direct message threads</strong> with any individual colleague.
-              </p>
-              <JumpLink to="/staff-chat">Open Staff Hub</JumpLink>
-              <StepList
-                items={[
-                  'The left-side panel lists the Global Channel at the top, followed by all staff members. Click any name to open a private DM thread.',
-                  'Type your message in the input bar and press Enter (or Shift+Enter for a new line without sending).',
-                  'Attach images, PDFs, or Word documents (max 5 MB) using the paperclip icon — a preview appears above the input bar before you send.',
-                  'Reply to any specific message by hovering over it and clicking the Reply button. The quoted message context appears in your input so recipients know exactly what is being addressed.',
-                  'Admins and managers can pin messages in the Global Channel — pinned messages are always visible in the highlighted announcement banner at the top of the channel.',
-                  'To unpin, click the Unpin button on the pinned message in the banner (admin/manager only).',
-                  'Before sending to the Global Channel, admins/managers can toggle Pin this message, Send via email, or Send via SMS to simultaneously cross-post the announcement.',
-                  'Super admins can open the Maintenance panel (top-right settings icon) to view message volume statistics and run cleanup operations on old messages.',
-                ]}
-              />
-              <Callout type="tip">
-                Use pinned Global Channel messages for shift-critical announcements — e.g. "POS system slow: use manual entry today" or "New product line added to catalog". All staff see it the moment they open Staff Hub.
-              </Callout>
-              <Callout type="note">
-                Staff Hub polls for new messages every 5 seconds while the tab is active. If a colleague says they sent a message you are not seeing, do a manual refresh of the page to force an immediate sync.
-              </Callout>
-              <Callout type="warning">
-                Messages sent via email or SMS cross-post from the Global Channel incur provider costs (for SMS) and cannot be recalled once sent. Use those options deliberately, not as a default.
-              </Callout>
-              <HelpScreenshot file="staffhub.png" title="Staff Hub" urlBar="…/staff-chat">
-                <MockSidebar activeLabel="Staff Hub" />
-                <div className="help-mock-main">
-                  <div style={{ display: 'flex', gap: 8, height: '100%' }}>
-                    <div style={{ width: 100, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      {[1, 2, 3, 4].map((k) => (
-                        <div key={k} style={{ height: 24, borderRadius: 8, background: k === 1 ? 'rgba(var(--accent-blue-rgb),0.18)' : 'var(--bg-surface-secondary)' }} />
-                      ))}
-                    </div>
-                    <MockCard style={{ flex: 1 }}>
-                      <MockTable rows={4} />
-                      <div style={{ height: 32, borderRadius: 10, background: 'var(--bg-surface-secondary)', marginTop: 8 }} />
-                    </MockCard>
-                  </div>
-                </div>
-              </HelpScreenshot>
-            </Section>
-          )}
-
-          {isManager && (
-            <Section id="cms" icon={<FileText size={22} />} title="Content Management (CMS)">
-              <p className="help-lead">
-                <strong>Content Management</strong> gives you control over the storefront's legal policies, About Us page, and FAQs. It uses a "Smart Parser" that automatically turns your edited text into premium, grid-based layout cards on the storefront.
-              </p>
-              <JumpLink to="/cms">Open Content Manager</JumpLink>
-
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Managing policies & pages</h3>
-              <StepList
-                items={[
-                  'Select a page from the dropdown menu (e.g., Privacy Policy, About Us, FAQ).',
-                  'Use the rich-text editor to modify content. To create a new "Card" on the storefront, simply use a Level 2 Header (H2) for the title.',
-                  'The system automatically detects your headers and splits the content into separate, beautifully styled grid cards.',
-                  'Icons are automatically mapped based on your titles (e.g., a section called "Shipping" will automatically get a Truck icon).',
-                  'Click Save Changes. Updates reflect on the storefront immediately across all policy-related routes.',
-                ]}
-              />
-              <Callout type="tip">
-                Always use standard headers (H2) for your section titles. This ensures the storefront can correctly segment your content into the premium "Frosted Glass" grid layout. If you don't use headers, all text will be lumped into a single large card.
-              </Callout>
-              <Callout type="note">
-                The **About Us** and **FAQ** pages are now fully dynamic. Any changes you make here will instantly update the storefront navigation and content, allowing for zero-code site updates.
-              </Callout>
-              <HelpScreenshot file="cms-manager.png" title="Content Management" urlBar="…/cms">
-                <MockSidebar activeLabel="Content Manager" />
-                <div className="help-mock-main">
-                  <div className="help-mock-h1" />
-                  <MockCard>
-                    <div style={{ height: 32, borderRadius: 8, background: 'var(--bg-surface-secondary)', marginBottom: 12 }} />
-                    <div style={{ height: 120, borderRadius: 8, border: '1px solid var(--border-light)', background: 'var(--bg-main)' }} />
-                  </MockCard>
-                </div>
-              </HelpScreenshot>
-            </Section>
-          )}
-
-
-          <Section id="alerts" icon={<Bell size={22} />} title="System alerts">
-            <p className="help-lead">
-              System Alerts is the centralised notification feed for the entire admin panel. It captures security events,
-              low-stock triggers, POS activity, order status changes, and any background job warnings.
-            </p>
-            <JumpLink to="/notifications">Open System Alerts</JumpLink>
-            <StepList
-              items={[
-                'Unread alerts are highlighted — work through them top-to-bottom at the start of each shift to catch overnight issues quickly.',
-                'Use the type filter to narrow by category: security, inventory, sales, system, or marketing.',
-                'Click Mark as read on each alert after you have triaged it — this keeps the feed clean for other admins.',
-                'Low-stock alerts fire when a product stock level drops below its configured threshold — follow up in Inventory Hub to restock or hide the item.',
-                'POS events (completed sales, POS returns) create entries here for admins as an audit trail.',
-                'Security alerts (e.g. repeated failed logins, unusual access patterns) should be escalated to your super admin immediately.',
-              ]}
-            />
-            <Callout type="tip">
-              Make reviewing System Alerts the first task of every shift, before processing orders or managing inventory. An unread low-stock or security alert can affect decisions across every other area of the panel.
-            </Callout>
-            <Callout type="warning">
-              Security-type alerts are time-sensitive. If you see repeated failed login attempts for a staff account, notify your super admin to review and potentially disable that account in Admin Control.
-            </Callout>
-          </Section>
-
-          {!isMarketing && (
-            <Section id="settings" icon={<Settings size={22}/>} title="Preferences"><p className="help-lead">View your staff account and choose light or dark mode for this device.</p><JumpLink to="/settings">Open preferences</JumpLink><StepList items={['Appearance changes are saved immediately on this device.','Store branding stays consistent for everyone.','Contact your administrator for help with account access.']}/></Section>
-          )}
-
-          {isSuper && (
-            <Section id="env-config" icon={<FileText size={22}/>} title="Brand & store policy"><p className="help-lead">Store settings contains the business details you can change during daily operations. Branding and security rules are managed through application releases.</p><JumpLink to="/super/settings">Open store settings</JumpLink><StepList items={['Update contact details, social links, tax, delivery eligibility and loyalty policy in Store settings.','Manage campaign copy in Homepage & promotions, and legal or support content in Content pages.','Store name, logo, colours, typography and security limits are fixed for consistency.','Contact deployment operations for integration setup or backup scheduling. The settings page does not create a backup schedule.']}/></Section>
-          )}
-
-          {isSuper && (
-            <Section id="super" icon={<ShieldAlert size={22} />} title="Super admin (Root Control)">
-              <p className="help-lead">
-                Root Control is the super admin command centre. Every change here affects the <strong>entire store and all users</strong>.
-                It covers the global analytics overview, staff account management, pickup location configuration, system logs, traffic monitoring, and site-wide settings.
-              </p>
-              <JumpLink to="/super/dashboard">Open Global Overview</JumpLink>
-
-              <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Root Control modules</h3>
-              <StepList
-                items={[
-                  'Global Overview: a high-level dashboard showing store-wide revenue, order volume, user counts, and system health — the first stop for any morning review.',
-                  'Admin Control: create new staff accounts, assign roles, reset passwords, or deactivate accounts for former staff. Role assignment takes effect immediately.',
-                  'Pickup Locations: add, edit, or remove physical pickup points that customers can choose during checkout — changes reflect instantly on the storefront.',
-                  'System Logs: a timestamped audit trail of all admin actions, API errors, and backend events. Use it to trace who changed what and when.',
-                  'Traffic Control: monitor live request patterns, identify unusual spikes (potential scraping or DDoS), and manage IP-level blocks if needed.',
-                  'Store settings: manage contact details, search descriptions, social links, tax, delivery, loyalty and store availability.',
-                ]}
-              />
-              <Callout type="note">
-                Brand identity and security policy are fixed in the application. Store contact details are editable in Store settings. Integrations and backup scheduling belong to deployment operations.
-              </Callout>
-              <Callout type="warning">
-                Enabling Maintenance Mode in Super Settings immediately locks out all non-super users from the admin panel and shows a maintenance message on the storefront. Always notify your team before activating it, and deactivate it as soon as the work is done.
-              </Callout>
-              <Callout type="warning">
-                Disabling a staff account in Admin Control logs them out of all active sessions within minutes. Confirm with the relevant manager before deactivating any account that is mid-shift.
-              </Callout>
-              <Callout type="tip">
-                Review System Logs weekly, not just during incidents. Catching an unusual pattern of 404 errors or repeated failed auth attempts early is far easier to address than investigating an incident retrospectively.
-              </Callout>
-              <HelpScreenshot file="super-root.png" title="Super — Global Overview" urlBar="…/super/dashboard">
-                <MockSidebar activeLabel="Dashboard" />
-                <div className="help-mock-main">
-                  <div className="help-mock-h1" />
-                  <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--accent-gold)', marginBottom: 8 }}>ROOT CONTROL</div>
-                  <MockCard>
-                    <MockStatRow />
-                  </MockCard>
-                </div>
-              </HelpScreenshot>
-              <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 16 }}>
-                <ExternalLink size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-                For server health JSON, your team can use the API <code>status.php</code> (document separately for DevOps).
-              </p>
-            </Section>
-          )}
-
-          <Section id="new-features" icon={<Lightbulb size={22} />} title="New Features (Phases 3-6)">
-            <p className="help-lead">
-              Recent development phases have added powerful new features to both the admin panel and storefront. This section documents the key additions from Phases 3–6.
-            </p>
-
-            <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Flash Sale Banner (Phase 5)</h3>
-            <p style={{ fontSize: 13, lineHeight: 1.65, color: 'var(--text-main)' }}>
-              Flash Sale Banners allow you to create time-limited promotional offers with live countdown timers on product cards. When a product has a <code>discount_percent</code> and <code>sale_ends_at</code> set, customers see an animated countdown badge showing how much time remains.
-            </p>
-            <StepList
-              items={[
-                'In Product Manager, set a discount percentage (e.g., 20 for 20% off) in the "Discount %" field.',
-                'Set the "Sale Ends At" date and time. This is when the flash sale expires.',
-                'Save the product. The storefront will automatically display a countdown badge on the product card.',
-                'The countdown updates in real-time and disappears when the sale ends.',
-                'Products with active flash sales are highlighted in the storefront with a special badge and urgency styling.',
-              ]}
-            />
-            <Callout type="tip">
-              Flash sales work best for limited-time promotions, clearance items, or seasonal offers. Set the end time strategically (e.g., midnight) to create urgency.
-            </Callout>
-
-            <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Product Comparison (Phase 6)</h3>
-            <p style={{ fontSize: 13, lineHeight: 1.65, color: 'var(--text-main)' }}>
-              Product Comparison is a customer-facing feature that allows shoppers to compare up to 4 products side-by-side. Customers can add products to a comparison bar and view specs, prices, and features in a unified table.
-            </p>
-            <Callout type="note">
-              This is a customer-facing feature with no admin configuration required. It is automatically available on the storefront for all products.
-            </Callout>
-            <StepList
-              items={[
-                'Customers click "Compare" on product cards to add them to the comparison bar (max 4 products).',
-                'The comparison bar appears at the bottom of the screen, showing selected products.',
-                'Clicking "Compare Now" opens a comparison modal with specs, prices, and features side-by-side.',
-                'Customers can remove products from the comparison or clear all selections.',
-                'The comparison feature helps customers make informed purchasing decisions.',
-              ]}
-            />
-
-            <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Push Notification Chime (Phase 3C)</h3>
-            <p style={{ fontSize: 13, lineHeight: 1.65, color: 'var(--text-main)' }}>
-              Push Notification Chime provides audio and desktop notifications for important events. When enabled, the browser plays a chime sound and shows a desktop notification for new orders, low-stock alerts, and other critical updates.
-            </p>
-            <StepList
-              items={[
-                'In your browser settings, grant permission for the site to send notifications.',
-                'The admin panel will play a subtle chime sound when new orders arrive or low-stock alerts trigger.',
-                'Desktop notifications appear even when the admin panel is in a background tab.',
-                'Audio chime can be toggled on/off in Settings if needed.',
-                'Notifications help staff stay aware of important events without constantly refreshing the page.',
-              ]}
-            />
-            <Callout type="warning">
-              Desktop notifications require browser permission. If users block notifications, the audio chime will still play, but desktop popups will not appear.
-            </Callout>
-
-            <h3 style={{ fontSize: 15, fontWeight: 800, margin: '20px 0 8px', color: 'var(--text-main)' }}>Advanced Filtering (Phase 3D)</h3>
-            <p style={{ fontSize: 13, lineHeight: 1.65, color: 'var(--text-main)' }}>
-              Advanced Filtering enhances the storefront product grid with powerful filtering options. Customers can filter by multiple categories simultaneously, set min/max price ranges, and toggle "In Stock Only" to see only available products.
-            </p>
-            <StepList
-              items={[
-                'Category filter: Customers can select multiple categories (e.g., "Optics" AND "Connectors") to see products matching all selections.',
-                'Price range: Min and max price sliders allow customers to filter by budget.',
-                'In Stock Only: Toggle shows only products with available stock, hiding out-of-stock items.',
-                'Filters work together — customers can combine category, price, and stock filters simultaneously.',
-                'Filter state persists during navigation, making it easy to refine searches.',
-              ]}
-            />
-            <Callout type="tip">
-              If customers call asking how to find specific products, guide them to use the Advanced Filtering panel. It's much more powerful than the basic search bar.
-            </Callout>
-          </Section>
-
+  const [query, setQuery] = useState('');
+  const role = user?.role;
+  const available = guides.filter(guide => !guide.roles || guide.roles.includes(role));
+  const term = query.trim().toLowerCase();
+  const visible = available.filter(guide => !term || [guide.title, ...guide.steps].join(' ').toLowerCase().includes(term));
+  return <div className="help-page animate-fade-in">
+    <header className="help-hero">
+      <span className="admin-eyebrow">Help &amp; guidance</span>
+      <h1>Help &amp; support</h1>
+      <p>Current instructions for your daily store workflows. Updated 4 December 2026.</p>
+      <div className="help-role-note"><Lightbulb size={16}/><span>Guidance for <strong>{(role || 'staff').replaceAll('_', ' ')}</strong>. Available actions depend on your role and the record’s current state.</span></div>
+      <label className="admin-nav-search" style={{ margin: '20px 0 0' }}><Search size={16}/><input aria-label="Search help guides" placeholder="Search PIN, broadcasts, picking…" value={query} onChange={event => setQuery(event.target.value)}/></label>
+    </header>
+    <div className="help-layout">
+      <nav className="help-toc card glass" aria-label="On this page"><strong>On this page</strong><ul>{visible.map(guide => <li key={guide.id}><a href={'#' + guide.id}>{guide.title}</a></li>)}</ul></nav>
+      <div className="help-articles">{visible.map(guide => <section id={guide.id} key={guide.id} className="help-section card">
+        <h2 className="help-section-title"><BookOpen size={20}/>{guide.title}</h2>
+        <div className="help-section-body"><ol className="help-steps">{guide.steps.map(step => <li key={step}>{step}</li>)}</ol>
+          {guide.links?.map(([to, label]) => <Link key={to} to={to} className="help-jump-link">{label}<ChevronRight size={14}/></Link>)}
         </div>
-      </div>
+      </section>)}{!visible.length && <div className="card help-section"><h2>No matching guides</h2><p>Try a workflow name or clear your search.</p><button className="btn" onClick={() => setQuery('')}>Clear search</button></div>}</div>
     </div>
-  );
+  </div>;
 }

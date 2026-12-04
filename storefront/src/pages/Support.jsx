@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   HelpCircle, MessageCircle, Phone, Mail, ChevronDown,
-  Headphones, Heart, Search, Clock, Zap, Shield,
+  Heart, Search,
   ArrowRight, CheckCircle, Send, User, FileText
 } from 'lucide-react';
 import { useSettings } from '../hooks/useSettings';
@@ -24,21 +24,25 @@ export default function Support({ searchQuery = '' }) {
   ];
 
   const faqs = [
-    { cat: 'orders', q: "How can I track my order?", a: "You can track your order in the Orders section of your dashboard. A tracking number is also sent via SMS or email once your package is dispatched." },
-    { cat: 'products', q: "Are the electronic components genuine?", a: "Yes. All components are sourced from verified suppliers. Datasheets are available on request for ICs, transistors, and modules. Dead-on-arrival (DOA) items are replaced free of charge." },
-    { cat: 'products', q: "Do you offer bulk pricing for schools or businesses?", a: `Yes! Email us at ${siteSettings.siteEmail} with your parts list and quantities. We offer competitive bulk discounts for institutions, universities, and engineering firms.` },
-    { cat: 'returns', q: "What is your return policy for components?", a: "We accept returns for DOA or damaged-on-arrival components and unopened STEM kits within 14 days. You can easily select and request returns for multiple items from the same order at once directly through your dashboard's Return Manager. Opened component packs and ESD-damaged items are not eligible for return." },
-    { cat: 'returns', q: "How do refunds work if I return multiple items?", a: "Request a return from your Orders page and select the items you want to return. Our team reviews the request and confirms the approved refund amount and method." },
-    { cat: 'products', q: "Do you provide datasheets or documentation?", a: "Yes. For most ICs, sensors, and modules we can provide the manufacturer datasheet on request. Contact us with the part number and we'll send it within 24 hours." },
-    { cat: 'orders', q: "How do I cancel my order?", a: "Open your Orders page and choose Cancel Order when the option is available. If the order has progressed further, contact our team for help." },
-    { cat: 'products', q: "How do I compare products before buying?", a: "Click Compare on a product card to add it to your comparison bar. Select two or three products, then open Compare to view their prices, availability, and specifications side by side." },
-    { cat: 'products', q: "What do 'Only 3 left!' and 'Selling fast' mean?", a: "'Only X left!' indicates limited remaining stock, while 'Selling fast' shows items with high recent demand. Both labels help you make timely purchasing decisions." },
-    { cat: 'orders', q: "How do I use a promo code?", a: "During checkout, you'll find a promo code field in the order summary section. Enter your flash sale code and click 'Apply'. The discount will be instantly reflected in your total." },
-    { cat: 'orders', q: "Can I track my order in real time?", a: "Yes! Visit the Orders page in your dashboard to see a live timeline of your order status, with real-time updates as your order progresses through fulfillment." },
-    { cat: 'account', q: "How do I update my account information?", a: "Go to the Profile section from the sidebar to update your personal details, delivery addresses, and notification preferences at any time." },
+    { cat: 'orders', q: 'Where can I follow my order?', a: 'Open Orders and select the order to see its recorded timeline, payment state and fulfilment details. Picking, inspection, packaging and pickup or dispatch updates appear as the team records them. Check your in-app notifications for order actions that need a response.' },
+    { cat: 'orders', q: 'How does pickup work?', a: 'Choose an available pickup location at checkout and check its address, fee and collection instructions. Wait until the order is marked ready for pickup. Follow the handover verification and any ID or collection requirements shown for your order and location.' },
+    { cat: 'orders', q: 'What happens if an item is unavailable?', a: 'Check your order and notifications for a missing-item request. Review the choices offered for that order and submit your decision before its displayed deadline. Contact support if you need help understanding an option.' },
+    { cat: 'orders', q: 'Can I cancel an order?', a: 'Open Orders and use Cancel Order when it is available. The permitted action depends on the current order and payment state. If it is no longer available, contact our team with the order number.' },
+    { cat: 'orders', q: 'How do discounts and promo codes work?', a: 'Discounted products show a red percentage badge and their current price. Enter an eligible promo code in the cart or checkout and apply it. Review the updated order total; dates, minimum spend, product restrictions and usage limits can affect eligibility.' },
+    { cat: 'products', q: 'Why does the price change when I select a variant?', a: 'Variants can have different prices and stock levels. Choose the exact options, including color where available, and check the displayed price and availability before adding the item to your cart. Your cart and checkout are checked against the current catalog.' },
+    { cat: 'products', q: 'How can I compare products?', a: 'Use Compare on product cards, then open the comparison bar to inspect the selected products side by side. Product details contain the available specifications, included items and documentation.' },
+    { cat: 'products', q: 'Can I add photos to a product review?', a: 'Open the product details and its customer reviews section. Where review submission is available, enter your rating and comment and attach up to three pictures. Published review pictures appear with the review on the storefront.' },
+    { cat: 'products', q: 'Can you help with documentation or a bulk order?', a: 'Contact our team with the product name or part number, required quantities and any documentation you need. We will confirm the available information, stock and pricing. A quote or response time is confirmed by the team.' },
+    { cat: 'returns', q: 'How do I request a return?', a: 'Open the order in Orders and use the available return action. Select the relevant items and quantities and explain the issue. Eligibility follows the published return policy and the order state; the team reviews the request before confirming the next steps.' },
+    { cat: 'returns', q: 'When is a refund complete?', a: 'Check the recorded return or refund outcome in your order. A submitted request or pending payment-provider job is not confirmation that funds have reached you. Contact support with your order number if the outcome is unclear.' },
+    { cat: 'account', q: 'Why am I not seeing a promotional notice?', a: 'Check In-app promotions in your account Settings. Selecting all accounts for a promotion still respects notification preferences. Customer notices appear in the storefront; staff notices appear only in the admin workspace, even when you use the same account in both places. Refresh the inbox or return to the tab to check for new notices.' },
+    { cat: 'account', q: 'Will every update arrive by email or SMS?', a: 'Check Orders and your in-app inbox for recorded updates. Email and SMS availability depends on provider setup, your saved contact details and applicable preferences. Do not rely on an email or SMS alone for the current order state.' },
+    { cat: 'account', q: 'Where do I change my details and notification preferences?', a: 'Use Profile for your account details and saved addresses. Use Settings for email, SMS and in-app promotion preferences. Staff PIN and workspace session controls are managed in the separate admin workspace.' },
+    { cat: 'account', q: 'Why do I need to sign in again?', a: 'Storefront sessions end after seven days, or after four hours without activity. A background page refresh does not keep a session active. Sign in again to continue; use password recovery if you cannot access your account.' },
   ];
 
-  const effectiveSearch = localSearch || searchQuery;
+  useEffect(() => { setLocalSearch(searchQuery); }, [searchQuery]);
+  const effectiveSearch = localSearch;
 
   const filteredFaqs = faqs.filter(f => {
     const matchCat = activeCategory === 'all' || f.cat === activeCategory;
@@ -50,6 +54,7 @@ export default function Support({ searchQuery = '' }) {
 
   const handleFormSubmit = (e) => {
     e.preventDefault();
+    if (!siteSettings.siteEmail) return;
     const body = `${formState.message}\n\nFrom: ${formState.name}\nReply to: ${formState.email}`;
     window.location.href = `mailto:${siteSettings.siteEmail || ''}?subject=${encodeURIComponent(formState.subject)}&body=${encodeURIComponent(body)}`;
     setFormSent(true);
@@ -156,12 +161,10 @@ export default function Support({ searchQuery = '' }) {
               icon={<Phone size={24} />}
               title="Call Us"
               desc={siteSettings.businessHours || "Contact us for current opening hours"}
-              badge="Live"
-              badgeColor="success"
             >
-              <a href={`tel:${siteSettings.phone1}`} className="support-cta-link" id="support-call-1">
+              {siteSettings.phone1 ? <a href={`tel:${siteSettings.phone1}`} className="support-cta-link" id="support-call-1">
                 <Phone size={15} /> {siteSettings.phone1}
-              </a>
+              </a> : <p>Phone contact details are being updated.</p>}
               {siteSettings.phone2 && (
                 <a href={`tel:${siteSettings.phone2}`} className="support-cta-link secondary" id="support-call-2">
                   <Phone size={15} /> {siteSettings.phone2}
@@ -175,19 +178,17 @@ export default function Support({ searchQuery = '' }) {
               iconColor="var(--success)"
               icon={<MessageCircle size={24} />}
               title="WhatsApp"
-              desc="Fast replies and image sharing for component questions"
-              badge="Fastest"
-              badgeColor="success"
+              desc="Send your question and relevant product or order details"
             >
-              <a
-                href={`https://wa.me/${siteSettings.whatsapp}`}
+              {siteSettings.whatsapp ? <a
+                href={`https://wa.me/${String(siteSettings.whatsapp).replace(/[^0-9]/g, '')}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="support-cta-link whatsapp"
                 id="support-whatsapp"
               >
                 <MessageCircle size={15} /> Chat on WhatsApp <ArrowRight size={14} />
-              </a>
+              </a> : <p>WhatsApp contact details are being updated.</p>}
             </ContactCard>
 
             {/* Email */}
@@ -197,12 +198,10 @@ export default function Support({ searchQuery = '' }) {
               icon={<Mail size={24} />}
               title="Email"
               desc="For detailed queries, bulk orders, or documentation requests"
-              badge="24 hr"
-              badgeColor="warning"
             >
-              <a href={`mailto:${siteSettings.siteEmail}`} className="support-cta-link" id="support-email">
+              {siteSettings.siteEmail ? <a href={`mailto:${siteSettings.siteEmail}`} className="support-cta-link" id="support-email">
                 <Mail size={15} /> {siteSettings.siteEmail}
-              </a>
+              </a> : <p>Email contact details are being updated.</p>}
             </ContactCard>
           </div>
 
@@ -214,7 +213,7 @@ export default function Support({ searchQuery = '' }) {
               </div>
               <div>
                 <h3 className="support-form-title">Write to our team</h3>
-                <p className="support-form-sub">Prepare a message to send from your email app.</p>
+                <p className="support-form-sub">Include your order number or product details. This opens a draft in your email app; it does not send a support ticket.</p>
               </div>
             </div>
 
@@ -275,7 +274,7 @@ export default function Support({ searchQuery = '' }) {
                     onChange={e => setFormState(p => ({ ...p, message: e.target.value }))}
                   />
                 </div>
-                <button type="submit" className="support-form-submit" id="support-form-submit-btn">
+                <button type="submit" className="support-form-submit" id="support-form-submit-btn" disabled={!siteSettings.siteEmail}>
                   <Send size={16} /> Open email draft
                 </button>
               </form>
