@@ -22,7 +22,7 @@ storeRefreshToken(
 );
 createStorefrontSession($pdo,1,$refresh);
 $code =
-    'require_once "/srv/electrocom/app/security.php";$_SERVER["REQUEST_METHOD"]="POST";$_SERVER["HTTP_X_APP_ID"]="storefront";$_COOKIE[refreshCookieName("storefront")]=' .
+    'require_once "/srv/electrocom/app/db.php";require_once "/srv/electrocom/app/security.php";$_SERVER["HTTP_HOST"]=parse_url($config["APP_URL"],PHP_URL_HOST);$_SERVER["REQUEST_METHOD"]="POST";$_SERVER["HTTP_X_APP_ID"]="storefront";$_COOKIE[refreshCookieName("storefront")]=' .
     var_export($refresh, true) .
     ';require "/srv/electrocom/api/refresh.php";';
 $processes = [];
