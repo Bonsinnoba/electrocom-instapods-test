@@ -6,6 +6,7 @@ require __DIR__ . '/../app/security.php';
 require_once __DIR__ . '/../app/inventory_utils.php';
 require_once __DIR__ . '/../app/order_utils.php';
 require_once __DIR__ . '/../app/admin_tool_rules.php';
+require_once __DIR__ . '/../app/customer_order_timeline.php';
 
 
 
@@ -89,6 +90,14 @@ if ($method === 'GET') {
         if (!empty($orders)) {
             $orderIds = array_column($orders, 'id');
             $placeholders = implode(',', array_fill(0, count($orderIds), '?'));
+            $timelineState = $pdo->prepare("SELECT * FROM picking_orders WHERE order_id IN ($placeholders)");
+            $timelineState->execute($orderIds);
+            $workflowByOrder = [];
+            foreach ($timelineState->fetchAll(PDO::FETCH_ASSOC) as $workflow) $workflowByOrder[(int)$workflow['order_id']] = $workflow;
+            $timelineEvents = $pdo->prepare("SELECT order_id,status_key,created_at FROM order_status_logs WHERE order_id IN ($placeholders) ORDER BY id");
+            $timelineEvents->execute($orderIds);
+            $eventsByOrder = [];
+            foreach ($timelineEvents->fetchAll(PDO::FETCH_ASSOC) as $event) $eventsByOrder[(int)$event['order_id']][] = $event;
             
             $itemStmt = $pdo->prepare("
                 SELECT
@@ -139,6 +148,11 @@ if ($method === 'GET') {
             }
 
             foreach ($orders as &$order) {
+                $order['fulfilment_timeline'] = customerOrderTimelineFromState(
+                    ['id'=>(int)$order['id'],'status'=>$order['status'],'delivery_method'=>$order['delivery_method'],'created_at'=>$order['date']],
+                    $workflowByOrder[(int)$order['id']] ?? null,
+                    $eventsByOrder[(int)$order['id']] ?? [],
+                );
                 $order['items'] = $allItems[$order['id']] ?? [];
                 $order['open_missing_items_count'] = $missingCounts[$order['id']] ?? 0;
                 $order['picker_stage'] = $pickerStages[$order['id']] ?? null;

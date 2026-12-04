@@ -1351,6 +1351,8 @@ body.admin-pin-locked {
 .picking-inspection-footer { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; width: 100%; }
 .picking-optional-note { margin-bottom: 16px; }
 .picking-optional-note summary { cursor: pointer; margin-bottom: 12px; }
+.picking-timeline { display: grid; gap: 12px; padding-left: 22px; font-size: 13px; overflow-wrap: anywhere; }
+.picking-timeline [aria-current="step"] { color: var(--text-primary); font-weight: 600; }
 .picking-check-line {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(250px, 38%);

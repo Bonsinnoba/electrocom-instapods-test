@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { adminToolRequest, formatImageUrl } from "../services/api";
 import { RefundEditor } from "./ReturnManager";
 import { useAuth } from "../context/AuthContext";
@@ -45,6 +46,7 @@ export default function PickingWorkspace() {
     [clock, setClock] = useState(Date.now()),
     [serverOffset, setServerOffset] = useState(0);
   const [refundOrder,setRefundOrder]=useState(null);
+  const [handoverOrder,setHandoverOrder]=useState(null);
   const generation = useRef(0);
   const load = useCallback(
     async (quiet = false) => {
@@ -100,8 +102,9 @@ export default function PickingWorkspace() {
       setIncident(null);
       setCustomerFinding(null);
       setNotice(r.message);
+      if (request.action === "dispatch") setHandoverOrder(request.order_id);
       const refreshed = await load(true);
-      if (request.action === "claim_inspection") {
+      if (["claim_inspection", "inspect", "pack"].includes(request.action)) {
         const order = refreshed?.orders.find(o => Number(o.order_id) === Number(request.order_id));
         if (order) open(order);
       }
@@ -176,6 +179,7 @@ export default function PickingWorkspace() {
       {notice && (
         <div className="tool-note" role="status">
           {notice}
+          {manager && handoverOrder && <p>Next: verify the customer code after the goods have been handed over. <Link to={'/sales?tool=orders&orderId=ORD-'+handoverOrder}>Open order #{handoverOrder} for handover</Link></p>}
         </div>
       )}
       {pending && !busy && (
@@ -490,6 +494,16 @@ export default function PickingWorkspace() {
               disabled={busy || !!pending || stale || !allChecked || !reviewed}
               onClick={() => orderAction("inspect", { lines: linePayload, reason, reviewed })}
             >Finish inspection</button>}
+            {selected.stage === 'packaging' && inspectionOwner && <button
+              className="btn btn-primary"
+              disabled={busy || !!pending || stale || !reviewed}
+              onClick={() => orderAction('pack', { reviewed })}
+            >Confirm securely packaged</button>}
+            {selected.stage === 'ready' && manager && <button
+              className="btn btn-primary"
+              disabled={busy || !!pending || stale || !reviewed}
+              onClick={() => orderAction('dispatch', { reviewed })}
+            >{selected.delivery_method === 'pickup' ? 'Release for customer pickup' : 'Dispatch packaged order'}</button>}
             <button
               className="btn"
               disabled={busy || !!pending}
@@ -522,6 +536,15 @@ export default function PickingWorkspace() {
             <p>{inspecting ? 'Check the product, variant, quantity and visible condition for each item. Report a problem only when something is wrong.' : own ? 'Another worker must inspect the order you picked.' : 'Start inspection to check each item and confirm the quality check.'}</p>
             {inspecting && <strong role="status">{checkedCount} of {selected.items.length} items checked</strong>}
           </section>}
+          {['packaging','ready'].includes(selected.stage) && <section className="picking-inspection-guide">
+            <h3>{selected.stage === 'packaging' ? 'Next: package the inspected items' : selected.delivery_method === 'pickup' ? 'Next: release for customer collection' : 'Next: dispatch the packaged order'}</h3>
+            <p>{selected.stage === 'packaging' ? inspectionOwner ? 'Securely package every inspected item. Confirm packaging below, then use Confirm securely packaged.' : 'The assigned inspector must finish packaging before a manager can release this order.' : manager ? 'Confirm the package is ready, then release it below. This updates the customer timeline; it does not mark the order delivered.' : 'Packaging is complete. A manager will release this order for collection or delivery.'}</p>
+          </section>}
+          {selected.customer_timeline?.steps && <details className="picking-history">
+            <summary>Customer timeline</summary>
+            <p>{selected.customer_timeline.message}</p>
+            <ol className="picking-timeline">{selected.customer_timeline.steps.map(step=><li key={step.key} aria-current={step.state==='current'?'step':undefined}><strong>{step.label}</strong> · {step.state==='current'?'Current':step.state==='complete'?'Done':'Next'}{step.date?' · '+step.date+' GMT':''}</li>)}</ol>
+          </details>}
           <div className="picking-checks">
             {selected.items.map(l => <div className="picking-check-line" key={l.id}>
               <div>
@@ -616,30 +639,10 @@ export default function PickingWorkspace() {
                   disabled={busy || !!pending || stale}
                   onChange={(e) => setReviewed(e.target.checked)}
                 />
-                {inspecting ? 'Quality check complete: correct items, quantities and condition, with any problems recorded.' : 'I checked the contents, quantities and condition for this action.'}
+                {inspecting ? 'Quality check complete: correct items, quantities and condition, with any problems recorded.' : selected.stage === 'packaging' ? 'I have securely packaged all inspected items.' : selected.stage === 'ready' ? 'I checked this order is packed and ready for release.' : 'I checked the contents, quantities and condition for this action.'}
               </label>
               {inspecting && <p className="media-hint">{!allChecked ? 'Check each item above to continue.' : !reviewed ? 'Confirm the quality check, then finish inspection.' : 'Ready to finish. Recorded problems will be sent for correction or customer resolution.'}</p>}
               <div className="tool-actions">
-                {selected.stage === "packaging" && inspectionOwner && (
-                  <button
-                    className="btn btn-primary"
-                    disabled={busy || !!pending || stale || !reviewed}
-                    onClick={() => orderAction("pack", { reviewed })}
-                  >
-                    Confirm securely packaged
-                  </button>
-                )}
-                {selected.stage === "ready" && manager && (
-                  <button
-                    className="btn btn-primary"
-                    disabled={busy || !!pending || stale || !reviewed}
-                    onClick={() => orderAction("dispatch", { reviewed })}
-                  >
-                    {selected.delivery_method === "pickup"
-                      ? "Release for customer pickup"
-                      : "Dispatch packaged order"}
-                  </button>
-                )}
               </div>
               {manager &&
                 [

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { RefreshCw } from "lucide-react";
 import {
   adminToolRequest,
@@ -26,6 +26,8 @@ const stageLabels = {
   dispatched: "Dispatch order",
 };
 export default function OrderManager() {
+  const [params] = useSearchParams();
+  const requestedOrder = params.get('orderId')?.replace(/^ORD-/, '');
   const { user } = useAuth(),
     navigate = useNavigate(),
     manager = ["super", "store_manager"].includes(user?.role),
@@ -39,7 +41,7 @@ export default function OrderManager() {
     [start, setStart] = useState(""),
     [end, setEnd] = useState(""),
     [page, setPage] = useState(1),
-    [selected, setSelected] = useState(null),
+    [selected, setSelected] = useState(() => /^[1-9]\d*$/.test(requestedOrder || '') ? 'ORD-'+requestedOrder : null),
     [busy, setBusy] = useState(false),
     [actionError, setActionError] = useState(""),
     [code, setCode] = useState(""),
@@ -393,20 +395,18 @@ export default function OrderManager() {
             <div>
               <section className="tool-detail-group">
                 <h3>Fulfilment progress</h3>
-                {["received", "picked", "dispatched"].map((s, i) => {
-                  const index = ["received", "picked", "shipped"].indexOf(
-                    order.picker_stage,
-                  );
-                  return (
+                {order.fulfilment_timeline?.message && <p>{order.fulfilment_timeline.message}</p>}
+                {(order.fulfilment_timeline?.steps || []).map((step, i) => (
                     <div
-                      className={`tool-step ${index >= i || orderStatus(order) === "delivered" ? "is-complete" : ""}`}
-                      key={s}
+                      className={`tool-step ${['complete','current'].includes(step.state) ? "is-complete" : ""}`}
+                      aria-current={step.state === 'current' ? 'step' : undefined}
+                      key={step.key}
                     >
                       <span>{i + 1}</span>
-                      <span>{stageLabels[s]}</span>
+                      <span>{step.label}{step.state==='current'?' · Current':''}{step.date && <small className="media-hint"> · {step.date} GMT</small>}</span>
                     </div>
-                  );
-                })}
+                ))}
+                {!order.fulfilment_timeline?.steps && <p>Refresh to load the customer timeline. Use Picking & inspection for fulfilment updates.</p>}
                 {openMissing > 0 && (
                   <p className="tool-note">
                     {openMissing} open missing-item report(s). Resolve these in

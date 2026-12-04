@@ -9,8 +9,14 @@ function customerOrderTimeline(PDO $pdo, array $order): array
         "SELECT status_key,created_at FROM order_status_logs WHERE order_id=? ORDER BY id",
     );
     $st->execute([$id]);
+    return customerOrderTimelineFromState($order, $p ?: null, $st->fetchAll(PDO::FETCH_ASSOC));
+}
+
+/** Shared customer-facing progress for staff and customer views, with batch-loaded state. */
+function customerOrderTimelineFromState(array $order, ?array $p, array $events): array
+{
     $times = [];
-    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $event) {
+    foreach ($events as $event) {
         if (!isset($times[$event["status_key"]])) {
             $times[$event["status_key"]] = $event["created_at"];
         }

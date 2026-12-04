@@ -4,6 +4,7 @@ require_once __DIR__ . "/../app/db.php";
 require_once __DIR__ . "/../app/security.php";
 require_once __DIR__ . "/../app/picking_workflow.php";
 require_once __DIR__."/../app/shortage_workflow.php";
+require_once __DIR__."/../app/customer_order_timeline.php";
 header("Content-Type: application/json");
 header("Cache-Control: no-store");
 $actor = requireRole(["super", "store_manager", "picker"], $pdo);
@@ -55,7 +56,20 @@ try {
         );
         $st->execute($args);
         $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+        $eventsByOrder = [];
+        if ($rows) {
+            $ids = array_column($rows, 'order_id');
+            $placeholders = implode(',', array_fill(0, count($ids), '?'));
+            $events = $pdo->prepare("SELECT order_id,status_key,created_at FROM order_status_logs WHERE order_id IN ($placeholders) ORDER BY id");
+            $events->execute($ids);
+            foreach ($events->fetchAll(PDO::FETCH_ASSOC) as $event) $eventsByOrder[(int)$event['order_id']][] = $event;
+        }
         foreach ($rows as &$row) {
+            $row['customer_timeline'] = customerOrderTimelineFromState(
+                ['id'=>(int)$row['order_id'],'status'=>$row['order_status'],'delivery_method'=>$row['delivery_method'],'created_at'=>$row['queued_at']],
+                $row,
+                $eventsByOrder[(int)$row['order_id']] ?? [],
+            );
             $row["items"] = pickingLines($pdo, (int) $row["order_id"]);
             $st = $pdo->prepare(
                 "SELECT id,kind,assigned_at,accepted_at,finished_at,outcome,reason FROM picking_assignments WHERE order_id=? ORDER BY id DESC LIMIT 10",
