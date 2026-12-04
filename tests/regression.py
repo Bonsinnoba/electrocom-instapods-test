@@ -817,6 +817,23 @@ class Regression(unittest.TestCase):
         self.assertEqual(self.tool_post('admin_pickup_locations.php',self.pickup_body())[0],500)
         self.assertEqual(self.sql('SELECT COUNT(*) FROM pickup_locations')[0][0],1)
 
+    def test_broadcast_explains_opt_outs_and_delivers_to_the_correct_interface(self):
+        self.content_fixture()
+        self.sql('UPDATE users SET push_notif=0 WHERE id IN (3,5,6)')
+        review=self.broadcast_preview(actor=2,channels=['in_app'],role_targets=['customer','super','store_manager','marketing','accountant','picker'])
+        summary=review['summary']
+        self.assertEqual((summary['matched_users'],summary['eligible_users'],summary['skipped_users']),(6,3,3))
+        self.assertEqual(summary['channel_exclusions']['in_app_opted_out'],3)
+        self.assertEqual((summary['in_app_storefront'],summary['in_app_workspace']),(1,2))
+        for _ in range(2):
+            status,result=self.tool_post('admin_broadcast.php',{'action':'queue','id':review['id'],'reviewed':True},user=2)
+            self.assertEqual(status,200,result)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM notifications')[0][0],3)
+        for actor,app,expected in [(1,'storefront',1),(2,'admin',1),(4,'admin',1),(2,'storefront',0),(4,'storefront',0),(3,'admin',0),(5,'admin',0),(6,'admin',0)]:
+            status,body,_=self.request('/api/get_notifications.php',user=actor,headers={'X-App-ID':app})
+            self.assertEqual(status,200,body)
+            self.assertEqual(len(json.loads(body)['data']),expected,(actor,app,body))
+
     def test_in_app_broadcast_is_available_without_queue_worker(self):
         self.content_fixture();review=self.broadcast_preview(channels=['in_app'])
         body={'action':'queue','id':review['id'],'reviewed':True}

@@ -2,6 +2,7 @@ import { NotificationContext } from '../hooks/useNotifications';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useUser } from '../hooks/useUser';
 import { secureStorage } from '../utils/secureStorage';
+import { fetchStorefrontNotifications } from '../services/api';
 
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
@@ -58,14 +59,7 @@ export const NotificationProvider = ({ children }) => {
 
     const run=++generation.current; const expectedOwner=owner;
     try {
-      const token = secureStorage.getItem('token', 'shared');
-      const response = await fetch(`${API_BASE_URL}/get_notifications.php`, {
-        credentials: 'include',
-        headers: {
-          'X-App-ID': 'storefront',
-          ...(token ? { 'X-Session-Token': token } : {})
-        }
-      });
+      const response = await fetchStorefrontNotifications();
 
       if(run!==generation.current || currentOwner.current!==expectedOwner)return;
       // A session refresh may be in flight; try again on the next bounded poll.

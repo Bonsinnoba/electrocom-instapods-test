@@ -92,7 +92,7 @@ export default function BroadcastManager() {
       setReview({ ...review, ...result });
       setNotice(
         result.delivery_state === "in_app_available"
-          ? "In-app notices are available in eligible accounts. No worker is needed."
+          ? "In-app notices have been saved to eligible inboxes. Customers use the storefront; staff use the admin workspace."
           : "Any selected in-app notices are available. Email/SMS jobs are queued; provider delivery is not confirmed.",
       );
       localStorage.removeItem(key);
@@ -146,7 +146,7 @@ export default function BroadcastManager() {
                   value={form.target}
                   onChange={(e) => setForm({ ...form, target: e.target.value })}
                 >
-                  <option value="all">All active accounts</option>
+                  <option value="all">All verification levels</option>
                   <option value="verified">Verified customers</option>
                   <option value="standard">Unverified customers</option>
                 </select>
@@ -199,7 +199,7 @@ export default function BroadcastManager() {
               </div>
             </fieldset>
             <div className="tool-note">
-              A preview expires after 15 minutes and supports up to 1,000
+              Selecting every role still respects each account's channel preferences. Customer notices appear in the storefront; staff notices appear in the admin workspace. A preview expires after 15 minutes and supports up to 1,000
               matching accounts. Each selected channel honors that account's
               notification preferences. Email and SMS are queued for the
               delivery worker.
@@ -316,6 +316,11 @@ export default function BroadcastManager() {
                   <strong>{review.summary[k]}</strong>
                 </div>
               ))}
+            </div>
+            <div className="tool-note">
+              {review.summary.in_app_storefront !== undefined ? <p>In-app destination: {review.summary.in_app_storefront} storefront inboxes; {review.summary.in_app_workspace} admin workspace inboxes.</p> : <p>Customer notices appear in storefront inboxes; staff notices appear in admin workspace inboxes.</p>}
+              {Object.entries(review.summary.channel_exclusions || {}).filter(([, count]) => count > 0).map(([reason, count]) => <p key={reason}>{({in_app_opted_out: "In-app promotions disabled", email_opted_out: "Email notifications disabled", email_invalid: "Missing or invalid email", sms_opted_out: "SMS notifications disabled", sms_invalid: "Missing or invalid phone"})[reason]}: {count} accounts.</p>)}
+              <p>Skipped accounts had no eligible selected channel when this preview was created. All verification levels includes verified and unverified active accounts in the selected roles. It does not override notification preferences. Channel exclusions can overlap.</p>
             </div>
             <div className="tool-message-preview">{review.payload.message}</div>
             <p>

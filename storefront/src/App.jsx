@@ -660,6 +660,7 @@ function AppContent() {
             notifications.map(notif => (
               <div key={notif.id} className="notification-item" style={{ padding: '12px', background: 'var(--bg-main)', borderRadius: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', border: '1px solid var(--border-light)' }}>
                 <div>
+                   <strong style={{ display: 'block', marginBottom: '4px' }}>{notif.title}</strong>
                    <span style={{ display: 'block', marginBottom: '4px' }}>{notif.text}</span>
                    <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{formatRelativeTime(notif.time)}</span>
                 </div>

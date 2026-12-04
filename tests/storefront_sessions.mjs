@@ -7,7 +7,7 @@ import {chromium} from 'playwright';
 const root=resolve('storefront'),file=resolve(root,'.session-security-test.html');
 let server,browser;
 try {
- await writeFile(file,`<script type="module">import{refreshSession,checkUserStatus}from'/src/services/api.js';import{changeSessionIntent}from'/src/utils/sessionIntent.js';import{secureStorage}from'/src/utils/secureStorage.js';window.sessionTest={checkUserStatus,refreshSession,changeSessionIntent,secureStorage};</script>`);
+ await writeFile(file,`<script type="module">import{refreshSession,checkUserStatus,fetchStorefrontNotifications}from'/src/services/api.js';import{changeSessionIntent}from'/src/utils/sessionIntent.js';import{secureStorage}from'/src/utils/secureStorage.js';window.sessionTest={checkUserStatus,fetchStorefrontNotifications,refreshSession,changeSessionIntent,secureStorage};</script>`);
  server=await createServer({root,configFile:false,server:{host:'127.0.0.1',port:0},logLevel:'error'});await server.listen();
  const origin='http://127.0.0.1:'+server.httpServer.address().port;
  browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
@@ -35,6 +35,8 @@ try {
  assert.equal(await p.evaluate(()=>sessionTest.secureStorage.getItem('token','shared')),'new-account-session');
  await p.route('**/check_user_status.php',async route=>route.fulfill({status:route.request().headers()['x-session-token']==='renewed-6'?200:401,json:route.request().headers()['x-session-token']==='renewed-6'?{success:true,data:{user:{id:1}}}:{success:false},headers:{'access-control-allow-origin':origin,'access-control-allow-credentials':'true','access-control-allow-headers':'x-app-id,x-session-token,content-type','access-control-allow-methods':'GET,OPTIONS'}}));
  await p.evaluate(()=>{sessionTest.secureStorage.removeItem('token','shared');window.pending=sessionTest.checkUserStatus();});await untilRequests(6);release();assert.equal((await pending(p)).success,true,'A cookie-restored session must add the new token on retry');
+ await p.route('**/get_notifications.php',async route=>route.fulfill({status:route.request().headers()['x-session-token']==='renewed-7'?200:401,json:route.request().headers()['x-session-token']==='renewed-7'?{success:true,data:[{id:1,title:'Customer announcement'}]}:{success:false},headers:{'access-control-allow-origin':origin,'access-control-allow-credentials':'true','access-control-allow-headers':'x-app-id,x-session-token,content-type','access-control-allow-methods':'GET,OPTIONS'}}));
+ await p.evaluate(()=>{sessionTest.secureStorage.removeItem('token','shared');window.pending=sessionTest.fetchStorefrontNotifications().then(r=>r.json());});await untilRequests(7);release();assert.equal((await pending(p)).data[0].title,'Customer announcement','Inbox must renew an expired memory credential and retry');
  assert.equal(await p.evaluate(()=>localStorage.getItem('ehub_v3_token_shared')),null);
  console.log('PASS same-tab single-flight, serialized cross-tab renewal, memory-only tokens, cookie hydration retry, stale response after signout, cross-tab signout reload signout and account-switch response ordering. Synthetic API only.');
 } finally {if(browser)await browser.close();if(server)await server.close();await unlink(file).catch(()=>{});}

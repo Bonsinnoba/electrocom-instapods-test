@@ -120,11 +120,31 @@ function broadcastAudience(PDO $pdo, array $payload, bool $lock = false): array
         "sms" => 0,
         "in_app" => 0,
         "skipped_users" => 0,
+        "in_app_storefront" => 0,
+        "in_app_workspace" => 0,
+        "channel_exclusions" => ["in_app_opted_out" => 0, "email_opted_out" => 0, "email_invalid" => 0, "sms_opted_out" => 0, "sms_invalid" => 0],
     ];
     $targets = [];
     foreach ($users as $user) {
         $routes = [];
         foreach ($payload["channels"] as $channel) {
+            if ($channel === "in_app" && (int) $user["push_notif"] !== 1) {
+                $summary["channel_exclusions"]["in_app_opted_out"]++;
+            }
+            if ($channel === "email") {
+                if ((int) $user["email_notif"] !== 1) {
+                    $summary["channel_exclusions"]["email_opted_out"]++;
+                } elseif (!filter_var($user["email"], FILTER_VALIDATE_EMAIL)) {
+                    $summary["channel_exclusions"]["email_invalid"]++;
+                }
+            }
+            if ($channel === "sms") {
+                if ((int) $user["sms_tracking"] !== 1) {
+                    $summary["channel_exclusions"]["sms_opted_out"]++;
+                } elseif (!preg_match('/^\+?[0-9][0-9 ()-]{6,20}$/D', $user["phone"] ?? "")) {
+                    $summary["channel_exclusions"]["sms_invalid"]++;
+                }
+            }
             if (
                 $channel === "email" &&
                 (int) $user["email_notif"] === 1 &&
@@ -141,6 +161,7 @@ function broadcastAudience(PDO $pdo, array $payload, bool $lock = false): array
             }
             if ($channel === "in_app" && (int) $user["push_notif"] === 1) {
                 $routes["in_app"] = (int) $user["id"];
+                $summary[$user["role"] === "customer" ? "in_app_storefront" : "in_app_workspace"]++;
             }
         }
         if ($routes) {

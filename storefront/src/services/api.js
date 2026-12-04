@@ -865,3 +865,6 @@ export const recordSessionActivity = async () => {
     if(!response.ok || !result.success)throw new Error('Unable to verify session activity.');
     return result.data;
 };
+
+// Use the shared renewal path so a cookie-restored inbox does not stay empty.
+export const fetchStorefrontNotifications = () => apiFetch(`${API_BASE_URL}/get_notifications.php`, getFetchOptions());
