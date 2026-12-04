@@ -8,7 +8,7 @@ const screenshots = {
   "access": "Workspace locked: enter your personal PIN to resume, or verify your password to reset it.",
   "catalog": "Catalog → Edit product → Inventory: check reserved stock before saving physical stock.",
   "orders": "Order action review: select the supported missing-item resolution and confirm its effect.",
-  "picking": "Independent inspection: count each order line, record issues and review the result before submitting.",
+  "picking": "Independent inspection: check each item, verify reported missing quantities and confirm the quality check.",
   "returns": "Return inspection: review received quantities and condition before recording the decision.",
   "pos": "POS payment review: verify the quote and payment details before completing the sale.",
   "broadcasts": "Broadcast review: check eligible accounts, opt-out reasons and inbox destinations before submitting.",
@@ -44,10 +44,11 @@ const guides = [
   ], links: [['/sales', 'Open orders & sales']] },
   { id: 'picking', title: 'Picking, inspection and packaging', roles: [...managers, 'picker'], steps: [
     'Open Picking & inspection and keep your availability current. The backend assigns eligible work using availability, workload and reviewed quality information.',
-    'Accept and work on your assigned task. Check each product, variant and quantity against the order; report shortages or mismatches through the task.',
-    'Submit completed picking for inspection. Items must pass inspection before packaging. A failed inspection goes through correction and reinspection.',
+    'Accept the assigned order. Tick each item after checking its product and variant. Leave Missing quantity at 0 when complete; enter only the number unavailable. Select Finish picking.',
+    'A different worker selects Start inspection, checks each line and the quality assurance confirmation, then selects Finish inspection. Verify a reported shortage only when it is genuine; mistakes return for correction.',
     'Managers review failures and attribution before they affect quality records. Wrong items, missing items and missed assignments are different incidents; do not count the same incident twice.',
-    'Use the available pause, resume and reassignment controls when work cannot continue. Do not claim another picker’s active task outside the supported workflow.'
+    'Use the available pause, resume and reassignment controls when work cannot continue. Do not claim another picker’s active task outside the supported workflow.',
+    'Only verified shortages create a customer request in storefront Notifications. Customers choose an available same-product variant, pay a verified top-up if needed, or request a refund for missing units. Replacement items return to picking and inspection; refunds remain pending until payout is recorded.',
   ], links: [['/picking', 'Open picking & inspection']] },
   { id: 'returns', title: 'Online returns and refunds', roles: managers, steps: [
     'Open Orders & sales and its returns workspace. Review the original order, requested items, quantities, reasons and any previous returns.',

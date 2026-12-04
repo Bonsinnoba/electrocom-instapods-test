@@ -23,6 +23,13 @@ function applyVerifiedPaystackEvent(PDO $pdo, array $event): void
     if ($event["event"] === "charge.success") {
         $data = $event["data"];
         $reference = $data["reference"];
+        if (str_starts_with((string)$reference,'ec-shortage-')) {
+            require_once __DIR__.'/picking_workflow.php';require_once __DIR__.'/shortage_workflow.php';
+            pickingLock($pdo);
+            try { shortageVerifyPayment($pdo,(string)$reference,$data);pickingScheduleLocked($pdo);$pdo->commit(); }
+            catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+            return;
+        }
         $customerEmail = $data["customer"]["email"] ?? "";
         // Find user by email (as fallback) or metadata if we sent user_id in payload
         $userId = $data["metadata"]["user_id"] ?? null;
@@ -46,7 +53,8 @@ function applyVerifiedPaystackEvent(PDO $pdo, array $event): void
         $order = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if ($order) {
-            assertPaidGhsAmount($data, (float) $order["total_amount"]);
+            $topup=$pdo->prepare("SELECT COALESCE(SUM(t.amount_cents),0) FROM picking_topups t JOIN picking_shortages s ON s.id=t.shortage_id WHERE s.order_id=? AND t.status='verified'");$topup->execute([$order['id']]);
+            assertPaidGhsAmount($data, (float)$order['total_amount']-(int)$topup->fetchColumn()/100);
             if ((int) $order["user_id"] !== (int) $userId) {
                 throw new RuntimeException(
                     "Payment account does not match this order.",

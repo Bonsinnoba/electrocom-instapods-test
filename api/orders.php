@@ -563,6 +563,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt = $pdo->prepare("INSERT INTO orders (user_id, total_amount, coupon_code, discount_amount, status, delivery_method, pickup_location_id, reserved_at, last_activity_at, delivery_otp, shipping_address, payment_method, payment_reference) VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?, ?, ?, ?)");
         $stmt->execute([$userId, $totalAmount, $couponCode, $discountAmount, $orderStatus, $deliveryMethod, $pickupLocationId, $deliveryOtp, $shippingAddress, $paymentMethod, $paymentReference]);
         $orderId = $pdo->lastInsertId();
+        $pdo->prepare('INSERT INTO order_pricing_breakdowns(order_id,item_cents,discount_cents,tax_cents,shipping_cents) VALUES(?,?,?,?,?)')->execute([$orderId,(int)round($calculatedSubtotal*100),(int)round($calculatedDiscount*100),(int)round(max(0,$calculatedSubtotal-$calculatedDiscount)*$vatRate),(int)round($shippingFee*100)]);
         
         $pdo->prepare("UPDATE orders SET order_number = ? WHERE id = ?")->execute([$paymentReference, $orderId]);
 

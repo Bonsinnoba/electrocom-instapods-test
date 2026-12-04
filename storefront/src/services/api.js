@@ -868,3 +868,11 @@ export const recordSessionActivity = async () => {
 
 // Use the shared renewal path so a cookie-restored inbox does not stay empty.
 export const fetchStorefrontNotifications = () => apiFetch(`${API_BASE_URL}/get_notifications.php`, getFetchOptions());
+
+export const fetchShortageChoices = async () => (await apiFetch(`${API_BASE_URL}/shortage_choices.php`,getFetchOptions())).json();
+export const submitShortageChoice = async body => {
+    let response;
+    try { response=await apiFetch(`${API_BASE_URL}/shortage_choices.php`,getFetchOptions({method:'POST',body:JSON.stringify(body)})); } catch(error) { error.retryable=true; throw error; }
+    let result;try { result=await response.json(); } catch(error) { error.retryable=true;throw error; }
+    if(!response.ok||!result.success){const error=new Error(result.message||'Unable to save this choice.');error.retryable=response.status>=500;throw error;}return result;
+};

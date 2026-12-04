@@ -1338,7 +1338,7 @@ body.admin-pin-locked {
 }
 .picking-check-line {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 180px;
+  grid-template-columns: minmax(0, 1fr) minmax(250px, 38%);
   align-items: start;
   gap: 14px;
   padding: 18px 0;

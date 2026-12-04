@@ -7,6 +7,7 @@ import { useConfirm } from '../hooks/useConfirm';
 import { StorePageHeader, StoreEmptyState } from '../components/StorePage';
 import { useUser } from '../hooks/useUser';
 import { formatRelativeTime } from '../utils/dateFormatter';
+import ShortageChoices from '../components/ShortageChoices';
 import { fetchMissingItemConfirmations, submitMissingItemConfirmation } from '../services/api';
 
 const NotificationIcon = ({ type }) => {
@@ -24,6 +25,7 @@ export default function Notifications({ searchQuery }) {
   const { notifications, markAsRead, markAllAsRead, deleteNotification, clearAllNotifications } = useNotifications();
   const { confirm } = useConfirm();
   const { user } = useUser();
+  const [verifiedCount, setVerifiedCount] = useState(0);
   const [filter, setFilter] = useState('all');
   const [pendingConfirmations, setPendingConfirmations] = useState([]);
   const [confirmingId, setConfirmingId] = useState(null);
@@ -243,7 +245,8 @@ export default function Notifications({ searchQuery }) {
         ))}
       </div>
 
-      {!filteredNotifications.length && !pendingConfirmations.length && <StoreEmptyState icon={<Bell size={26} />} title="You’re all caught up" description="Order updates and store messages will appear here. Try another filter if you’re looking for something specific." />}
+      {user && <ShortageChoices key={user.id} onCount={setVerifiedCount} />}
+      {!verifiedCount && !filteredNotifications.length && !pendingConfirmations.length && <StoreEmptyState icon={<Bell size={26} />} title="You’re all caught up" description="Order updates and store messages will appear here. Try another filter if you’re looking for something specific." />}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
         {pendingConfirmations.length > 0 && (
           <div className="notif-section">
@@ -262,37 +265,7 @@ export default function Notifications({ searchQuery }) {
                     {item.product_name} (Qty: {item.qty_missing}) is unavailable. Choose how you want us to proceed.
                   </div>
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    <button
-                      className="btn-secondary"
-                      onClick={() => handleDecision(item, 'replace_item')}
-                      disabled={confirmingId === item.id}
-                      style={{ padding: '10px 14px', borderRadius: '10px', border: '1px solid var(--border-light)', cursor: 'pointer' }}
-                    >
-                      Replace Item
-                    </button>
-                    <button
-                      className="btn-secondary"
-                      onClick={() => handleDecision(item, 'refund_item')}
-                      disabled={confirmingId === item.id}
-                      style={{ padding: '10px 14px', borderRadius: '10px', border: '1px solid var(--border-light)', cursor: 'pointer' }}
-                    >
-                      Refund Item
-                    </button>
-                    <button
-                      className="btn-secondary"
-                      onClick={() => handleDecision(item, 'accept_available')}
-                      disabled={confirmingId === item.id}
-                      style={{ padding: '10px 14px', borderRadius: '10px', border: '1px solid var(--border-light)', cursor: 'pointer' }}
-                    >
-                      Continue With Available Qty
-                    </button>
-                    <button
-                      onClick={() => handleDecision(item, 'cancel_order')}
-                      disabled={confirmingId === item.id}
-                      style={{ padding: '10px 14px', borderRadius: '10px', border: '1px solid rgba(239,68,68,0.4)', color: 'var(--danger)', background: 'var(--danger-bg)', cursor: 'pointer' }}
-                    >
-                      Cancel Order
-                    </button>
+                    {(item.proposed_options || []).map(choice => <button key={choice} className="btn-secondary" disabled={confirmingId===item.id} onClick={()=>handleDecision(item,choice)}>{({refund_item:'Request refund',accept_available:'Continue with available quantity',cancel_order:'Cancel order'})[choice] || 'Contact support'}</button>)}
                   </div>
                 </div>
               ))}

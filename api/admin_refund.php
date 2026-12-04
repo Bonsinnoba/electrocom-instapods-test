@@ -199,6 +199,11 @@ try {
             "An original Paystack transaction is required for a gateway refund.",
         );
     }
+    if ($method === 'paystack') {
+        $q=$pdo->prepare("SELECT COALESCE(SUM(t.amount_cents),0) FROM picking_topups t JOIN picking_shortages s ON s.id=t.shortage_id WHERE s.order_id=? AND t.status='verified'");$q->execute([$id]);$originalCents=(int)round($order['total_amount']*100)-(int)$q->fetchColumn();
+        $q=$pdo->prepare("SELECT COALESCE(SUM(amount),0) FROM refunds WHERE order_id=? AND method='paystack' AND status!='failed'");$q->execute([$id]);
+        if($cents>$originalCents-(int)round($q->fetchColumn()*100))throw new InvalidArgumentException('This refund exceeds the remaining original gateway payment. Additional top-up payments need a separate provider refund review or a recorded cash payout.');
+    }
     $reference = "ec-refund-" . bin2hex(random_bytes(16));
     $status = $method === "cash" ? "processed" : "pending";
     $amount = $cents / 100;

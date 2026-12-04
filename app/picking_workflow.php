@@ -119,6 +119,9 @@ function pickingOffer(
 // Caller must hold the singleton queue lock in a transaction. No browser supplies ranking scores.
 function pickingScheduleLocked(PDO $pdo): void
 {
+    require_once __DIR__.'/shortage_workflow.php';
+    shortageExpireReservations($pdo);
+    foreach($pdo->query("SELECT DISTINCT order_id FROM picking_shortages WHERE state='refund_requested'")->fetchAll(PDO::FETCH_COLUMN) as $heldOrder)shortageRefundCompleted($pdo,(int)$heldOrder);
     $now = pickingNow();
     $st = $pdo->query(
         "SELECT p.*,a.shift_id,o.status order_status FROM picking_orders p JOIN picking_assignments a ON a.id=p.assignment_id JOIN orders o ON o.id=p.order_id WHERE p.stage='offered'",
@@ -173,7 +176,7 @@ function pickingScheduleLocked(PDO $pdo): void
         pickingEnqueue($pdo, (int) $id);
     }
     $pdo->prepare(
-        "UPDATE picking_orders SET stage='correction_wait',version=version+1 WHERE stage='stock_hold' AND NOT EXISTS(SELECT 1 FROM order_missing_items m WHERE m.order_id=picking_orders.order_id AND m.status='open')",
+        "UPDATE picking_orders SET stage='correction_wait',version=version+1 WHERE stage='stock_hold' AND NOT EXISTS(SELECT 1 FROM picking_shortages s WHERE s.order_id=picking_orders.order_id AND s.state IN ('awaiting_customer','reserved','refund_requested','late_refund_due')) AND NOT EXISTS(SELECT 1 FROM order_missing_items m WHERE m.order_id=picking_orders.order_id AND m.status='open')",
     )->execute();
     // Holds do not consume picking capacity and never dispatch automatically.
     $pdo->prepare(
@@ -201,7 +204,7 @@ function pickingScheduleLocked(PDO $pdo): void
     );
     $queue = $pdo
         ->query(
-            "SELECT p.* FROM picking_orders p JOIN orders o ON o.id=p.order_id WHERE p.stage IN ('queued','correction_wait') AND o.status='processing' AND NOT EXISTS(SELECT 1 FROM order_missing_items m WHERE m.order_id=p.order_id AND m.status='open') ORDER BY CASE WHEN p.stage='correction_wait' THEN 0 ELSE 1 END,p.queued_at,p.order_id",
+            "SELECT p.* FROM picking_orders p JOIN orders o ON o.id=p.order_id WHERE p.stage IN ('queued','correction_wait') AND o.status='processing' AND NOT EXISTS(SELECT 1 FROM picking_shortages s WHERE s.order_id=p.order_id AND s.state IN ('awaiting_customer','reserved','refund_requested')) AND NOT EXISTS(SELECT 1 FROM order_missing_items m WHERE m.order_id=p.order_id AND m.status='open') ORDER BY CASE WHEN p.stage='correction_wait' THEN 0 ELSE 1 END,p.queued_at,p.order_id",
         )
         ->fetchAll(PDO::FETCH_ASSOC);
     // Offer corrections to their original idle picker before new work. No interruption of accepted work.
@@ -272,7 +275,7 @@ function pickingLock(PDO $pdo): void
 function pickingLines(PDO $pdo, int $order): array
 {
     $st = $pdo->prepare(
-        "SELECT oi.*,p.name,p.product_code,p.aisle,p.rack,p.bin FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id WHERE oi.order_id=? ORDER BY oi.id",
+        "SELECT oi.*,p.name,p.product_code,p.image_url,p.aisle,p.rack,p.bin FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id WHERE oi.order_id=? ORDER BY oi.id",
     );
     $st->execute([$order]);
     $lines = $st->fetchAll(PDO::FETCH_ASSOC);
@@ -284,7 +287,10 @@ function pickingLines(PDO $pdo, int $order): array
     foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
         $removed[$r["product_id"]] = (int) $r["quantity"];
     }
+    $check=$pdo->prepare('SELECT snapshot_json FROM picking_checklists WHERE order_id=?');$check->execute([$order]);$submitted=json_decode($check->fetchColumn()?:'[]',true);
+    $reported=[];foreach($submitted as $entry)$reported[(int)$entry['line_id']]=$entry;
     foreach ($lines as &$line) {
+        $line['reported_missing']=(int)($reported[(int)$line['id']]['missing']??0);
         $take = min(
             (int) $line["quantity"],
             $removed[$line["product_id"]] ?? 0,
@@ -295,7 +301,7 @@ function pickingLines(PDO $pdo, int $order): array
         $line["quantity"] = (int) $line["quantity"] - $take;
     }
     unset($line);
-    return $lines;
+    return array_values(array_filter($lines,fn($l)=>(int)$l['quantity']>0));
 }
 function pickingNotify(
     PDO $pdo,

@@ -1760,6 +1760,106 @@ class Regression(unittest.TestCase):
         body.update(changes)
         return self.tool_post('admin_picking.php',body,user=user)
 
+    def verified_shortage_fixture(self, confirm=True, pricing=None):
+        self.picking_fixture()
+        self.sql("UPDATE users SET email='buyer@example.invalid' WHERE id=1")
+        self.sql("INSERT INTO order_pricing_breakdowns(order_id,item_cents,discount_cents,tax_cents,shipping_cents) VALUES(11,20000,0,0,0)")
+        if pricing:
+            discount,tax,shipping=pricing
+            self.sql('UPDATE order_pricing_breakdowns SET discount_cents=?,tax_cents=?,shipping_cents=? WHERE order_id=11',pricing)
+            self.sql('UPDATE orders SET total_amount=?,discount_amount=? WHERE id=11',((20000-discount+tax+shipping)/100,discount/100))
+        self.sql("INSERT INTO product_variants(id,product_id,sku,attributes,price_modifier,stock_quantity) VALUES(51,1,'SAME','{}',0,5),(52,1,'UPGRADE','{}',25,5),(53,2,'WRONG-PRODUCT','{}',0,5)")
+        self.assertEqual(self.picking_post('availability',order=None,mode='start')[0],200)
+        self.assertEqual(self.picking_post('accept')[0],200)
+        line={'line_id':11,'missing':1,'checked':True}
+        status,result=self.picking_post('submit',lines=[line]);self.assertEqual(status,200,result)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM picking_shortages')[0][0],0)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM notifications WHERE title='Order action required'")[0][0],0)
+        self.assertEqual(self.picking_post('claim_inspection',user=2)[0],200)
+        status,result=self.picking_post('inspect',user=2,lines=[{**line,'confirmed_missing':confirm}],reviewed=True)
+        self.assertEqual(status,200,result)
+        if confirm:return self.sql('SELECT id FROM picking_shortages')[0][0]
+
+    def shortage_post(self, body, user=1):
+        body={'operation_key':uuid.uuid4().hex,**body}
+        status,text,_=self.request('/api/shortage_choices.php','POST',body,user=user,headers={'X-App-ID':'storefront'})
+        return status,json.loads(text)
+
+    def test_verified_shortage_gates_customer_message_and_same_price_replacement(self):
+        sid=self.verified_shortage_fixture()
+        self.assertEqual(self.sql('SELECT stage FROM picking_orders WHERE order_id=11')[0][0],'stock_hold')
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM picking_incidents')[0][0],0)
+        status,text,_=self.request('/api/shortage_choices.php',headers={'X-App-ID':'storefront'})
+        self.assertEqual(status,200,text);choice=json.loads(text)['data'][0]
+        self.assertEqual(choice['credit_cents'],10000);self.assertEqual(len(choice['options']),2);self.assertNotIn('inspector_id',choice);self.assertNotIn('original_json',choice)
+        self.assertEqual(self.shortage_post({'action':'replace','id':sid,'variant_id':53,'expected_topup_cents':0})[0],409)
+        self.assertEqual(self.shortage_post({'action':'replace','id':sid,'variant_id':52,'expected_topup_cents':0})[0],409)
+        body={'action':'replace','id':sid,'variant_id':51,'expected_topup_cents':0,'operation_key':uuid.uuid4().hex}
+        for _ in range(2):self.assertEqual(self.shortage_post(body)[0],200)
+        self.assertEqual(self.sql('SELECT quantity FROM order_items WHERE id=11')[0][0],1)
+        self.assertEqual(self.sql('SELECT quantity,variant_id FROM order_items WHERE order_id=11 AND id<>11'),[(1,51)])
+        self.assertEqual(self.sql('SELECT stock_quantity FROM product_variants WHERE id=51')[0][0],4)
+        self.assertEqual(self.sql('SELECT total_amount FROM orders WHERE id=11')[0][0],200)
+        self.assertIn(self.sql('SELECT stage FROM picking_orders WHERE order_id=11')[0][0],['offered','correction_wait'])
+        self.assertEqual(self.picking_post('pack',user=2,reviewed=True)[0],409)
+
+    def test_unverified_shortage_returns_for_correction_without_customer_choice(self):
+        self.verified_shortage_fixture(confirm=False)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM picking_shortages')[0][0],0)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM notifications WHERE title='Order action required'")[0][0],0)
+
+    def test_verified_shortage_refund_credit_excludes_delivery_and_requires_real_payout(self):
+        sid=self.verified_shortage_fixture(pricing=(2000,1440,3000))
+        self.assertEqual(self.shortage_post({'action':'refund','id':sid})[0],200)
+        self.assertEqual(self.sql('SELECT quantity FROM order_items WHERE id=11')[0][0],1)
+        data=json.loads(self.request('/api/admin_refund.php?order_id=11',user=2)[1])['data']
+        self.assertEqual(data['refundable'],97.2)
+        self.assertEqual(self.sql('SELECT state FROM picking_shortages')[0][0],'refund_requested')
+        self.sql("INSERT INTO pos_shifts(id,cashier_id,status,opening_cash) VALUES(1,2,'open',200)")
+        status,result=self.finance_post('admin_refund.php',{'order_id':11,'amount':97.2,'method':'cash','note':'Verified shortage refund'})
+        self.assertEqual(status,200,result)
+        self.request('/api/test_dispatch_picking.php',user=2)
+        self.assertEqual(self.sql('SELECT state FROM picking_shortages')[0][0],'refunded')
+        self.assertEqual(self.sql('SELECT stock_quantity FROM product_variants WHERE id=51')[0][0],5)
+
+    def test_verified_shortage_topup_is_reserved_and_only_verified_gateway_data_releases_it(self):
+        sid=self.verified_shortage_fixture()
+        status,result=self.shortage_post({'action':'replace','id':sid,'variant_id':52,'expected_topup_cents':2500})
+        self.assertEqual(status,200,result);ref=result['data']['reference']
+        self.assertEqual(self.sql('SELECT state FROM picking_shortages')[0][0],'reserved')
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM order_items WHERE order_id=11')[0][0],1)
+        (self.site/'api/test_shortage_payment.php').write_text("<?php require __DIR__.'/../app/db.php';require __DIR__.'/../app/picking_workflow.php';require __DIR__.'/../app/shortage_workflow.php';$b=json_decode(file_get_contents('php://input'),true);try{pickingLock($pdo);$r=shortageVerifyPayment($pdo,$b['reference'],$b['payment']);$pdo->commit();sendResponse(true,'Result',$r);}catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();sendResponse(false,$e->getMessage(),null,409);}")
+        self.sql("UPDATE users SET email='changed@example.invalid' WHERE id=1")
+        payment={'status':'success','currency':'GHS','reference':ref,'amount':2500,'customer':{'email':'buyer@example.invalid'},'metadata':{'shortage_id':sid,'user_id':1}}
+        for bad in [{**payment,'amount':1},{**payment,'currency':'USD'},{**payment,'customer':{'email':'other@example.invalid'}},{**payment,'metadata':{'shortage_id':sid,'user_id':2}}]:self.assertEqual(self.request('/api/test_shortage_payment.php','POST',{'reference':ref,'payment':bad})[0],409)
+        for _ in range(2):self.assertEqual(self.request('/api/test_shortage_payment.php','POST',{'reference':ref,'payment':payment})[0],200)
+        self.assertEqual(self.sql('SELECT total_amount FROM orders WHERE id=11')[0][0],225)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM product_variants WHERE id=52')[0][0],4)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM order_items WHERE order_id=11')[0][0],2)
+
+    def test_verified_shortage_ownership_expiry_and_late_payment_never_release_goods(self):
+        sid=self.verified_shortage_fixture()
+        self.assertEqual(self.shortage_post({'action':'refund','id':sid},user=2)[0],403)
+        self.assertEqual(self.shortage_post({'action':'refund','id':sid},user=3)[0],403)
+        self.sql('UPDATE picking_shortages SET user_id=2 WHERE id=?',(sid,))
+        self.assertEqual(json.loads(self.request('/api/shortage_choices.php',headers={'X-App-ID':'storefront'})[1])['data'],[])
+        self.assertEqual(self.shortage_post({'action':'refund','id':sid})[0],409)
+        self.sql('UPDATE picking_shortages SET user_id=1 WHERE id=?',(sid,))
+        status,result=self.shortage_post({'action':'replace','id':sid,'variant_id':52,'expected_topup_cents':2500})
+        self.assertEqual(status,200,result);ref=result['data']['reference']
+        self.sql("UPDATE picking_shortages SET reserved_until='2020-01-01' WHERE id=?",(sid,))
+        self.request('/api/shortage_choices.php',headers={'X-App-ID':'storefront'})
+        self.assertEqual(self.sql('SELECT stock_quantity FROM product_variants WHERE id=52')[0][0],5)
+        self.assertEqual(self.sql('SELECT state FROM picking_shortages')[0][0],'awaiting_customer')
+        self.sql("UPDATE users SET email='buyer@example.invalid' WHERE id=1")
+        (self.site/'api/test_shortage_payment.php').write_text("<?php require __DIR__.'/../app/db.php';require __DIR__.'/../app/picking_workflow.php';require __DIR__.'/../app/shortage_workflow.php';$b=json_decode(file_get_contents('php://input'),true);pickingLock($pdo);$r=shortageVerifyPayment($pdo,$b['reference'],$b['payment']);$pdo->commit();sendResponse(true,'Result',$r);")
+        payment={'status':'success','currency':'GHS','reference':ref,'amount':2500,'customer':{'email':'buyer@example.invalid'},'metadata':{'shortage_id':sid,'user_id':1}}
+        for _ in range(2):self.assertEqual(self.request('/api/test_shortage_payment.php','POST',{'reference':ref,'payment':payment})[0],200)
+        self.assertEqual(self.sql('SELECT status FROM picking_topups')[0][0],'late_refund_due')
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM order_items WHERE order_id=11')[0][0],1)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM product_variants WHERE id=52')[0][0],5)
+        self.assertEqual(self.sql('SELECT total_amount FROM orders WHERE id=11')[0][0],200)
+
     def test_picking_idle_assignment_one_task_and_inspection_packaging_gate(self):
         self.picking_fixture()
         self.assertEqual(self.picking_post('availability',order=None,mode='start')[0],200)
@@ -1817,10 +1917,13 @@ class Regression(unittest.TestCase):
         self.assertEqual(self.tool_post('admin_picking.php',body,user=6)[0],200)
         self.assertEqual(self.tool_post('admin_picking.php',body,user=6)[0],200)
         self.assertEqual(self.tool_post('admin_picking.php',{**body,'order_id':12},user=6)[0],409)
-        self.assertEqual(self.picking_post('shortage',line_id=11,quantity=1,reason='Physical stock count shows shortage')[0],200)
+        self.assertEqual(self.picking_post('shortage',line_id=11,quantity=1,reason='Physical stock count shows shortage')[0],409)
+        self.assertEqual(self.picking_post('submit',lines=[{'line_id':11,'missing':1,'checked':False}])[0],409)
+        self.assertEqual(self.picking_post('submit',lines=[{'line_id':11,'missing':3,'checked':True}])[0],409)
+        self.assertEqual(self.picking_post('submit',lines=[{'line_id':11,'missing':1,'checked':True}])[0],200)
         self.assertEqual(self.sql('SELECT COUNT(*) FROM picking_incidents')[0][0],0)
-        self.assertEqual(self.sql('SELECT stage FROM picking_orders WHERE order_id=11')[0][0],'stock_hold')
-        self.assertEqual(self.picking_post('submit',lines=[{'line_id':11,'quantity':2}])[0],409)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM picking_shortages')[0][0],0)
+        self.assertEqual(self.sql('SELECT stage FROM picking_orders WHERE order_id=11')[0][0],'inspection')
         self.assertEqual(self.request('/api/admin_picking.php',user=1)[0],403)
 
     def test_customer_timeline_uses_recorded_events_without_staff_details(self):

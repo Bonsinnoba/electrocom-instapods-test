@@ -74,7 +74,8 @@ try {
         // this order's total (within a small rounding tolerance), or a cheap
         // payment reference could be used to complete an unrelated, more
         // expensive order.
-        $expectedTotal = (float)$order['total_amount'];
+        $topup=$pdo->prepare("SELECT COALESCE(SUM(t.amount_cents),0) FROM picking_topups t JOIN picking_shortages s ON s.id=t.shortage_id WHERE s.order_id=? AND t.status='verified'");$topup->execute([$order['id']]);
+        $expectedTotal = (float)$order['total_amount']-(int)$topup->fetchColumn()/100;
         if (abs($amountPaid - $expectedTotal) > 0.10) {
             http_response_code(400);
             echo json_encode([

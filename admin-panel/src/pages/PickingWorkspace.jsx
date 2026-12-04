@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { adminToolRequest } from "../services/api";
+import { adminToolRequest, formatImageUrl } from "../services/api";
+import { RefundEditor } from "./ReturnManager";
 import { useAuth } from "../context/AuthContext";
 import {
   ToolHeading,
@@ -17,7 +18,7 @@ const labels = {
   picking: "Picking",
   inspection: "Awaiting independent inspection",
   correction_wait: "Correction waiting",
-  stock_hold: "Stock exception",
+  stock_hold: "Waiting for stock decision or refund",
   packaging: "Approved · packaging",
   ready: "Packed · ready for dispatch",
 };
@@ -36,7 +37,6 @@ export default function PickingWorkspace() {
     [reason, setReason] = useState(""),
     [reviewed, setReviewed] = useState(false),
     [target, setTarget] = useState(""),
-    [shortage, setShortage] = useState(null),
     [incident, setIncident] = useState(null),
     [customerFinding, setCustomerFinding] = useState(null),
     [confirmed, setConfirmed] = useState(false),
@@ -44,6 +44,7 @@ export default function PickingWorkspace() {
     [notice, setNotice] = useState(""),
     [clock, setClock] = useState(Date.now()),
     [serverOffset, setServerOffset] = useState(0);
+  const [refundOrder,setRefundOrder]=useState(null);
   const generation = useRef(0);
   const load = useCallback(
     async (quiet = false) => {
@@ -110,13 +111,12 @@ export default function PickingWorkspace() {
     setSelected(order);
     setChecks(
       Object.fromEntries(
-        order.items.map((l) => [l.id, { quantity: "", wrong_item: false }]),
+        order.items.map((l) => [l.id, { missing: String(order.stage === "inspection" ? l.reported_missing || 0 : 0), checked: false, wrong_item: false, condition_issue: false, confirmed_missing: false }]),
       ),
     );
     setReason("");
     setReviewed(false);
     setTarget("");
-    setShortage(null);
     setError("");
   };
   const orderAction = (action, extra = {}) =>
@@ -129,16 +129,12 @@ export default function PickingWorkspace() {
   const own = selected && Number(selected.picker_id) === Number(user?.id),
     inspectionOwner =
       selected && Number(selected.inspector_id) === Number(user?.id);
-  const linePayload = selected?.items.map((l) => ({
-    line_id: Number(l.id),
-    quantity: checks[l.id]?.quantity,
-    wrong_item: checks[l.id]?.wrong_item || false,
-    condition_issue: checks[l.id]?.condition_issue || false,
+  const linePayload = selected?.items.map(l => ({
+    line_id: Number(l.id), missing: checks[l.id]?.missing, checked: checks[l.id]?.checked || false,
+    wrong_item: checks[l.id]?.wrong_item || false, condition_issue: checks[l.id]?.condition_issue || false,
+    confirmed_missing: checks[l.id]?.confirmed_missing || false,
   }));
-  const allChecked = selected?.items.every(
-    (l) =>
-      checks[l.id]?.quantity !== "" && checks[l.id]?.quantity !== undefined,
-  );
+  const allChecked = selected?.items.every(l => checks[l.id]?.checked && checks[l.id]?.missing !== '' && Number(checks[l.id]?.missing)>=0 && Number(checks[l.id]?.missing)<=Number(l.quantity));
   const current = (data?.orders || []).find(
     (o) => Number(o.order_id) === Number(selected?.order_id),
   );
@@ -187,7 +183,7 @@ export default function PickingWorkspace() {
       ) : (
         data && (
           <>
-            <div className="tool-note">{data.rules}</div>
+            <>{manager && <details className="tool-note"><summary>Assignment rules and supervisor guidance</summary>{data.rules}</details>}</>
             {!manager && (
               <section className="picking-shift">
                 <div>
@@ -202,14 +198,7 @@ export default function PickingWorkspace() {
                     Mark yourself ready only when you can acknowledge work
                     within two minutes. Breaks preserve shift workload history.
                   </p>
-                  {data.quality && (
-                    <small>
-                      Quality history: {data.quality.sample} inspected orders;{" "}
-                      {data.quality.orders_with_confirmed_errors} with confirmed
-                      errors. Pending inspection findings do not affect your
-                      score.
-                    </small>
-                  )}
+
                 </div>
                 <div className="tool-actions">
                   {!shift ? (
@@ -371,6 +360,9 @@ export default function PickingWorkspace() {
           </>
         )
       )}
+      {manager && data?.shortage_refunds?.length>0 && <section className="tool-panel"><h3>Missing-item refunds to process</h3>{data.shortage_refunds.map(s=><div className="tool-actions" key={s.id}><span>Order #{s.order_id} · {s.quantity} unavailable · GH₵ {(s.credit_cents/100).toFixed(2)}</span><button className="btn" onClick={()=>setRefundOrder(s.order_id)}>Review refund</button></div>)}</section>}
+      {manager && data?.late_topups?.length>0 && <section className="tool-panel"><h3>Late top-up payments need refund review</h3>{data.late_topups.map(t=><p key={t.reference}>{t.reference} · GH₵ {(t.amount_cents/100).toFixed(2)}. Verify the provider record before refunding this separate payment.</p>)}</section>}
+      {refundOrder && <RefundEditor orderId={refundOrder} onClose={()=>setRefundOrder(null)} onSaved={()=>{setRefundOrder(null);load(true);}}/>}
       {manager && (
         <button
           className="btn"
@@ -509,81 +501,27 @@ export default function PickingWorkspace() {
             must be performed by different people.
           </div>
           <div className="picking-checks">
-            {selected.items.map((l) => (
-              <div className="picking-check-line" key={l.id}>
-                <div>
-                  <strong>{l.name || "Product #" + l.product_id}</strong>
-                  <small>
-                    {l.variant_sku || l.product_code || ""}
-                    {l.selected_color ? " · " + l.selected_color : ""} ·{" "}
-                    {l.quantity} required · line {l.id}
-                  </small>
-                  <small>
-                    Shelf:{" "}
-                    {[l.aisle, l.rack, l.bin].filter(Boolean).join(" / ") ||
-                      "Unassigned"}
-                  </small>
-                </div>
-                {((selected.stage === "picking" && own) ||
-                  (selected.stage === "inspection" && inspectionOwner)) && (
-                  <>
-                    <Field label={"Counted quantity for line " + l.id}>
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        value={checks[l.id]?.quantity ?? ""}
-                        disabled={busy || !!pending || stale}
-                        onChange={(e) =>
-                          setChecks((map) => ({
-                            ...map,
-                            [l.id]: { ...map[l.id], quantity: e.target.value },
-                          }))
-                        }
-                      />
-                    </Field>
-                    {selected.stage === "inspection" && (
-                      <label className="tool-check">
-                        <input
-                          type="checkbox"
-                          disabled={busy || !!pending || stale}
-                          checked={checks[l.id]?.wrong_item || false}
-                          onChange={(e) =>
-                            setChecks((map) => ({
-                              ...map,
-                              [l.id]: {
-                                ...map[l.id],
-                                wrong_item: e.target.checked,
-                              },
-                            }))
-                          }
-                        />
-                        Wrong product or variant on line {l.id}
-                      </label>
-                    )}
-                    {selected.stage === "inspection" && (
-                      <label className="tool-check">
-                        <input
-                          type="checkbox"
-                          disabled={busy || !!pending || stale}
-                          checked={checks[l.id]?.condition_issue || false}
-                          onChange={(e) =>
-                            setChecks((map) => ({
-                              ...map,
-                              [l.id]: {
-                                ...map[l.id],
-                                condition_issue: e.target.checked,
-                              },
-                            }))
-                          }
-                        />
-                        Visible condition issue on line {l.id}
-                      </label>
-                    )}
-                  </>
-                )}
+            {selected.items.map(l => <div className="picking-check-line" key={l.id}>
+              <div>
+                {l.image_url && <img src={formatImageUrl(l.image_url)} alt="" style={{width:64,height:64,objectFit:'contain'}}/>}
+                <strong>{l.name || 'Product #'+l.product_id}</strong>
+                <small>{l.variant_sku || l.product_code || ''}{l.selected_color?' · '+l.selected_color:''}</small>
+                <small>Ordered: {l.quantity} · Shelf: {[l.aisle,l.rack,l.bin].filter(Boolean).join(' / ')||'Unassigned'}</small>
+                {selected.stage==='inspection' && Number(l.reported_missing)>0 && <p>Picker reported {l.reported_missing} missing. Verify the shortage before contacting the customer.</p>}
               </div>
-            ))}
+              {['picking','inspection'].includes(selected.stage) && <div>
+                <label className="tool-check"><input type="checkbox" disabled={busy||!!pending||stale} checked={checks[l.id]?.checked||false} onChange={e=>setChecks(map=>({...map,[l.id]:{...map[l.id],checked:e.target.checked}}))}/>Item checked: {l.name}</label>
+                <Field label={'Missing quantity for line '+l.id}><input type="number" min="0" max={l.quantity} step="1" disabled={busy||!!pending||stale} value={checks[l.id]?.missing??0} onChange={e=>setChecks(map=>({...map,[l.id]:{...map[l.id],missing:e.target.value,confirmed_missing:false}}))}/></Field>
+                <small>Quantity {selected.stage==='inspection'?'verified':'picked'}: {Math.max(0,Number(l.quantity)-Number(checks[l.id]?.missing||0))}</small>
+                {selected.stage==='inspection' && <>
+                  {Number(checks[l.id]?.missing)>0 && <label className="tool-check"><input type="checkbox" disabled={busy||!!pending||stale} checked={checks[l.id]?.confirmed_missing||false} onChange={e=>setChecks(map=>({...map,[l.id]:{...map[l.id],confirmed_missing:e.target.checked}}))}/>I verified this reported shortage is genuine</label>}
+                  <details><summary>Report a quality issue</summary>
+                    <label className="tool-check"><input type="checkbox" checked={checks[l.id]?.wrong_item||false} disabled={busy||!!pending||stale} onChange={e=>setChecks(map=>({...map,[l.id]:{...map[l.id],wrong_item:e.target.checked}}))}/>Wrong product or variant</label>
+                    <label className="tool-check"><input type="checkbox" checked={checks[l.id]?.condition_issue||false} disabled={busy||!!pending||stale} onChange={e=>setChecks(map=>({...map,[l.id]:{...map[l.id],condition_issue:e.target.checked}}))}/>Damaged or unacceptable condition</label>
+                  </details>
+                </>}
+              </div>}
+            </div>)}
           </div>
           <div className="tool-actions">
             {selected.stage === "offered" && own && (
@@ -602,17 +540,9 @@ export default function PickingWorkspace() {
                   disabled={busy || !!pending || stale || !allChecked}
                   onClick={() => orderAction("submit", { lines: linePayload })}
                 >
-                  Submit for independent inspection
+                  Finish picking
                 </button>
-                <button
-                  className="btn"
-                  disabled={busy || !!pending || stale}
-                  onClick={() =>
-                    setShortage({ line_id: selected.items[0]?.id, quantity: 1 })
-                  }
-                >
-                  Report stock exception
-                </button>
+
               </>
             )}
             {selected.stage === "inspection" && !own && !inspectionOwner && (
@@ -628,60 +558,15 @@ export default function PickingWorkspace() {
               >
                 {selected.inspector_id
                   ? "Review inspector takeover"
-                  : "Claim independent inspection"}
+                  : "Start inspection"}
               </button>
             )}
           </div>
-          {shortage && (
-            <div className="tool-account-review">
-              <h3>Unavailable stock is not a picker failure</h3>
-              <Field label="Unavailable order line">
-                <select
-                  value={shortage.line_id}
-                  onChange={(e) =>
-                    setShortage((s) => ({ ...s, line_id: e.target.value }))
-                  }
-                >
-                  {selected.items.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.name} · line {l.id}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Unavailable quantity">
-                <input
-                  type="number"
-                  min="1"
-                  value={shortage.quantity}
-                  onChange={(e) =>
-                    setShortage((s) => ({ ...s, quantity: e.target.value }))
-                  }
-                />
-              </Field>
-              <Field label="Stock exception reason">
-                <textarea
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  maxLength={1000}
-                />
-              </Field>
-              <button
-                className="btn"
-                disabled={
-                  busy || !!pending || reason.trim().length < 8 || stale
-                }
-                onClick={() => orderAction("shortage", { ...shortage, reason })}
-              >
-                Save stock exception & release picking capacity
-              </button>
-            </div>
-          )}
           {((selected.stage === "inspection" && inspectionOwner) ||
             (selected.stage === "packaging" && inspectionOwner) ||
             manager) && (
             <div className="tool-account-review">
-              <Field label="Review reason or inspection note">
+              <Field label="Inspection note (optional for routine checks)">
                 <textarea
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
@@ -708,8 +593,7 @@ export default function PickingWorkspace() {
                       !!pending ||
                       stale ||
                       !allChecked ||
-                      !reviewed ||
-                      reason.trim().length < 8
+                      !reviewed
                     }
                     onClick={() =>
                       orderAction("inspect", {
@@ -719,7 +603,7 @@ export default function PickingWorkspace() {
                       })
                     }
                   >
-                    Record inspection result
+                    Finish inspection
                   </button>
                 )}
                 {selected.stage === "packaging" && inspectionOwner && (
@@ -811,7 +695,7 @@ export default function PickingWorkspace() {
                 </button>
               </div>
             )}
-          <details className="picking-history">
+          {manager && <details className="picking-history">
             <summary>Assignment history and decision reasons</summary>
             {selected.assignment_history.map((a) => (
               <p key={a.id}>
@@ -820,7 +704,7 @@ export default function PickingWorkspace() {
                 {a.reason}
               </p>
             ))}
-          </details>
+          </details>}
         </ToolDialog>
       )}
       {incident && (

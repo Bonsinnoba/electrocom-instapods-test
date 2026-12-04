@@ -293,6 +293,15 @@ function adminReturnEligibility(array $order): array
 }
 function adminRefundQuote(PDO $pdo, array $order): array
 {
+    $snapshot=$pdo->prepare('SELECT * FROM picking_paid_lines WHERE order_id=?');$snapshot->execute([$order['id']]);$allocations=$snapshot->fetchAll(PDO::FETCH_ASSOC);
+    if($allocations){
+        $credit=$pdo->prepare("SELECT COALESCE(SUM(credit_cents),0) FROM picking_shortages WHERE order_id=? AND state IN ('refund_requested','refunded')");$credit->execute([$order['id']]);$ceiling=(int)$credit->fetchColumn();
+        $returns=$pdo->prepare("SELECT order_item_id,SUM(quantity) qty FROM order_returns WHERE order_id=? AND status IN ('processed','inspected') GROUP BY order_item_id");$returns->execute([$order['id']]);$by=[];foreach($returns->fetchAll(PDO::FETCH_ASSOC) as $r)$by[$r['order_item_id']]=(int)$r['qty'];
+        foreach($allocations as $a)if((int)$a['quantity']>0)$ceiling+=(int)floor($a['value_cents']*min((int)$a['quantity'],$by[$a['line_id']]??0)/(int)$a['quantity']);
+        $paid=(int)round((float)$order['total_amount']*100);$ceiling=min($paid,$ceiling);
+        $used=$pdo->prepare("SELECT COALESCE(SUM(amount),0) FROM refunds WHERE order_id=? AND status!='failed'");$used->execute([$order['id']]);$refunded=(int)round((float)$used->fetchColumn()*100);
+        return ['confirmed_return_value'=>$ceiling/100,'already_refunded'=>$refunded/100,'refundable'=>max(0,$ceiling-$refunded)/100];
+    }
     $st = $pdo->prepare(
         "SELECT id,product_id,quantity,price_at_purchase FROM order_items WHERE order_id=? ORDER BY price_at_purchase,id",
     );

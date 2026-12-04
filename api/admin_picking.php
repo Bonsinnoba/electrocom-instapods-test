@@ -3,6 +3,7 @@ require_once __DIR__ . "/../app/cors_middleware.php";
 require_once __DIR__ . "/../app/db.php";
 require_once __DIR__ . "/../app/security.php";
 require_once __DIR__ . "/../app/picking_workflow.php";
+require_once __DIR__."/../app/shortage_workflow.php";
 header("Content-Type: application/json");
 header("Cache-Control: no-store");
 $actor = requireRole(["super", "store_manager", "picker"], $pdo);
@@ -84,6 +85,8 @@ try {
             ->fetchAll(PDO::FETCH_ASSOC);
         sendResponse(true, "Picking workspace loaded.", [
             "orders" => $rows,
+            "shortage_refunds" => $manager ? $pdo->query("SELECT id,order_id,quantity,credit_cents,state FROM picking_shortages WHERE state='refund_requested' ORDER BY id LIMIT 100")->fetchAll(PDO::FETCH_ASSOC) : [],
+            "late_topups" => $manager ? $pdo->query("SELECT reference,shortage_id,amount_cents FROM picking_topups WHERE status='late_refund_due' ORDER BY created_at LIMIT 100")->fetchAll(PDO::FETCH_ASSOC) : [],
             "page" => $page,
             "total" => $total,
             "shift" => $shift,
@@ -332,7 +335,7 @@ try {
             "SELECT COUNT(*) FROM order_missing_items WHERE order_id=? AND status='open'",
         );
         $st->execute([$id]);
-        $hasHold = (int) $st->fetchColumn() > 0;
+        $hasHold = (int) $st->fetchColumn() > 0 || shortageHold($pdo,$id);
         if (
             in_array($action, ["pack", "dispatch"], true) &&
             $order["inspection_passed_at"] &&
@@ -377,60 +380,7 @@ try {
                 "Our team is gathering the items for order #" . $id . ".",
             );
         } elseif ($action === "shortage") {
-            if (!$own || $order["stage"] !== "picking") {
-                throw new InvalidArgumentException(
-                    "Only the assigned picker can report a stock exception during picking.",
-                );
-            }
-            $lineId = adminWholeNumber(
-                $body["line_id"] ?? null,
-                "Order line",
-                1,
-            );
-            $qty = adminWholeNumber(
-                $body["quantity"] ?? null,
-                "Missing quantity",
-                1,
-            );
-            $line = null;
-            foreach ($lines as $l) {
-                if ((int) $l["id"] === $lineId) {
-                    $line = $l;
-                }
-            }
-            if (!$line || $qty > (int) $line["quantity"]) {
-                throw new InvalidArgumentException(
-                    "Choose an ordered line and valid missing quantity.",
-                );
-            }
-            $reason = workflowReason($body);
-            if ($hasHold) {
-                throw new InvalidArgumentException(
-                    "Resolve the existing stock exception before adding another.",
-                );
-            }
-            $pdo->prepare(
-                "INSERT INTO order_missing_items(order_id,product_id,product_name,qty_missing,reason,reported_by,status) VALUES(?,?,?,?,?,?,'open')",
-            )->execute([
-                $id,
-                $line["product_id"],
-                $line["name"],
-                $qty,
-                $reason,
-                $actor,
-            ]);
-            $pdo->prepare(
-                "UPDATE picking_orders SET stage='stock_hold' WHERE order_id=?",
-            )->execute([$id]);
-            $pdo->prepare(
-                "UPDATE picking_assignments SET outcome='stock_hold',finished_at=? WHERE id=?",
-            )->execute([$now, $order["assignment_id"]]);
-            pickingEvent(
-                $pdo,
-                $id,
-                "stock_exception",
-                "We are reviewing an item availability issue.",
-            );
+            throw new InvalidArgumentException('Record missing quantity on the item checklist and finish picking. An independent inspector must verify the shortage.');
         } elseif ($action === "submit" || $action === "inspect") {
             $inspection = $action === "inspect";
             if ($hasHold) {
@@ -453,7 +403,7 @@ try {
                         "Confirm the inspection review.",
                     );
                 }
-                $reason = workflowReason($body);
+                $reason = trim((string)($body['reason']??'')) ?: 'Checklist quantities, variants and condition reviewed.';
             } elseif (!$own || $order["stage"] !== "picking") {
                 throw new InvalidArgumentException(
                     "Only the assigned picker can submit this work.",
@@ -476,10 +426,10 @@ try {
                     throw new InvalidArgumentException("Duplicate line check.");
                 }
                 $by[$line] = [
-                    "quantity" => adminWholeNumber(
-                        $check["quantity"] ?? null,
-                        "Checked quantity",
-                    ),
+                    "quantity" => isset($check['missing']) ? null : adminWholeNumber($check["quantity"] ?? null, "Checked quantity"),
+                    "missing" => isset($check['missing']) ? adminWholeNumber($check['missing'], 'Missing quantity') : null,
+                    "checked" => ($check['checked'] ?? false) === true,
+                    "confirmed_missing" => ($check['confirmed_missing'] ?? false) === true,
                     "wrong_item" => ($check["wrong_item"] ?? false) === true,
                     "condition_issue" =>
                         ($check["condition_issue"] ?? false) === true,
@@ -487,7 +437,7 @@ try {
             }
             $passed = true;
             $snapshot = [];
-            $remaining = 0;
+            $remaining = 0; $verifiedShortage=false;
             foreach ($lines as $line) {
                 $check = $by[$line["id"]] ?? null;
                 if (!$check) {
@@ -495,23 +445,27 @@ try {
                         "An order line has not been checked.",
                     );
                 }
+                if ($check['missing'] !== null) {
+                    if (!$check['checked'] || $check['missing'] > (int)$line['quantity']) throw new InvalidArgumentException('Check each item and enter a missing quantity within the ordered amount.');
+                    $check['quantity']=(int)$line['quantity']-$check['missing'];
+                } else $check['missing']=max(0,(int)$line['quantity']-$check['quantity']);
                 $remaining += (int) $line["quantity"];
+                $confirmedShortage=$inspection && $check['missing']>0 && $check['confirmed_missing'] && $check['missing']===(int)($line['reported_missing']??0) && !$check['wrong_item'] && !$check['condition_issue'];
+                if($inspection && $check['confirmed_missing'] && !$confirmedShortage)throw new InvalidArgumentException('Confirm only the shortage reported by the picker; return mismatched findings for correction.');
                 $itemError =
                     $check["wrong_item"] ||
                     $check["quantity"] !== (int) $line["quantity"];
                 $bad = $itemError || $check["condition_issue"];
-                if (!$inspection && $bad) {
-                    throw new InvalidArgumentException(
-                        "Resolve quantities and report unavailable stock before submitting.",
-                    );
-                }
-                $passed = $passed && !$bad;
+                if (!$inspection && ($check['wrong_item'] || $check['condition_issue'] || $check['quantity']>(int)$line['quantity'])) throw new InvalidArgumentException('Report a valid missing quantity after checking the correct item.');
+                if (!$inspection && $check['missing']>0 && !($by[$line['id']]['checked']??false)) throw new InvalidArgumentException('Use the item checklist to submit missing quantities.');
+                if($confirmedShortage){shortageCreate($pdo,$order,$line,$check['missing'],$actor);$verifiedShortage=true;}
+                $passed = $passed && (!$bad || $confirmedShortage);
                 $snapshot[] = [
                     "line_id" => $line["id"],
                     "expected" => (int) $line["quantity"],
                     ...$check,
                 ];
-                if ($inspection && $itemError) {
+                if ($inspection && $itemError && !$confirmedShortage) {
                     $st = $pdo->prepare(
                         "SELECT id FROM picking_incidents WHERE order_id=? AND line_id=?",
                     );
@@ -543,6 +497,9 @@ try {
                 );
             }
             if (!$inspection) {
+                $pdo->prepare('DELETE FROM picking_checklists WHERE order_id=?')->execute([$id]);
+                $pdo->prepare('INSERT INTO picking_checklists(order_id,snapshot_json,submitted_by,submitted_at) VALUES(?,?,?,?)')->execute([$id,json_encode($snapshot),$actor,$now]);
+                $pdo->prepare("INSERT INTO notifications(user_id,title,message,type,audience,recipient_role) SELECT id,'Inspection ready',?,'info','staff',role FROM users WHERE status='Active' AND role IN ('super','store_manager','picker') AND id<>?")->execute(['Order #'.$id.' is ready for independent inspection.',$actor]);
                 $pdo->prepare(
                     "UPDATE picking_orders SET stage='inspection',inspector_id=NULL WHERE order_id=?",
                 )->execute([$id]);
@@ -577,14 +534,14 @@ try {
                 $pdo->prepare(
                     "UPDATE picking_orders SET stage=?,inspection_round=?,inspection_passed_at=?,inspection_fingerprint=?,inspector_id=? WHERE order_id=?",
                 )->execute([
-                    $passed ? "packaging" : "correction_wait",
+                    $passed ? ($verifiedShortage ? "stock_hold" : "packaging") : "correction_wait",
                     $round,
-                    $passed ? $now : null,
-                    $passed ? pickingFingerprint($lines) : null,
+                    $passed && !$verifiedShortage ? $now : null,
+                    $passed && !$verifiedShortage ? pickingFingerprint($lines) : null,
                     $passed ? $actor : null,
                     $id,
                 ]);
-                if ($passed) {
+                if ($passed && !$verifiedShortage) {
                     $pdo->prepare(
                         "UPDATE picking_assignments SET outcome='inspected' WHERE order_id=? AND picker_id=? AND accepted_at IS NOT NULL",
                     )->execute([$id,$order["picker_id"]]);
