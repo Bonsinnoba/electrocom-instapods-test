@@ -11,4 +11,6 @@ Changes:
 
 Existing published campaigns and notification preferences were not changed. No broadcasts, email or SMS were sent during diagnosis or verification. An open, unsubmitted preview from before deployment may require a fresh preview because its audience summary format has changed.
 
-Validation: eleven HTTP regression cases cover opt-outs, multi-role publication, correct-interface reads, retry idempotency, authorization and atomic rollback. The browser session test verifies an inbox request renews and retries with the new memory credential. Production builds and browser workflow checks are recorded after completion.
+Validation: eleven HTTP regression cases cover opt-outs, multi-role publication, correct-interface reads, retry idempotency, authorization and atomic rollback. The browser session test verifies an inbox request renews and retries with the new memory credential. Targeted lint and both production builds passed. Production-build browser checks passed for broadcast preview explanations, reviewed submission/retry, and storefront inbox recovery on focus. Authentication and delivery in browser checks used synthetic API responses.
+
+Deployed runtime revision cfff0ee. Read-only live audience verification reports six matched, three eligible, three in-app opt-outs, two storefront destinations and one admin destination. Both HTTPS pages and their new entry assets return 200; operational health is ok. No production campaign or preference rows were modified.
