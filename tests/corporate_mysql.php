@@ -18,8 +18,8 @@ $run(2,true,['action'=>'issue','id'=>$id,'expected_version'=>1,'reviewed'=>true]
 $run(1,false,['action'=>'accept','id'=>$id,'expected_version'=>2,'reviewed'=>true]);
 $invoice=$run(2,true,['action'=>'invoice','id'=>$id,'expected_version'=>3]);$check($invoice['document_id']!==$id);
 $check((int)$pdo->query('SELECT COUNT(*) FROM corporate_documents')->fetchColumn()===2);
-$pdo->exec("CREATE TRIGGER reject_corporate_audit BEFORE INSERT ON corporate_document_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Synthetic rollback check'");
+$pdo->exec('RENAME TABLE corporate_document_events TO corporate_document_events_qa_unavailable');
 $before=(int)$pdo->query('SELECT COUNT(*) FROM corporate_operations')->fetchColumn();
-try{$run(2,true,array_diff_key($body,['operation_key'=>1]));throw new RuntimeException('Expected trigger failure');}catch(PDOException $e){$check(str_contains($e->getMessage(),'Synthetic rollback check'));}
+try{$run(2,true,array_diff_key($body,['operation_key'=>1]));throw new RuntimeException('Expected missing audit table failure');}catch(PDOException $e){$check(str_contains($e->getMessage(),'corporate_document_events'));}
 $check((int)$pdo->query('SELECT COUNT(*) FROM corporate_documents')->fetchColumn()===2);$check((int)$pdo->query('SELECT COUNT(*) FROM corporate_operations')->fetchColumn()===$before);
 echo "PASS MySQL schema repeat, request, immutable retry, issue, accept, invoice clone, transactional audit rollback. Disposable database only.\n";
