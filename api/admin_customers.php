@@ -28,7 +28,7 @@ if ($method === "GET") {
         );
     }
     $id = filter_var($_GET["id"] ?? 0, FILTER_VALIDATE_INT);
-    $where = $all ? "1=1" : "u.role = 'customer'";
+    $where = $all ? "1=1" : "(u.role = 'customer' OR EXISTS(SELECT 1 FROM orders shopper_order WHERE shopper_order.user_id=u.id))";
     $args = [];
     if ($id) {
         $where .= " AND u.id = ?";
@@ -36,7 +36,7 @@ if ($method === "GET") {
     }
     $stmt = $pdo->prepare("SELECT u.id,u.name,u.email,u.phone,u.address,u.role,u.status,u.created_at,u.admin_version,
         (SELECT COUNT(*) FROM orders o WHERE o.user_id=u.id) AS orders_count,
-        (SELECT COALESCE(SUM(o.total_amount),0) FROM orders o WHERE o.user_id=u.id AND o.status IN ('processing','shipped','delivered')) AS paid_order_value
+        (SELECT COALESCE(SUM(o.total_amount),0) FROM orders o WHERE o.user_id=u.id AND o.status IN ('processing','shipped','delivered','completed') AND COALESCE(o.payment_method,'')<>'simulation') AS paid_order_value
         FROM users u WHERE $where ORDER BY u.created_at DESC,u.id DESC");
     $stmt->execute($args);
     $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -56,7 +56,8 @@ if ($method === "GET") {
         "SELECT actor_id,action,previous_value,new_value,reason,created_at FROM account_access_audit WHERE target_id=? ORDER BY id DESC LIMIT 20",
     );
     $stmt->execute([$id]);
-    $user["access_history"] = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $history = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $user["access_history"] = ($user['role']==='customer' || ($all && $role==='super')) ? $history : [];
     accountReply(true, "Account loaded.", $user);
 }
 if ($method !== "POST") {

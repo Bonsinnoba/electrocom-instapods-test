@@ -2473,6 +2473,79 @@ class Regression(unittest.TestCase):
         self.assertEqual(self.request('/api/cart_sync.php','POST',{'cart':cart})[0],200)
         priced=json.loads(self.request('/api/cart_sync.php')[1])['cart'];self.assertEqual([line['price'] for line in priced],[120,60])
 
+    def corporate_fixture(self):
+        self.sql('CREATE TABLE corporate_requests(id INTEGER PRIMARY KEY,user_id INT,status TEXT DEFAULT "requested",body_json TEXT,created_at TEXT,updated_at TEXT)')
+        self.sql('CREATE TABLE corporate_documents(id INTEGER PRIMARY KEY,request_id INT,user_id INT,kind TEXT,state TEXT DEFAULT "draft",document_number TEXT UNIQUE,source_document_id INT UNIQUE,body_json TEXT,total_cents INT,version INT DEFAULT 1,created_by INT,issued_by INT,created_at TEXT,issued_at TEXT,responded_at TEXT)')
+        self.sql('CREATE TABLE corporate_document_events(id INTEGER PRIMARY KEY,document_id INT,request_id INT,actor_id INT,action TEXT,reason TEXT,created_at TEXT)')
+        self.sql('CREATE TABLE corporate_operations(operation_key TEXT PRIMARY KEY,actor_id INT,request_hash TEXT,result_json TEXT,created_at TEXT)')
+
+    def corporate_post(self,body,user=2):
+        return self.tool_post('corporate_documents.php',{'operation_key':uuid.uuid4().hex,**body},user=user)
+
+    def corporate_body(self,**changes):
+        return {'action':'save','institution':'Example School <script>alert(1)</script>','contact':'Procurement Officer','email':'buyer@example.invalid','phone':'','address':'Accra, Ghana','reference':'PO-TEST','valid_until':time.strftime('%Y-%m-%d',time.gmtime(time.time()+14*86400)),'terms':'Payment before fulfilment.','notes':'Synthetic procurement document.','discount':'10.00','shipping':'5.00','lines':[{'description':'Precision sensor','code':'S-01','quantity':'2','unit_price':'100.00'}],**changes}
+
+    def test_corporate_review_issue_accept_invoice_and_retries_do_not_move_stock_or_money(self):
+        self.corporate_fixture();before=self.sql('SELECT id,stock_quantity FROM products ORDER BY id')
+        request={**self.corporate_body(),'action':'request','requirements':'2 precision sensors','operation_key':uuid.uuid4().hex}
+        status,result=self.tool_post('corporate_documents.php',request,user=1);self.assertEqual(status,200,result);rid=result['data']['request_id']
+        self.assertEqual(self.tool_post('corporate_documents.php',request,user=1)[1]['data']['request_id'],rid)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM corporate_requests')[0][0],1)
+        (self.site/'test-settings.json').write_text(json.dumps({'vatRate':10}))
+        status,result=self.corporate_post(self.corporate_body(request_id=rid,total_cents=1));self.assertEqual(status,200,result);did=result['data']['document_id']
+        self.assertEqual(self.sql('SELECT total_cents FROM corporate_documents WHERE id=?',(did,))[0][0],21400)
+        self.assertEqual(self.request('/api/corporate_documents.php?document_id='+str(did),user=1)[0],404)
+        self.assertEqual(self.corporate_post({'action':'issue','id':did,'expected_version':1})[0],409)
+        status,result=self.corporate_post({'action':'issue','id':did,'expected_version':1,'reviewed':True});self.assertEqual(status,200,result)
+        html=self.request('/api/corporate_documents.php?document_id='+str(did)+'&format=html',user=1);self.assertEqual(html[0],200,html[1]);self.assertIn('&lt;script&gt;',html[1]);self.assertNotIn('<script>alert(1)</script>',html[1])
+        self.assertEqual(self.corporate_post(self.corporate_body(id=did,expected_version=2))[0],409)
+        self.assertEqual(self.corporate_post({'action':'accept','id':did,'expected_version':2,'reviewed':True},user=1)[0],200)
+        status,result=self.corporate_post({'action':'invoice','id':did,'expected_version':3});self.assertEqual(status,200,result);invoice=result['data']['document_id']
+        self.assertNotEqual(invoice,did);self.assertEqual(self.sql('SELECT total_cents,state FROM corporate_documents WHERE id=?',(invoice,)),[(21400,'draft')])
+        self.assertEqual(self.sql('SELECT id,stock_quantity FROM products ORDER BY id'),before)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM orders')[0][0],0)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM notifications WHERE audience='customer' AND title='Corporate document ready'")[0][0],1)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM notifications WHERE audience='staff' AND title='Corporate quote request'")[0][0],2)
+
+    def test_corporate_permissions_validation_and_immutable_operation_keys(self):
+        self.corporate_fixture()
+        for actor in [4,6]:self.assertEqual(self.request('/api/corporate_documents.php',user=actor)[0],403)
+        self.assertEqual(self.corporate_post(self.corporate_body(),user=5)[0],403)
+        self.assertEqual(self.corporate_post(self.corporate_body(),user=1)[0],409)
+        for change in [{'lines':[{'description':'Bad','quantity':'1','unit_price':'-1'}]},{'lines':[{'description':'Bad','quantity':'0','unit_price':'1.00'}]},{'discount':'201.00'},{'valid_until':'2020-01-01'},{'email':'bad-address'}]:self.assertEqual(self.corporate_post(self.corporate_body(**change))[0],409)
+        key=uuid.uuid4().hex;body=self.corporate_body(operation_key=key)
+        status,result=self.tool_post('corporate_documents.php',body);self.assertEqual(status,200,result)
+        self.assertEqual(self.tool_post('corporate_documents.php',body)[1],result)
+        self.assertEqual(self.tool_post('corporate_documents.php',{**body,'institution':'Changed customer'})[0],409)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM corporate_documents')[0][0],1)
+
+    def test_staff_shoppers_appear_in_customer_directory_without_staff_access_controls(self):
+        self.sql("INSERT INTO orders(user_id,total_amount,status,payment_method) VALUES(2,38.54,'delivered','simulation'),(3,25,'processing','cash')")
+        status,text,_=self.request('/api/admin_customers.php',user=3);self.assertEqual(status,200,text)
+        rows={r['id']:r for r in json.loads(text)['data']};self.assertEqual(set(rows),{1,2,3});self.assertEqual(float(rows[2]['paid_order_value']),0);self.assertEqual(float(rows[3]['paid_order_value']),25)
+        self.sql("INSERT INTO account_access_audit(target_id,actor_id,action,reason) VALUES(2,2,'staff-private','Private staff decision')")
+        status,text,_=self.request('/api/admin_customers.php?id=2',user=3);self.assertEqual(status,200,text);self.assertEqual(json.loads(text)['data']['access_history'],[])
+        self.assertEqual(self.tool_post('admin_customers.php',self.account_change(id=2),user=3)[0],403)
+
+    def test_corporate_storefront_staff_is_a_customer_not_a_document_administrator(self):
+        self.corporate_fixture()
+        status,result=self.corporate_post(self.corporate_body(user_id=1));self.assertEqual(status,200,result);did=result['data']['document_id']
+        self.assertEqual(self.corporate_post({'action':'issue','id':did,'expected_version':1,'reviewed':True})[0],200)
+        self.assertEqual(self.scoped_request('/api/corporate_documents.php?document_id='+str(did),user=2)[0],404)
+        self.assertEqual(self.scoped_request('/api/corporate_documents.php','POST',self.corporate_body(operation_key=uuid.uuid4().hex),user=2)[0],409)
+        self.assertEqual(self.scoped_request('/api/corporate_documents.php','POST',{'action':'issue','id':did,'expected_version':2,'reviewed':True,'operation_key':uuid.uuid4().hex},user=2)[0],409)
+        body={**self.corporate_body(),'action':'request','requirements':'Institution items','operation_key':uuid.uuid4().hex}
+        status,text,_=self.scoped_request('/api/corporate_documents.php','POST',body,user=2);self.assertEqual(status,200,text)
+        self.assertEqual(self.sql('SELECT user_id FROM corporate_requests'),[(2,)])
+        status,result=self.corporate_post(self.corporate_body(user_id=1));self.assertEqual(status,200,result);draft=result['data']['document_id']
+        self.assertEqual(self.corporate_post({'action':'void','id':draft,'expected_version':1,'reason':'Incorrect procurement recipient'})[0],200)
+        self.assertEqual(self.request('/api/corporate_documents.php?document_id='+str(draft),user=1)[0],404)
+
+    def test_order_invoice_shows_recorded_fee_tax_and_simulation_without_cross_owner_access(self):
+        self.finance_fixture();self.sql("UPDATE orders SET total_amount=38.54,payment_method='simulation',status='delivered' WHERE id=10");self.sql('UPDATE order_items SET quantity=2,price_at_purchase=4.27 WHERE order_id=10');self.sql('INSERT INTO order_pricing_breakdowns(order_id,item_cents,discount_cents,tax_cents,shipping_cents) VALUES(10,854,0,0,3000)')
+        status,html,_=self.request('/api/invoice.php?order_id=10',user=1);self.assertEqual(status,200,html);self.assertIn('TEST DOCUMENT',html);self.assertIn('GHS 30.00',html);self.assertIn('GHS 38.54',html);self.assertIn('GHS 8.54',html)
+        self.sql('UPDATE orders SET user_id=3 WHERE id=10');self.assertEqual(self.request('/api/invoice.php?order_id=10',user=1)[0],404)
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--php', required=True)

@@ -31,6 +31,7 @@ export default function Sidebar({ isOpen, onClose }) {
     { to: "/locations", icon: <MapPin size={24} />, label: "Location", tooltip: "Location" },
     { to: "/favorites", icon: <Heart size={24} />, label: "Favorites", tooltip: "Favorites", badge: user && wishlistItems.length > 0 },
     { to: "/transactions", icon: <Receipt size={24} />, label: "Transactions", tooltip: "Transactions" },
+    { to: "/corporate", icon: <Receipt size={24} />, label: "Corporate quotes", tooltip: "Corporate quotes" },
     { to: "/orders", icon: <Package size={24} />, label: "Orders", tooltip: "Orders" },
     { to: "/notifications", icon: <Bell size={24} />, label: "Notifications", tooltip: "Notifications", notificationDot: user && unreadCount > 0 },
     { to: "/support", icon: <HelpCircle size={24} />, label: "Support", tooltip: "Support" },

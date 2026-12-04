@@ -635,6 +635,18 @@ export const downloadInvoice = async (orderId) => {
     setTimeout(() => URL.revokeObjectURL(url), 30000);
 };
 
+export const corporateRequest = async body => {
+    const response=await apiFetch(`${API_BASE_URL}/corporate_documents.php`,getFetchOptions(body===undefined?{}:{method:'POST',body:JSON.stringify(body)}));
+    const result=await response.json();
+    if(!response.ok||!result.success)throw Object.assign(new Error(result.message||'Unable to load corporate purchasing.'),{retryable:false});
+    return result;
+};
+export const downloadCorporateDocument = async id => {
+    const response=await apiFetch(`${API_BASE_URL}/corporate_documents.php?document_id=${encodeURIComponent(id)}&format=html`,getFetchOptions());
+    if(!response.ok||!response.headers.get('content-type')?.includes('text/html'))throw new Error('Unable to download this document.');
+    const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');a.href=url;a.download=`ElectroCom-document-${id}.html`;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+};
+
 // --- Coupons ---
 export const validateCoupon = async (code, cartTotal, cartItems = []) => {
     const response = await apiFetch(`${API_BASE_URL}/coupons.php?action=validate`, getFetchOptions({

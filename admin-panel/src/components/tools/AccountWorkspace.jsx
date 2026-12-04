@@ -137,7 +137,7 @@ export default function AccountWorkspace({ staff = false }) {
         description={
           staff
             ? "Review staff permissions and account access with a recorded reason."
-            : "Review customer activity and account status. Paid order value excludes pending and cancelled orders; it is before refunds."
+            : "Customers include staff who have placed orders. Paid value excludes pending, cancelled and simulation orders; it is before refunds."
         }
         actions={
           <button className="btn" disabled={loading} onClick={load}>
@@ -226,7 +226,7 @@ export default function AccountWorkspace({ staff = false }) {
                     <td>
                       <strong>{r.name}</strong>
                       <div>{r.email}</div>
-                      <small>{r.phone || "No phone provided"}</small>
+                      <small>{r.phone || "No phone provided"}</small>{!staff && r.role!=="customer" && <Badge>Staff shopper</Badge>}
                     </td>
                     {staff && <td>{roles[r.role] || r.role}</td>}
                     <td>
@@ -243,7 +243,7 @@ export default function AccountWorkspace({ staff = false }) {
                         <button className="btn" onClick={() => openDetail(r)}>
                           View account
                         </button>
-                        {canModerate &&
+                        {canModerate && (staff || r.role === "customer") &&
                           Number(r.id) !== Number(user?.id) &&
                           ["Active", "Suspended"].includes(r.status) && (
                             <>
@@ -289,7 +289,7 @@ export default function AccountWorkspace({ staff = false }) {
       <div className="tool-note">
         {staff
           ? "Role assignments require super administrator access. Your own account cannot be changed here."
-          : "Customer details are read only. Managers can suspend or reactivate customers; accountants can review records."}{" "}
+          : "Staff shopping activity appears here too. Staff access changes belong in Staff & access. Managers can moderate customer-only accounts."}{" "}
         Account deletion and personal data erasure require a separate privacy
         review.
       </div>

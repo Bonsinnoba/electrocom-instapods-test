@@ -1406,3 +1406,5 @@ body.admin-pin-locked {
     max-width: 100%;
   }
 }
+
+.corporate-admin-fields{border:0;padding:0;margin:0;min-width:0}.corporate-admin-fields .tool-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.corporate-admin-line{padding:18px;margin:16px 0;border:1px solid var(--border-light);border-radius:8px;background:var(--bg-surface-secondary)}@media(max-width:600px){.corporate-admin-fields .tool-form-grid{grid-template-columns:1fr}.corporate-admin-line{padding:14px}}

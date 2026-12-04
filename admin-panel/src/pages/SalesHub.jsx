@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import PickingWorkspace from "./PickingWorkspace";
 import OrderManager from "./OrderManager";
+import CorporateWorkspace from "./CorporateWorkspace";
 import ReturnManager from "./ReturnManager";
 import AbandonedCartManager from "./AbandonedCartManager";
 import MissingItemsManager from "./MissingItemsManager";
@@ -18,6 +19,7 @@ export default function SalesHub() {
           ...(["super", "store_manager"].includes(role)
             ? [["returns", "Returns"]]
             : []),
+          ...(["super", "store_manager", "accountant"].includes(role) ? [["corporate", "Quotes & invoices"]] : []),
           ...(["super", "store_manager", "accountant"].includes(role)
             ? [
                 ["abandoned", "Saved carts"],
@@ -50,6 +52,8 @@ export default function SalesHub() {
       </nav>
       {tab === "orders" ? (
         <OrderManager />
+      ) : tab === "corporate" ? (
+        <CorporateWorkspace />
       ) : tab === "returns" ? (
         <ReturnManager />
       ) : tab === "abandoned" ? (

@@ -48,6 +48,7 @@ export default function Footer() {
             <ul className="footer-links">
               <li><TransitionLink to="/">Home</TransitionLink></li>
               <li><TransitionLink to="/shop">Shop</TransitionLink></li>
+              <li><TransitionLink to="/corporate">Corporate quotes</TransitionLink></li>
               <li><TransitionLink to="/favorites">Favorites</TransitionLink></li>
               <li><TransitionLink to="/transactions">Transactions</TransitionLink></li>
               <li><TransitionLink to="/returns">Return Policy</TransitionLink></li>

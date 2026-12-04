@@ -42,6 +42,7 @@ import MaintenancePage from './pages/MaintenancePage';
 const Home = lazy(() => import('./pages/Home'));
 const Shop = lazy(() => import('./pages/Shop'));
 const Orders = lazy(() => import('./pages/Orders'));
+const Corporate = lazy(() => import('./pages/Corporate'));
 const Notifications = lazy(() => import('./pages/Notifications'));
 const Transactions = lazy(() => import('./pages/Transactions'));
 const Support = lazy(() => import('./pages/Support'));
@@ -545,6 +546,7 @@ function AppContent() {
               <Route path="/shop" element={<RouteLoader><Shop key={location.search} products={products} onProductClick={handleProductClick} searchQuery={searchQuery} loading={loading} /></RouteLoader>} />
               <Route path="/cart" element={<Cart />} />
               <Route path="/favorites" element={<Favorites products={products} onProductClick={handleProductClick} searchQuery={searchQuery} />} />
+              <Route path="/corporate" element={<RouteLoader><Corporate /></RouteLoader>} />
               <Route path="/orders" element={<RouteLoader><Orders searchQuery={searchQuery} /></RouteLoader>} />
               <Route path="/notifications" element={<RouteLoader><Notifications searchQuery={searchQuery} /></RouteLoader>} />
               <Route path="/support" element={<RouteLoader><Support searchQuery={searchQuery} /></RouteLoader>} />
