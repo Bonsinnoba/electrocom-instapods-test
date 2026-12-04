@@ -299,9 +299,12 @@ function FAQItem({ item, index, isOpen, onToggle }) {
   const bodyRef = useRef(null);
 
   useEffect(() => {
-    if (bodyRef.current) {
-      bodyRef.current.style.maxHeight = isOpen ? `${bodyRef.current.scrollHeight}px` : '0px';
-    }
+    const resize = () => {
+      if (bodyRef.current) bodyRef.current.style.maxHeight = isOpen ? `${bodyRef.current.scrollHeight}px` : '0px';
+    };
+    resize();
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
   }, [isOpen]);
 
   return (
