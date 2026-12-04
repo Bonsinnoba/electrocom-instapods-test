@@ -1,0 +1,6 @@
+.guide-screenshot { margin: 4px 0 0; min-width: 0; }
+.guide-screenshot > a { display: block; border: 1px solid var(--border-light); border-radius: 10px; overflow: hidden; background: #fff; }
+.guide-screenshot img { display: block; width: 100%; height: auto; }
+.guide-screenshot a:focus-visible { outline: 3px solid var(--primary-blue); outline-offset: 3px; }
+.guide-screenshot figcaption { display: grid; gap: 5px; padding-top: 10px; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
+.guide-screenshot figcaption strong { color: var(--text-main); font-weight: 600; }

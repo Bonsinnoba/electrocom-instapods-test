@@ -24,7 +24,7 @@ export default function Support({ searchQuery = '' }) {
   ];
 
   const faqs = [
-    { cat: 'orders', q: 'Where can I follow my order?', a: 'Open Orders and select the order to see its recorded timeline, payment state and fulfilment details. Picking, inspection, packaging and pickup or dispatch updates appear as the team records them. Check your in-app notifications for order actions that need a response.' },
+    { image: 'order-timeline', caption: 'Order tracking shows recorded milestones and the current fulfilment step.', cat: 'orders', q: 'Where can I follow my order?', a: 'Open Orders and select the order to see its recorded timeline, payment state and fulfilment details. Picking, inspection, packaging and pickup or dispatch updates appear as the team records them. Check your in-app notifications for order actions that need a response.' },
     { cat: 'orders', q: 'How does pickup work?', a: 'Choose an available pickup location at checkout and check its address, fee and collection instructions. Wait until the order is marked ready for pickup. Follow the handover verification and any ID or collection requirements shown for your order and location.' },
     { cat: 'orders', q: 'What happens if an item is unavailable?', a: 'Check your order and notifications for a missing-item request. Review the choices offered for that order and submit your decision before its displayed deadline. Contact support if you need help understanding an option.' },
     { cat: 'orders', q: 'Can I cancel an order?', a: 'Open Orders and use Cancel Order when it is available. The permitted action depends on the current order and payment state. If it is no longer available, contact our team with the order number.' },
@@ -35,7 +35,7 @@ export default function Support({ searchQuery = '' }) {
     { cat: 'products', q: 'Can you help with documentation or a bulk order?', a: 'Contact our team with the product name or part number, required quantities and any documentation you need. We will confirm the available information, stock and pricing. A quote or response time is confirmed by the team.' },
     { cat: 'returns', q: 'How do I request a return?', a: 'Open the order in Orders and use the available return action. Select the relevant items and quantities and explain the issue. Eligibility follows the published return policy and the order state; the team reviews the request before confirming the next steps.' },
     { cat: 'returns', q: 'When is a refund complete?', a: 'Check the recorded return or refund outcome in your order. A submitted request or pending payment-provider job is not confirmation that funds have reached you. Contact support with your order number if the outcome is unclear.' },
-    { cat: 'account', q: 'Why am I not seeing a promotional notice?', a: 'Check In-app promotions in your account Settings. Selecting all accounts for a promotion still respects notification preferences. Customer notices appear in the storefront; staff notices appear only in the admin workspace, even when you use the same account in both places. Refresh the inbox or return to the tab to check for new notices.' },
+    { image: 'notification-preferences', caption: 'Account Settings contains the In-app promotions preference.', cat: 'account', q: 'Why am I not seeing a promotional notice?', a: 'Check In-app promotions in your account Settings. Selecting all accounts for a promotion still respects notification preferences. Customer notices appear in the storefront; staff notices appear only in the admin workspace, even when you use the same account in both places. Refresh the inbox or return to the tab to check for new notices.' },
     { cat: 'account', q: 'Will every update arrive by email or SMS?', a: 'Check Orders and your in-app inbox for recorded updates. Email and SMS availability depends on provider setup, your saved contact details and applicable preferences. Do not rely on an email or SMS alone for the current order state.' },
     { cat: 'account', q: 'Where do I change my details and notification preferences?', a: 'Use Profile for your account details and saved addresses. Use Settings for email, SMS and in-app promotion preferences. Staff PIN and workspace session controls are managed in the separate admin workspace.' },
     { cat: 'account', q: 'Why do I need to sign in again?', a: 'Storefront sessions end after seven days, or after four hours without activity. A background page refresh does not keep a session active. Sign in again to continue; use password recovery if you cannot access your account.' },
@@ -326,6 +326,12 @@ function FAQItem({ item, index, isOpen, onToggle }) {
         aria-hidden={!isOpen}
       >
         <p className="support-faq-answer">{item.a}</p>
+        {item.image && <figure style={{ margin: '16px 0', minWidth: 0 }}>
+          <a href={`/help/current/${item.image}.jpg`} target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()} aria-label={`Open full-size screenshot: ${item.caption}`}>
+            <img src={`/help/current/${item.image}.jpg`} alt={item.caption} width="1440" height="1000" loading="lazy" decoding="async" style={{ display: 'block', width: '100%', height: 'auto', border: '1px solid var(--border-light)', borderRadius: 8 }} onLoad={() => { if (isOpen && bodyRef.current) bodyRef.current.style.maxHeight = `${bodyRef.current.scrollHeight}px`; }} />
+          </a>
+          <figcaption style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--text-muted)', paddingTop: 8 }}>{item.caption} Current interface with sample data. Select the image to view it full size.</figcaption>
+        </figure>}
       </div>
     </div>
   );

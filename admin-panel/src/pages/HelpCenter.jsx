@@ -2,6 +2,22 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BookOpen, ChevronRight, Search, Lightbulb } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import GuideScreenshot from '../components/help/GuideScreenshot';
+
+const screenshots = {
+  "access": "Workspace locked: enter your personal PIN to resume, or verify your password to reset it.",
+  "catalog": "Catalog → Edit product → Inventory: check reserved stock before saving physical stock.",
+  "orders": "Order action review: select the supported missing-item resolution and confirm its effect.",
+  "picking": "Independent inspection: count each order line, record issues and review the result before submitting.",
+  "returns": "Return inspection: review received quantities and condition before recording the decision.",
+  "pos": "POS payment review: verify the quote and payment details before completing the sale.",
+  "broadcasts": "Broadcast review: check eligible accounts, opt-out reasons and inbox destinations before submitting.",
+  "promotions": "Homepage & promotions: review the automatic product promotion settings before saving.",
+  "customers": "Customer account details: inspect the account and latest order history.",
+  "content": "Content publication review: review the draft and confirm its effect on the live page.",
+  "inbox": "Staff notification inbox: filter, read or archive your own workspace notices.",
+  "administration": "Pickup location review: check the collection details and confirm the reviewed change."
+};
 
 const managers = ['super', 'store_manager'];
 const guides = [
@@ -102,6 +118,7 @@ export default function HelpCenter() {
       <div className="help-articles">{visible.map(guide => <section id={guide.id} key={guide.id} className="help-section card">
         <h2 className="help-section-title"><BookOpen size={20}/>{guide.title}</h2>
         <div className="help-section-body"><ol className="help-steps">{guide.steps.map(step => <li key={step}>{step}</li>)}</ol>
+          {screenshots[guide.id] && <GuideScreenshot file={guide.id} caption={screenshots[guide.id]} />}
           {guide.links?.map(([to, label]) => <Link key={to} to={to} className="help-jump-link">{label}<ChevronRight size={14}/></Link>)}
         </div>
       </section>)}{!visible.length && <div className="card help-section"><h2>No matching guides</h2><p>Try a workflow name or clear your search.</p><button className="btn" onClick={() => setQuery('')}>Clear search</button></div>}</div>

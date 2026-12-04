@@ -1,20 +1,7 @@
-Admin Help — optional screenshots
-===================================
+Admin help screenshots
+======================
 
-Drop PNG or WebP files here to replace the illustrated mockups on the Help page.
-Use these exact filenames (lowercase):
+The current help page uses /admin/help/current/*.jpg through GuideScreenshot.
+See current/README.md for capture provenance and update guidance.
 
-  dashboard.png          — Main dashboard / analytics
-  inventory-catalog.png  — Product catalog tab
-  inventory-bulk.png     — Bulk shelving tab
-  sales-orders.png       — Orders / picker queue
-  sales-returns.png      — Returns management
-  pos-sale.png           — POS sale mode
-  pos-return.png         — POS return (48h) mode
-  marketing-broadcast.png — Broadcasts
-  marketing-analytics.png — Delivery analytics
-  customers.png          — Customer list
-  settings.png           — Settings
-  super-root.png         — Super “Root Control” area (optional)
-
-Images should be ~1200–1600px wide for clarity. The Help page shows your image when the file exists; otherwise it shows a built-in window illustration.
+The PNG files directly in this directory belong to the retired illustrated help page. They are not used by the current guides. Do not replace a current reference by dropping a file into this directory or by editing an old mock illustration.
