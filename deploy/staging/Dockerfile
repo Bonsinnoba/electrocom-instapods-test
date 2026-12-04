@@ -15,8 +15,10 @@ COPY admin-panel/package*.json ./
 RUN npm ci
 COPY admin-panel/ ./
 ARG APP_URL
-ENV VITE_API_BASE_URL=${APP_URL}/api
-RUN test -n "$APP_URL" && npm run build
+ARG ADMIN_APP_URL
+ENV VITE_API_BASE_URL=${ADMIN_APP_URL}/api
+ENV VITE_STOREFRONT_URL=${APP_URL}
+RUN test -n "$ADMIN_APP_URL" && npm run build
 
 FROM composer:2 AS dependencies
 WORKDIR /build

@@ -41,6 +41,7 @@ class OfflinePDO extends PDO
 
 $config = ['JWT_SECRET' => str_repeat('test-only-', 8), 'APP_ENV' => 'production', 'DB_AUTO_REPAIR' => false, 'PAYSTACK_SECRET' => 'offline', 'PASSWORD_PEPPER' => 'fixture-pepper', 'SMTP_HOST'=>'offline.invalid', 'SMTP_USER'=>'offline', 'SMTP_PASS'=>'offline', 'SMS_CLIENT_ID'=>'offline', 'SMS_CLIENT_SECRET'=>'offline'];
 if(is_file(dirname(__DIR__).'/providers-disabled.flag')) foreach(['SMTP_HOST','SMTP_USER','SMTP_PASS','SMS_CLIENT_ID','SMS_CLIENT_SECRET'] as $key)$config[$key]='';
+if(is_file(dirname(__DIR__).'/origin-policy.json'))$config=array_replace($config,json_decode(file_get_contents(dirname(__DIR__).'/origin-policy.json'),true));
 $GLOBALS['config'] = $config;
 $pdo = new OfflinePDO();
 if (!function_exists('isDebugEnabled')) { function isDebugEnabled(): bool { return false; } }

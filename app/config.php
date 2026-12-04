@@ -76,6 +76,7 @@ if (strtolower((string)(eh_env_value('APP_ENV') ?? $runtimeEnv)) === 'production
 // Map environment variables to the $config array
 $config = [
     'APP_ENV'             => eh_env_value('APP_ENV') ?? 'production',
+    'ADMIN_APP_URL'       => eh_env_value('ADMIN_APP_URL') ?? '',
     'APP_URL'             => eh_env_value('APP_URL') ?? '',
     'FRONTEND_URL'        => eh_env_value('FRONTEND_URL') ?? null,
     

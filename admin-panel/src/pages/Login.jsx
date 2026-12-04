@@ -47,7 +47,7 @@ export default function Login() {
   };
 
   return <div className="admin-login">
-    <section className="admin-login-story"><a href="/" className="admin-login-brand">{siteName}</a><div><span className="admin-eyebrow" style={{color:'#91b1c7'}}>THE STORE WORKSPACE</span><h1>A clearer view.<br/>A better working day.</h1><p>Manage your catalog, keep orders moving, and stay connected with your team.</p></div><small>ElectroCom · Store administration</small></section>
+    <section className="admin-login-story"><a href={import.meta.env.VITE_STOREFRONT_URL || '/'} className="admin-login-brand">{siteName}</a><div><span className="admin-eyebrow" style={{color:'#91b1c7'}}>THE STORE WORKSPACE</span><h1>A clearer view.<br/>A better working day.</h1><p>Manage your catalog, keep orders moving, and stay connected with your team.</p></div><small>ElectroCom · Store administration</small></section>
     <div className="admin-login-form-wrap"><div className="admin-login-form"><span className="admin-eyebrow">Welcome back</span><h2>Sign in to your workspace</h2><p>Use your staff account to continue.</p>
       {error&&<div className="admin-inline-error" role="alert"><AlertCircle size={16}/>{error}</div>}
       <form onSubmit={handleSubmit}><div className="form-group"><label htmlFor="admin-email" className="login-label">Email address</label><div className="login-field-wrapper"><Mail className="login-field-icon"/><input id="admin-email" autoComplete="username" type="email" value={email} onChange={e=>setEmail(e.target.value)} className="login-input" placeholder={siteEmail||'you@example.com'} required autoFocus/></div></div>

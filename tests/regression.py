@@ -30,7 +30,7 @@ SECRET = b'test-only-' * 8
 def token(user=1, role='customer', app=None):
     encode = lambda value: base64.urlsafe_b64encode(value).rstrip(b'=')
     body = b'.'.join(encode(json.dumps(v).encode()) for v in (
-        {'alg': 'HS256', 'typ': 'JWT'}, {'user_id': user, 'role': role, 'admin_sid': 'fixture-session-'+str(user) if user and user>=2 and app!='storefront' else None, **({'session_app':app} if app else {}), 'exp': int(time.time()) + 600}))
+        {'alg': 'HS256', 'typ': 'JWT'}, {'user_id': user, 'role': role, 'store_sid':'fixture-store-'+str(user) if user==1 or app=='storefront' else None, 'admin_sid': 'fixture-session-'+str(user) if user and user>=2 and app!='storefront' else None, **({'session_app':app} if app else {}), 'exp': int(time.time()) + 600}))
     return (body + b'.' + encode(hmac.new(SECRET, body, hashlib.sha256).digest())).decode()
 
 
@@ -68,6 +68,9 @@ class Regression(unittest.TestCase):
         (cls.site / 'api/email/EmailEngine.php').write_text('<?php class EmailEngine {}')
         (cls.site / 'api/test_webhook_retry.php').write_text("<?php require_once __DIR__.'/../app/db.php';require_once __DIR__.'/../app/paystack_events.php';try{applyVerifiedPaystackEvent($pdo,json_decode(file_get_contents('php://input'),true));echo json_encode(['success'=>true]);}catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();http_response_code(400);echo json_encode(['success'=>false,'message'=>$e->getMessage()]);}")
         (cls.site / 'api/test_security.php').write_text("<?php require_once __DIR__ . '/../app/db.php'; echo json_encode(['super' => isSuperAdmin($pdo)]);")
+        shutil.copy2(ROOT / 'app/cors_middleware.php', cls.site / 'app/test_real_cors.php')
+        (cls.site / 'api/test_origin.php').write_text("<?php require __DIR__.'/../app/db.php';require __DIR__.'/../app/test_real_cors.php';echo json_encode(['success'=>interfaceRequestAllowed($_GET['app']??'storefront')]);")
+        (cls.site / 'api/test_oauth_flow.php').write_text("<?php require __DIR__.'/../app/db.php';require __DIR__.'/../app/oauth_flow.php';$data=json_decode(file_get_contents('php://input'),true)?:[];if(($data['action']??'')==='start'){rememberOAuthFlow('test-state','google','test-verifier');echo json_encode(['success'=>true]);}else{echo json_encode(['verifier'=>consumeOAuthFlow($data['state']??null,$data['provider']??'google')]);}")
         (cls.site / 'app/.env').write_text('OFFLINE_SENTINEL_DO_NOT_SERVE=1')
         (cls.site / 'public/admin').mkdir(parents=True)
         (cls.site / 'public/index.html').write_text('OFFLINE STOREFRONT')
@@ -117,6 +120,7 @@ class Regression(unittest.TestCase):
 
     def setUp(self):
         (self.site / 'test-settings.json').write_text('{}')
+        (self.site / 'origin-policy.json').unlink(missing_ok=True)
         (self.site / 'refund-mode.txt').write_text('success')
         (self.site / 'refund-calls.log').write_text('')
         if ARGS.mysql_client:
@@ -980,6 +984,86 @@ class Regression(unittest.TestCase):
         status,text,_=self.request('/api/get_visitor_stats.php',user=2)
         self.assertEqual(status,200,text);self.assertTrue(json.loads(text)['success'])
 
+    def store_session_fixture(self):
+        for column in ['ip_address VARCHAR(45)','user_agent TEXT','expires_at DATETIME','last_used_at DATETIME']:
+            self.sql('ALTER TABLE refresh_tokens ADD COLUMN '+column)
+        cookie='store-family-refresh';digest=hashlib.sha256(cookie.encode()).hexdigest()
+        self.sql("INSERT INTO refresh_tokens(user_id,token_hash,expires_at,last_used_at) VALUES(1,?,datetime('now','+7 days'),datetime('now'))",(digest,))
+        self.sql("UPDATE storefront_sessions SET refresh_hash=? WHERE id='fixture-store-1'",(digest,))
+        return cookie
+
+    def test_interface_host_and_origin_boundaries(self):
+        (self.site/'origin-policy.json').write_text(json.dumps({'APP_URL':'https://shop.example.invalid','ADMIN_APP_URL':'https://admin.example.invalid','ALLOWED_ORIGINS':['https://shop.example.invalid','https://admin.example.invalid']}))
+        for host,origin,app,expected in [('shop.example.invalid','https://shop.example.invalid','storefront',200),('admin.example.invalid','https://admin.example.invalid','admin',200),('shop.example.invalid','https://shop.example.invalid','admin',403),('admin.example.invalid','https://shop.example.invalid','admin',403),('admin.example.invalid','https://admin.example.invalid','storefront',403)]:
+            status,text,_=self.request('/api/test_origin.php?app='+app,user=None,headers={'Host':host,'Origin':origin})
+            self.assertEqual(status,expected,text)
+
+    def test_isolated_admin_uses_host_prefixed_cookie_without_legacy_fallback(self):
+        setup=self.pin_fixture()
+        for column in ['ip_address VARCHAR(45)','user_agent TEXT','expires_at DATETIME','last_used_at DATETIME']:self.sql('ALTER TABLE refresh_tokens ADD COLUMN '+column)
+        self.sql("UPDATE users SET email='staff@example.invalid' WHERE id=2")
+        (self.site/'origin-policy.json').write_text(json.dumps({'APP_URL':'https://shop.example.invalid','ADMIN_APP_URL':'https://admin.example.invalid'}))
+        headers={'Host':'admin.example.invalid','X-App-ID':'admin'}
+        status,text,cookies=self.request('/api/login.php','POST',{'email':'staff@example.invalid','password':setup['password']},user=None,headers=headers)
+        self.assertEqual(status,200,text)
+        cookie=next(v.split(';')[0] for k,v in cookies if k.lower()=='set-cookie' and v.startswith('__Host-ehub_admin_refresh_token='))
+        self.assertFalse(any('domain=' in v.lower() for k,v in cookies if k.lower()=='set-cookie'))
+        self.assertEqual(self.request('/api/refresh.php','POST',user=None,headers={**headers,'Cookie':cookie.replace('__Host-','')})[0],401)
+        self.assertEqual(self.request('/api/refresh.php','POST',user=None,headers={**headers,'Cookie':cookie})[0],200)
+        self.assertEqual(self.request('/api/login.php','POST',{},user=None,headers={'Host':'shop.example.invalid','X-App-ID':'admin'})[0],403)
+
+    def test_oauth_state_is_browser_bound_provider_bound_and_single_use(self):
+        status,text,headers=self.request('/api/test_oauth_flow.php','POST',{'action':'start'},user=None)
+        self.assertEqual(status,200,text)
+        cookie=next(v.split(';')[0] for k,v in headers if k.lower()=='set-cookie')
+        self.assertTrue(any('SameSite=Lax' in v for k,v in headers if k.lower()=='set-cookie'))
+        for data,passed in [({'state':'wrong'},False),({'state':'test-state'},True),({'state':'test-state'},False)]:
+            status,text,_=self.request('/api/test_oauth_flow.php','POST',data,user=None,headers={'Cookie':cookie})
+            self.assertEqual(json.loads(text)['verifier'],'test-verifier' if passed else None)
+        self.request('/api/test_oauth_flow.php','POST',{'action':'start'},user=None,headers={'Cookie':cookie})
+        self.assertIsNone(json.loads(self.request('/api/test_oauth_flow.php','POST',{'state':'test-state'},user=None)[1])['verifier'])
+        self.assertIsNone(json.loads(self.request('/api/test_oauth_flow.php','POST',{'state':'test-state','provider':'github'},user=None,headers={'Cookie':cookie})[1])['verifier'])
+
+    def test_social_exchange_is_bound_to_the_issuing_browser_and_single_use(self):
+        cookie=self.store_session_fixture();code='a'*32
+        data={code:{'session_id':'fixture-store-1','token':token(1),'user':{'id':1},'expires_at':int(time.time())+120}}
+        (self.site/'api/data').mkdir(exist_ok=True);(self.site/'api/data/social_auth_codes.json').write_text(json.dumps(data))
+        self.assertEqual(self.request('/api/social_auth_exchange.php','POST',{'code':code},user=None)[0],400)
+        status,text,_=self.request('/api/social_auth_exchange.php','POST',{'code':code},user=None,headers={'Cookie':'ehub_store_refresh_token='+cookie})
+        self.assertEqual(status,200,text)
+        self.assertEqual(self.request('/api/social_auth_exchange.php','POST',{'code':code},user=None,headers={'Cookie':'ehub_store_refresh_token='+cookie})[0],400)
+
+    def test_store_family_refresh_preserves_idle_and_absolute_deadlines(self):
+        cookie=self.store_session_fixture()
+        self.sql("UPDATE storefront_sessions SET expires_at=datetime('now','+2 hours'),last_activity_at=datetime('now','-2 hours') WHERE user_id=1")
+        before=self.sql('SELECT expires_at,last_activity_at FROM storefront_sessions WHERE user_id=1')[0]
+        status,text,headers=self.request('/api/refresh.php','POST',user=None,headers={'X-App-ID':'storefront','Cookie':'ehub_store_refresh_token='+cookie})
+        self.assertEqual(status,200,text);data=json.loads(text)['data'];self.assertIn('storefront_session',data)
+        self.assertEqual(self.sql('SELECT expires_at,last_activity_at FROM storefront_sessions WHERE user_id=1')[0],before)
+        self.assertEqual(self.sql('SELECT expires_at FROM refresh_tokens WHERE is_revoked=0')[0][0],before[0])
+        self.assertEqual(self.request('/api/refresh.php','POST',user=None,headers={'X-App-ID':'storefront','Cookie':'ehub_store_refresh_token='+cookie})[0],401)
+        self.sql("UPDATE storefront_sessions SET expires_at=datetime('now','-1 second') WHERE user_id=1")
+        self.assertEqual(self.request('/api/get_notifications.php',user=None,headers={'X-Session-Token':data['access_token']})[0],401)
+
+    def test_store_family_activity_is_explicit_server_timed_and_cannot_revive_idle_session(self):
+        cookie=self.store_session_fixture()
+        self.sql("UPDATE storefront_sessions SET last_activity_at=datetime('now','-3 hours') WHERE user_id=1")
+        before=self.sql('SELECT last_activity_at FROM storefront_sessions WHERE user_id=1')[0][0]
+        self.assertEqual(self.request('/api/get_notifications.php')[0],200)
+        self.assertEqual(self.sql('SELECT last_activity_at FROM storefront_sessions WHERE user_id=1')[0][0],before)
+        status,text,_=self.request('/api/session_activity.php','POST',{'timestamp':'2099-01-01'})
+        self.assertEqual(status,200,text);self.assertLess(json.loads(text)['data']['idle_expires_at'],(time.time()+14410)*1000)
+        self.assertEqual(self.request('/api/session_activity.php','POST',{})[0],200,'Same-second activity must remain valid')
+        self.sql("UPDATE storefront_sessions SET last_activity_at=datetime('now','-4 hours') WHERE user_id=1")
+        for path,method in [('/api/get_notifications.php','GET'),('/api/session_activity.php','POST')]:self.assertEqual(self.request(path,method,{})[0],401)
+        self.assertEqual(self.request('/api/refresh.php','POST',user=None,headers={'X-App-ID':'storefront','Cookie':'ehub_store_refresh_token='+cookie})[0],401)
+
+    def test_store_family_logout_revokes_all_access_for_that_session(self):
+        cookie=self.store_session_fixture()
+        self.assertEqual(self.request('/api/logout.php','POST',headers={'X-App-ID':'storefront','Cookie':'ehub_store_refresh_token='+cookie})[0],200)
+        self.assertEqual(self.request('/api/get_notifications.php')[0],401)
+        self.assertIsNotNone(self.sql('SELECT revoked_at FROM storefront_sessions WHERE user_id=1')[0][0])
+
     def test_profile_images_are_decoded_bounded_and_reencoded(self):
         self.sql('ALTER TABLE users ADD COLUMN push_notif INTEGER DEFAULT 1')
         self.sql("ALTER TABLE users ADD COLUMN theme TEXT DEFAULT 'blue'")
@@ -1570,6 +1654,7 @@ class Regression(unittest.TestCase):
         for column in ['ip_address VARCHAR(45)','user_agent TEXT','expires_at DATETIME','last_used_at DATETIME']:
             self.sql('ALTER TABLE refresh_tokens ADD COLUMN '+column)
         cookie='staff-storefront-only';digest=hashlib.sha256(cookie.encode()).hexdigest()
+        self.sql("UPDATE storefront_sessions SET refresh_hash=? WHERE user_id=2",(digest,))
         self.sql("INSERT INTO refresh_tokens(user_id,token_hash,expires_at,last_used_at) VALUES(2,?,datetime('now','+1 day'),datetime('now'))",(digest,))
         self.assertEqual(self.request('/api/refresh.php','POST',user=None,headers={'Cookie':'ehub_admin_refresh_token='+cookie,'X-App-ID':'admin'})[0],401)
         self.sql("UPDATE admin_pin_sessions SET locked_at=CURRENT_TIMESTAMP WHERE user_id=2")
@@ -1817,6 +1902,8 @@ class Regression(unittest.TestCase):
         self.assertEqual(self.sql('SELECT stock_quantity FROM product_variants WHERE id=51')[0][0],1)
 
     def test_security_verification_expiry_attempts_and_single_use(self):
+        for column in ['ip_address VARCHAR(45)','user_agent TEXT','expires_at DATETIME','last_used_at DATETIME']:
+            self.sql('ALTER TABLE refresh_tokens ADD COLUMN '+column)
         for col in ['verification_code TEXT','verification_expires_at DATETIME','verification_attempts INTEGER DEFAULT 0','is_verified INTEGER DEFAULT 0','push_notif INTEGER DEFAULT 1','theme TEXT']:self.sql('ALTER TABLE users ADD COLUMN '+col)
         codehash='sha256:'+hmac.new(SECRET,b'123456',hashlib.sha256).hexdigest()
         self.sql("UPDATE users SET verification_code=?,verification_expires_at=datetime('now','+10 minutes') WHERE id=1",(codehash,))

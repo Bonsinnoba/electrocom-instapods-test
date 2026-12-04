@@ -2,6 +2,7 @@
 // backend/security.php
 // Security Utilities and Middleware
 require_once __DIR__ . '/shipping.php';
+require_once __DIR__.'/http.php';
 
 // Standardized RBAC Role Groups
 if (!defined('RBAC_ADMIN_GROUP')) {
@@ -308,6 +309,14 @@ if (!function_exists('requestAppId')) {
     }
 }
 
+/** __Host- prevents sibling subdomains from planting a refresh cookie. */
+if(!function_exists('refreshCookieName')) {
+    function refreshCookieName(string $app): string {
+        $name=$app==='admin'?'ehub_admin_refresh_token':'ehub_store_refresh_token';
+        return ($GLOBALS['config']['APP_ENV']??'production')==='production' && !empty($GLOBALS['config']['ADMIN_APP_URL']) ? '__Host-'.$name : $name;
+    }
+}
+
 /**
  * Generate Device Fingerprint from Request Headers
  * Used for admin panel security only (not storefront)
@@ -453,7 +462,7 @@ if (!function_exists('verifyReauthentication')) {
 if (!function_exists('authenticate')) {
     function authenticate(?PDO $pdo = null, bool $dieOnError = true)
     {
-        unset($GLOBALS['authenticated_user_id'],$GLOBALS['authenticated_app'],$GLOBALS['authenticated_account_role']);
+        unset($GLOBALS['authenticated_user_id'],$GLOBALS['authenticated_app'],$GLOBALS['authenticated_account_role'],$GLOBALS['storefront_session']);
         $pdo = $pdo ?? ($GLOBALS['pdo'] ?? null);
         $token = null;
         $headers = function_exists('getallheaders') ? getallheaders() : [];
@@ -615,6 +624,13 @@ if (!function_exists('authenticate')) {
         }
         $GLOBALS['authenticated_user_id']=(int)$userId;
         $GLOBALS['authenticated_app']=$payload['session_app']??(!empty($payload['admin_sid'])?'admin':'storefront');
+        if ($pdo && $GLOBALS['authenticated_app']==='storefront') {
+            require_once __DIR__.'/storefront_sessions.php';
+            $store=readStorefrontSession($pdo,(int)$userId,$payload['store_sid']??null,$dieOnError);
+            if(!$store)return null;
+            $GLOBALS['storefront_session']=$store;
+        }
+        if(!interfaceRequestAllowed($GLOBALS['authenticated_app'],$dieOnError))return null;
         $GLOBALS['authenticated_account_role']=$user['role']??$role;
         if($GLOBALS['authenticated_app']==='storefront' && preg_match('/^(admin_|super_|pos_)/',basename($_SERVER['SCRIPT_FILENAME']??''))){if($dieOnError)sendResponse(false,'Use a staff-interface session for this action.',null,403);return null;}
         return $userId;
@@ -1264,7 +1280,7 @@ if (!function_exists('revokeAllUserRefreshTokens')) {
  * Used for API requests, stored in memory only
  */
 if (!function_exists('generateAccessToken')) {
-    function generateAccessToken(int $userId, string $role = 'customer', ?string $adminSid = null, ?string $sessionApp = null)
+    function generateAccessToken(int $userId, string $role = 'customer', ?string $adminSid = null, ?string $sessionApp = null, ?string $storeSid = null)
     {
         $config = $GLOBALS['config'] ?? require_once 'config.php';
         $secret = $config['JWT_SECRET'];
@@ -1278,6 +1294,7 @@ if (!function_exists('generateAccessToken')) {
             'iat' => time(),
             'admin_sid' => $adminSid,
             'session_app' => $sessionApp ?? ($adminSid ? 'admin' : 'storefront'),
+            'store_sid' => $storeSid,
             'type' => 'access'
         ]);
         $b64Header = str_replace(['+', '/', '='], ['-', '_', ''], base64_encode($header));

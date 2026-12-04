@@ -10,6 +10,7 @@ try {
     $pdo->exec(
         "DELETE FROM refresh_tokens WHERE expires_at<DATE_SUB(NOW(),INTERVAL 30 DAY)",
     );
+    $pdo->exec("DELETE FROM storefront_sessions WHERE expires_at<DATE_SUB(NOW(),INTERVAL 30 DAY)");
     $pdo->commit();
     echo "Expired security records pruned.\n";
 } catch (Throwable $e) {

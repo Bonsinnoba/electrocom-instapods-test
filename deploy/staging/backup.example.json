@@ -1,0 +1,7 @@
+{
+  "repository": null,
+  "password_file": "/etc/electrocom-backup/repository-password",
+  "database_volume": "electrocom-staging_backups",
+  "uploads_volume": "electrocom-staging_uploads",
+  "restore_mysql_image": "mysql@sha256:REPLACE_WITH_VERIFIED_IMAGE_DIGEST"
+}

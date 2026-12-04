@@ -26,6 +26,7 @@ try {
     echo json_encode([
         'success' => true,
         'data' => [
+            'storefront_session' => isset($GLOBALS['storefront_session']) ? storefrontSessionView($GLOBALS['storefront_session']) : null,
             'user' => [
                 'id' => (int)$user['id'],
                 'name' => $user['name'],

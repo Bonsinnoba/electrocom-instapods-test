@@ -1,4 +1,4 @@
-{$STAGING_DOMAIN} {
+(surface_security) {
     header X-Robots-Tag "noindex, nofollow, noarchive"
     request_body {
         max_size 24MB
@@ -12,8 +12,27 @@
         Permissions-Policy "camera=(), microphone=(), geolocation=(self)"
         Strict-Transport-Security "max-age=31536000"
     }
+}
+(application_proxy) {
     reverse_proxy app:80 {
-        # Replace untrusted client values before PHP uses the forwarded IP.
         header_up X-Forwarded-For {remote_host}
+    }
+}
+{$STAGING_DOMAIN} {
+    import surface_security
+    @old_admin path /admin /admin/*
+    redir @old_admin https://{$ADMIN_DOMAIN}{uri} 308
+    import application_proxy
+}
+{$ADMIN_DOMAIN} {
+    import surface_security
+    @root path /
+    redir @root /admin/ 302
+    @workspace path /admin /admin/* /api/* /logo.png /favicon.ico
+    handle @workspace {
+        import application_proxy
+    }
+    handle {
+        respond "Not found" 404
     }
 }

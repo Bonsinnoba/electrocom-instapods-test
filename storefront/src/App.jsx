@@ -179,7 +179,7 @@ function AppContent() {
             theme: rawUser.theme || 'blue',
           };
           // Pass both user and token to the centralized login handler
-          handleContextLogin(userObj, authToken);
+          handleContextLogin(userObj, authToken, res.data.storefront_session);
           addToast("Login successful!", "success");
         } else {
           addToast(res?.message || "Failed to complete social sign-in.", "error");
@@ -188,35 +188,10 @@ function AppContent() {
         console.error('Failed to exchange social auth code:', err);
         addToast("Failed to complete social sign-in.", "error");
       });
-    } else if (token && encodedUser) {
-      try {
-        const rawUser = JSON.parse(atob(decodeURIComponent(encodedUser)));
-        const userObj = {
-          id: rawUser.id,
-          name: rawUser.name,
-          email: rawUser.email,
-          phone: rawUser.phone || '',
-          address: rawUser.address || '',
-          level: rawUser.level || 1,
-          levelName: rawUser.level_name || 'Starter',
-          avatar: rawUser.avatar_text || (rawUser.name ? rawUser.name.slice(0, 2).toUpperCase() : '??'),
-          profileImage: rawUser.profile_image || null,
-          role: rawUser.role || 'customer',
-          email_notif: rawUser.email_notif !== undefined ? Boolean(rawUser.email_notif) : true,
-          push_notif: rawUser.push_notif !== undefined ? Boolean(rawUser.push_notif) : true,
-          sms_tracking: rawUser.sms_tracking !== undefined ? Boolean(rawUser.sms_tracking) : true,
-          theme: rawUser.theme || 'blue',
-        };
-        // Pass both user and token to the centralized login handler
-        handleContextLogin(userObj, token);
-        addToast("Login successful!", "success");
-        // Clear the URL immediately to prevent re-processing and clean history
-        startTransition(() => {
-          navigate('/', { replace: true });
-        });
-      } catch (e) {
-        console.error('Failed to parse social user:', e);
-      }
+    } else if (token || encodedUser) {
+      // Credentials in redirect URLs are no longer an accepted login channel.
+      addToast('Please sign in to continue.', 'info');
+      startTransition(() => navigate('/', { replace: true }));
     } else if (error) {
       addToast(decodeURIComponent(error), "error");
       startTransition(() => {

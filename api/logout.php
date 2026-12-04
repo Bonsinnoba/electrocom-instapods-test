@@ -16,17 +16,21 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 $headers = function_exists('getallheaders') ? getallheaders() : [];
 $appId = requestAppId();
-$cookieName = ($appId === 'admin') ? 'ehub_admin_refresh_token' : 'ehub_store_refresh_token';
+if(!in_array($appId,['admin','storefront'],true))sendResponse(false,'Invalid application.',null,400);
+interfaceRequestAllowed($appId);
+$cookieName = refreshCookieName($appId);
 
 // Get the refresh token from cookie — app-specific first, legacy shared name as fallback
-$refreshToken = $_COOKIE[$cookieName] ?? $_COOKIE['ehub_refresh_token'] ?? null;
+$refreshToken = $_COOKIE[$cookieName] ?? (empty($config['ADMIN_APP_URL']) ? ($_COOKIE['ehub_refresh_token']??null) : null);
 
 // Revoke access and refresh credentials atomically. A storage failure is not success.
 try {
     $userId=authenticate($pdo,false);
     $pdo->beginTransaction();
+    if(!empty($GLOBALS['storefront_session']['id']))$pdo->prepare('UPDATE storefront_sessions SET revoked_at=NOW() WHERE id=?')->execute([$GLOBALS['storefront_session']['id']]);
     if($refreshToken) {
         revokeRefreshToken($pdo,$refreshToken);
+        $pdo->prepare('UPDATE storefront_sessions SET revoked_at=NOW() WHERE refresh_hash=?')->execute([hashRefreshToken($refreshToken)]);
         $pdo->prepare('UPDATE admin_pin_sessions SET revoked_at=NOW() WHERE refresh_hash=?')->execute([hash('sha256',$refreshToken)]);
     }
     $auth=$headers['Authorization'] ?? $headers['authorization'] ?? '';

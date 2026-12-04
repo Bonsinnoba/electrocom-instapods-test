@@ -22,13 +22,15 @@ services:
       dockerfile: deploy/staging/Dockerfile
       args:
         APP_URL: ${APP_URL:?Set APP_URL}
+        ADMIN_APP_URL: ${ADMIN_APP_URL:?Set ADMIN_APP_URL}
         VITE_PAYSTACK_PUBLIC_KEY: ${VITE_PAYSTACK_PUBLIC_KEY:-}
     restart: unless-stopped
     environment:
       APP_ENV: production
       APP_URL: ${APP_URL:?Set APP_URL}
+      ADMIN_APP_URL: ${ADMIN_APP_URL:?Set ADMIN_APP_URL}
       FRONTEND_URL: ${APP_URL:?Set APP_URL}
-      ALLOWED_ORIGINS: ${APP_URL:?Set APP_URL}
+      ALLOWED_ORIGINS: ${APP_URL:?Set APP_URL},${ADMIN_APP_URL:?Set ADMIN_APP_URL}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       PASSWORD_PEPPER: ${PASSWORD_PEPPER:?Set PASSWORD_PEPPER}
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY}
@@ -72,6 +74,7 @@ services:
     restart: unless-stopped
     environment:
       STAGING_DOMAIN: ${STAGING_DOMAIN:?Set STAGING_DOMAIN}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:?Set ADMIN_DOMAIN}
     depends_on: [app]
     ports:
       - "80:80"

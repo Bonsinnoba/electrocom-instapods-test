@@ -345,7 +345,7 @@ export const refreshSession = () => {
             if (locallySignedOut() || sessionIntent() !== intent) return null;
             if (result.success && result.data?.access_token) {
                 secureStorage.setItem('token', result.data.access_token, 'shared');
-                window.dispatchEvent(new CustomEvent('storefront_token_refreshed', { detail: { token: result.data.access_token, user: result.data.user } }));
+                window.dispatchEvent(new CustomEvent('storefront_token_refreshed', { detail: { token: result.data.access_token, user: result.data.user, session: result.data.storefront_session } }));
                 return result.data.access_token;
             }
         } catch { /* network failure does not create or restore a session */ }
@@ -815,13 +815,14 @@ export const fetchMyReturns = async (orderId = null) => {
 };
 
 export const socialAuthExchange = async (code) => {
+    const intent=sessionIntent();
     try {
         const response = await apiFetch(`${API_BASE_URL}/social_auth_exchange.php`, getFetchOptions({
             method: 'POST',
             body: JSON.stringify({ code }),
         }));
         const result = await response.json();
-        console.log('Social auth exchange response:', result);
+        if(sessionIntent()!==intent)return {success:false,message:'Sign-in was interrupted. Please try again.'};
         return result;
     } catch (error) {
         console.error('Error during social auth exchange:', error);
@@ -856,4 +857,11 @@ export const fetchReturnItems = async (orderId) => {
 export const subscribeStockNotification = async (body) => {
     const response = await apiFetch(`${API_BASE_URL}/stock_notifications.php`, getFetchOptions({method:'POST',body:JSON.stringify(body)}));
     return response.json();
+};
+
+export const recordSessionActivity = async () => {
+    const response=await apiFetch(`${API_BASE_URL}/session_activity.php`,getFetchOptions({method:'POST'}));
+    const result=await response.json();
+    if(!response.ok || !result.success)throw new Error('Unable to verify session activity.');
+    return result.data;
 };

@@ -52,19 +52,9 @@ try {
     $stmt->execute([$userId]);
     $verifiedUser = $stmt->fetch();
 
-    $token = generateToken($userId, $verifiedUser['role']);
-
-    // Set HttpOnly Cookie for security
-    $isProd = ($config['APP_ENV'] ?? 'production') === 'production';
-    setcookie('ehub_session', $token, [
-        'expires' => time() + (60 * 60 * 24),
-        'path' => '/',
-        'domain' => '',
-        'secure' => $isProd ? true : (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on'),
-        'httponly' => true,
-        'samesite' => $isProd ? 'Strict' : 'Lax'
-    ]);
-
+    require_once __DIR__.'/../app/storefront_sessions.php';
+    $sessionLogin=issueStorefrontLogin($pdo,$userId,$verifiedUser['role']);
+    $token=$sessionLogin['access_token'];
     logger('ok', 'AUTH_VERIFY', "User {$verifiedUser['email']} verified account successfully.");
 
     echo json_encode([
@@ -72,6 +62,7 @@ try {
         'message' => 'Account verified successfully!',
         'data' => [
             'token' => $token,
+            'storefront_session' => $sessionLogin['storefront_session'],
             'user' => [
                 'id' => (int)$verifiedUser['id'],
                 'name' => $verifiedUser['name'],

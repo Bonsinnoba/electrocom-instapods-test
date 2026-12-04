@@ -13,6 +13,12 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 $rawData = file_get_contents('php://input');
 $data = json_decode($rawData, true);
 
+$headers=function_exists('getallheaders')?getallheaders():[];
+$appId=requestAppId(null)??($data['app_source']??'storefront');
+if(!in_array($appId,['admin','storefront'],true))sendResponse(false,'Invalid application.',null,400);
+interfaceRequestAllowed($appId);
+$cookieName=refreshCookieName($appId);
+
 $email = trim($data['email'] ?? '');
 $password = $data['password'] ?? '';
 
@@ -238,18 +244,13 @@ try {
     }
 
     // Generate short-lived access token (15 minutes)
-    $accessToken = generateAccessToken($user['id'], $user['role']);
+
     
     // Generate long-lived refresh token (7 days)
     $refreshToken = generateRefreshToken();
     
-    // Identify target application for cookie naming
-    $headers = function_exists('getallheaders') ? getallheaders() : [];
-    $appId = requestAppId(null) ?? ($data['app_source'] ?? 'storefront');
-    $cookieName = ($appId === 'admin') ? 'ehub_admin_refresh_token' : 'ehub_store_refresh_token';
-    if(!in_array($appId,['admin','storefront'],true))sendResponse(false,'Invalid application.',null,400);
     if($appId==='admin'&&!in_array($user['role'],RBAC_ALL_ADMINS,true))sendResponse(false,'Staff access is required.',null,403);
-    $accessToken=generateAccessToken((int)$user['id'],$user['role'],null,$appId);
+
 
     // Get device info for refresh token storage
     $deviceFingerprint = null;
@@ -270,7 +271,8 @@ try {
 
     // Staff session and refresh credential must be committed together.
     require_once __DIR__ . '/../app/admin_pin_sessions.php';
-    $adminSession = null;
+    $adminSession = null; $storefrontSession = null;
+    require_once __DIR__.'/../app/storefront_sessions.php';
     $pdo->beginTransaction();
     storeRefreshToken($pdo, $user['id'], $refreshToken, $deviceFingerprint, $ipAddress, $userAgent);
     if ($appId==='admin' && adminInterfaceRole($user['role'])) {
@@ -278,7 +280,12 @@ try {
         $accessToken = generateAccessToken((int)$user['id'],$user['role'],$adminSid,$appId);
         $adminSession = adminPinSessionView(readAdminPinSession($pdo,(int)$user['id'],$adminSid,true));
     }
+    if ($appId==='storefront') {
+        $storefrontSession=createStorefrontSession($pdo,(int)$user['id'],$refreshToken);
+        $accessToken=generateAccessToken((int)$user['id'],$user['role'],null,'storefront',$storefrontSession['id']);
+    }
     $pdo->commit();
+    if($storefrontSession) storeRefreshCookie($refreshToken,$storefrontSession);
     // Set HttpOnly Cookie for refresh token (7 days)
     $isProd = ($config['APP_ENV'] ?? 'production') === 'production';
     // Use null for domain to allow browser default behavior (fixes cross-port cookie issues in dev)
@@ -305,6 +312,7 @@ try {
             'access_token' => $accessToken, // Short-lived token for memory storage
             'token' => $accessToken,        // Fallback for older frontend contexts
             'user' => scrubUser($user),
+            'storefront_session' => $storefrontSession ? storefrontSessionView($storefrontSession) : null,
             'admin_session' => $adminSession
         ]
     ]);

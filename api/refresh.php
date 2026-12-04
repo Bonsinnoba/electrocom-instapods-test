@@ -16,12 +16,13 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 $headers = function_exists('getallheaders') ? getallheaders() : [];
 $appId = requestAppId();
 if(!in_array($appId,['admin','storefront'],true))sendResponse(false,'Invalid application.',null,400);
-$cookieName = ($appId === 'admin') ? 'ehub_admin_refresh_token' : 'ehub_store_refresh_token';
+interfaceRequestAllowed($appId);
+$cookieName = refreshCookieName($appId);
 
 // Get refresh token from cookie — prefer the new app-specific cookie, but fall
 // back to the old shared cookie name so sessions started before this change
 // (single 'ehub_refresh_token' cookie for both apps) don't get force-logged-out.
-$refreshToken = $_COOKIE[$cookieName] ?? $_COOKIE['ehub_refresh_token'] ?? null;
+$refreshToken = $_COOKIE[$cookieName] ?? (empty($config['ADMIN_APP_URL']) ? ($_COOKIE['ehub_refresh_token']??null) : null);
 
 if (!$refreshToken) {
     http_response_code(401);
@@ -33,7 +34,7 @@ try {
     require_once __DIR__ . '/../app/site_policy.php';
     $sessionTimeoutMinutes = eh_fixed_site_settings()['sessionTimeout'];
     // Enforced by the backend independently of the browser idle timer.
-    $idleWindowSeconds = ($appId === 'admin') ? ($sessionTimeoutMinutes * 60) : (4 * 60 * 60);
+    $idleWindowSeconds = ($appId === 'admin') ? ($sessionTimeoutMinutes * 60) : null;
 
     // Verify refresh token and get user_id
     $userId = verifyRefreshToken($pdo, $refreshToken, $idleWindowSeconds);
@@ -70,7 +71,8 @@ try {
         $adminSid=$boundSid?:null;$adminSession=readAdminPinSession($pdo,$userId,$adminSid,true);
     }elseif($boundSid){sendResponse(false,'Sign in to the storefront separately to renew this session.',null,401);}
     // Generate new access token (15 minutes)
-    $newAccessToken = generateAccessToken($user['id'], $user['role'], $adminSid,$appId);
+    $storefrontSession=null;
+    require_once __DIR__.'/../app/storefront_sessions.php';
     
     // Optional: Rotate refresh token (generate new one, revoke old)
     // This is a security best practice - if a refresh token is stolen, it can only be used once
@@ -96,9 +98,18 @@ try {
             $lock=$pdo->prepare('SELECT refresh_hash,revoked_at,expires_at FROM admin_pin_sessions WHERE id=? FOR UPDATE');$lock->execute([$adminSid]);$fresh=$lock->fetch(PDO::FETCH_ASSOC);
             if (!$fresh || $fresh['revoked_at'] || !hash_equals($fresh['refresh_hash'],hash('sha256',$refreshToken)) || strtotime($fresh['expires_at'].' UTC')<=time()) { $pdo->rollBack();adminSessionError('ADMIN_SESSION_EXPIRED','Session renewal changed. Sign in again.',401); }
         }
+        if($appId==='storefront') {
+            $q=$pdo->prepare('SELECT id FROM storefront_sessions WHERE refresh_hash=? AND user_id=?');$q->execute([hashRefreshToken($refreshToken),$userId]);
+            $storefrontSession=readStorefrontSession($pdo,$userId,$q->fetchColumn()?:null,true,true);
+        }
         storeRefreshToken($pdo, $user['id'], $newRefreshToken, $deviceFingerprint, $ipAddress, $userAgent);
         revokeRefreshToken($pdo, $refreshToken);
         if ($adminSid) $pdo->prepare('UPDATE admin_pin_sessions SET refresh_hash=? WHERE id=? AND refresh_hash=?')->execute([hash('sha256',$newRefreshToken),$adminSid,hash('sha256',$refreshToken)]);
+        if($storefrontSession) {
+            $pdo->prepare('UPDATE storefront_sessions SET refresh_hash=? WHERE id=? AND refresh_hash=?')->execute([hashRefreshToken($newRefreshToken),$storefrontSession['id'],hashRefreshToken($refreshToken)]);
+            $pdo->prepare('UPDATE refresh_tokens SET expires_at=? WHERE token_hash=?')->execute([$storefrontSession['expires_at'],hashRefreshToken($newRefreshToken)]);
+        }
+        $newAccessToken=generateAccessToken((int)$userId,$user['role'],$adminSid,$appId,$storefrontSession['id']??null);
         $pdo->commit();
         
         // Set new refresh token cookie under the app-specific name
@@ -112,7 +123,7 @@ try {
             'httponly' => true,
             'samesite' => $isProd ? 'Strict' : 'Lax'
         ];
-        setcookie($cookieName, $newRefreshToken, $cookieOptions + ['expires' => $adminSession ? strtotime($adminSession['expires_at'].' UTC') : time() + (60 * 60 * 24 * 7)]); // 7 days
+        setcookie($cookieName, $newRefreshToken, $cookieOptions + ['expires' => $adminSession ? strtotime($adminSession['expires_at'].' UTC') : strtotime($storefrontSession['expires_at'].' UTC')]); // 7 days
         // Clear the old shared cookie now that this session has migrated to the app-specific one
         setcookie('ehub_refresh_token', '', $cookieOptions + ['expires' => time() - 3600]);
     } catch (Exception $e) {
@@ -129,6 +140,7 @@ try {
         'data' => [
             'access_token' => $newAccessToken,
             'user' => $user,
+            'storefront_session' => $storefrontSession ? storefrontSessionView($storefrontSession) : null,
             'admin_session' => $adminSession ? adminPinSessionView($adminSession) : null
         ]
     ]);

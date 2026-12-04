@@ -53,3 +53,11 @@ CREATE TABLE IF NOT EXISTS picking_incidents (id INTEGER PRIMARY KEY,order_id IN
 CREATE TABLE security_request_limits (bucket_key VARCHAR(64) PRIMARY KEY,requests INTEGER NOT NULL,expires_at DATETIME NOT NULL);
 
 CREATE TABLE product_variants (id INTEGER PRIMARY KEY,product_id INTEGER,sku VARCHAR(255),attributes TEXT,price_modifier NUMERIC,stock_quantity INTEGER,image_url TEXT);
+
+CREATE TABLE storefront_sessions(id VARCHAR(64) PRIMARY KEY,user_id INTEGER,refresh_hash VARCHAR(64) UNIQUE,created_at DATETIME,expires_at DATETIME,last_activity_at DATETIME,revoked_at DATETIME);
+INSERT INTO storefront_sessions(id,user_id,refresh_hash,created_at,expires_at,last_activity_at) VALUES('fixture-store-1',1,'fixture-store-refresh-1',datetime('now'),datetime('now','+7 days'),datetime('now'));
+INSERT INTO storefront_sessions(id,user_id,refresh_hash,created_at,expires_at,last_activity_at) VALUES('fixture-store-2',2,'fixture-store-refresh-2',datetime('now'),datetime('now','+7 days'),datetime('now'));
+INSERT INTO storefront_sessions(id,user_id,refresh_hash,created_at,expires_at,last_activity_at) VALUES('fixture-store-3',3,'fixture-store-refresh-3',datetime('now'),datetime('now','+7 days'),datetime('now'));
+INSERT INTO storefront_sessions(id,user_id,refresh_hash,created_at,expires_at,last_activity_at) VALUES('fixture-store-4',4,'fixture-store-refresh-4',datetime('now'),datetime('now','+7 days'),datetime('now'));
+INSERT INTO storefront_sessions(id,user_id,refresh_hash,created_at,expires_at,last_activity_at) VALUES('fixture-store-5',5,'fixture-store-refresh-5',datetime('now'),datetime('now','+7 days'),datetime('now'));
+INSERT INTO storefront_sessions(id,user_id,refresh_hash,created_at,expires_at,last_activity_at) VALUES('fixture-store-6',6,'fixture-store-refresh-6',datetime('now'),datetime('now','+7 days'),datetime('now'));

@@ -55,3 +55,7 @@ Deployed to the Oracle test environment on 3 December 2026. HTTPS configuration 
 - [cross-spawn Windows command injection](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)
 - [Terser source-map disclosure](https://github.com/advisories/GHSA-6jpm-p5cq-9q44)
 - [Quill HTML export advisory](https://github.com/advisories/GHSA-v3m3-f69x-jf25)
+
+## Follow-up — 4 December 2026
+
+Session families, OAuth consistency, admin-origin isolation and encrypted recovery preparation are tracked in [the follow-up report](SESSION_ISOLATION_AND_RECOVERY_2026-12-04.md). The off-site destination remains intentionally unset. The scale, historical-media, editor-dependency and deployment-resilience items above remain future work.

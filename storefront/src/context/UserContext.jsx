@@ -1,6 +1,6 @@
 import { UserContext } from '../hooks/useUser';
 import React, { useState, useEffect, useRef, useCallback, startTransition } from 'react';
-import { logoutUser, checkUserStatus, refreshSession } from '../services/api';
+import { logoutUser, checkUserStatus, refreshSession, recordSessionActivity } from '../services/api';
 import { sessionIntent, locallySignedOut, changeSessionIntent, STORE_SIGNOUT_KEY } from '../utils/sessionIntent';
 import { secureStorage } from '../utils/secureStorage';
 import IdleWarningModal from '../components/IdleWarningModal';
@@ -21,7 +21,7 @@ const IDLE_CHECK_INTERVAL_MS = 15 * 1000; // how often we check for inactivity
 const ACTIVITY_THROTTLE_MS = 5 * 1000; // don't record activity more than once per 5s
 const REFRESH_BUFFER_MS = 90 * 1000; // refresh the access token 90s before it actually expires
 const LAST_ACTIVE_STORAGE_KEY = 'ehub_store_last_active'; // synced across tabs
-const ACTIVITY_EVENTS = ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart'];
+const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
 
 // Decode a JWT's payload without verifying it — verification is the server's job.
 // We only need `exp` client-side to know when to proactively refresh.
@@ -55,6 +55,8 @@ export const UserProvider = ({ children }) => {
 
   const lastActivityRef = useRef(Date.now());
   const lastActivityWriteRef = useRef(0);
+  const lastServerActivityRef=useRef(0);
+  const absoluteDeadlineRef=useRef(Infinity);
   const proactiveRefreshTimerRef = useRef(null);
   const idleCheckIntervalRef = useRef(null);
 
@@ -99,6 +101,11 @@ export const UserProvider = ({ children }) => {
   useEffect(() => {
     const refreshed = event => {
       scheduleProactiveRefresh(event.detail.token);
+      if(event.detail.session){
+        const skew=Number(event.detail.session.server_time)-Date.now();
+        lastActivityRef.current=Number(event.detail.session.idle_expires_at)-skew-IDLE_LIMIT_MS;
+        absoluteDeadlineRef.current=Number(event.detail.session.expires_at)-skew;
+      }
       if (event.detail.user) setUser(previous => previous?.id === event.detail.user.id ? { ...previous, ...event.detail.user } : event.detail.user);
     };
     window.addEventListener('storefront_token_refreshed', refreshed);
@@ -106,9 +113,14 @@ export const UserProvider = ({ children }) => {
   }, [scheduleProactiveRefresh]);
 
   // --- Inactivity tracking ---
-  const recordActivity = useCallback(() => {
+  const recordActivity = useCallback((event) => {
+    if(!event?.isTrusted || document.visibilityState!=='visible')return;
     const now = Date.now();
     lastActivityRef.current = now;
+    if(now-lastServerActivityRef.current>=60000){
+      lastServerActivityRef.current=now;
+      recordSessionActivity().catch(()=>{});
+    }
 
     setIdleWarning((prev) => (prev.show ? { show: false, secondsLeft: 0 } : prev));
 
@@ -146,7 +158,7 @@ export const UserProvider = ({ children }) => {
 
   // --- Idle checker: the client-side half of the idle-logout policy. This is
   // a UX courtesy — the real security boundary is enforced independently in
-  // refresh.php's server-side idle window (4h for storefront), so tampering
+  // the server-owned session family's idle and absolute deadlines, so tampering
   // with this code doesn't extend a session past the true limit. ---
   useEffect(() => {
     if (!user) {
@@ -162,13 +174,12 @@ export const UserProvider = ({ children }) => {
     }
 
     // Kick off proactive refresh scheduling for whatever token we currently hold.
-    lastActivityRef.current = Date.now();
     scheduleProactiveRefresh(secureStorage.getItem('token', 'shared'));
 
     idleCheckIntervalRef.current = setInterval(() => {
       const idleMs = Date.now() - lastActivityRef.current;
 
-      if (idleMs >= IDLE_LIMIT_MS) {
+      if (idleMs >= IDLE_LIMIT_MS || Date.now()>=absoluteDeadlineRef.current) {
         setIdleWarning({ show: false, secondsLeft: 0 });
         logout();
         return;
@@ -205,7 +216,7 @@ export const UserProvider = ({ children }) => {
    * Dedicated login function that fully replaces the user session.
    * This prevents accidental "merging" of data between different accounts.
    */
-  const login = useCallback((userData, token = null) => {
+  const login = useCallback((userData, token = null, metadata = null) => {
     if (token) changeSessionIntent(false);
     else if (locallySignedOut()) return;
     // 1. Wipe any stale shared data first
@@ -219,6 +230,8 @@ export const UserProvider = ({ children }) => {
     // 3. Set the new user state cleanly (REPLACE, don't MERGE)
     setUser(userData);
     lastActivityRef.current = Date.now();
+    if(metadata){const skew=Number(metadata.server_time)-Date.now();lastActivityRef.current=Number(metadata.idle_expires_at)-skew-IDLE_LIMIT_MS;absoluteDeadlineRef.current=Number(metadata.expires_at)-skew;}
+    else if(token) absoluteDeadlineRef.current=Date.now()+7*24*60*60*1000;
     try {
       localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(Date.now()));
     } catch { /* ignore storage errors */ }
@@ -310,7 +323,7 @@ export const UserProvider = ({ children }) => {
           if (locallySignedOut() || sessionIntent() !== intent) return;
           if (res && res.success && res.data && res.data.user) {
               // Use the login helper to ensure storage is synced to the confirmed ID
-              login(res.data.user);
+              login(res.data.user, null, res.data.storefront_session);
           } else if (res && res.unauthorized) {
               logout();
           }
@@ -348,8 +361,8 @@ export const UserProvider = ({ children }) => {
     setAuthModal(prev => ({ ...prev, isOpen: false }));
   };
 
-  const handleStaySignedIn = () => {
-    recordActivity();
+  const handleStaySignedIn = (event) => {
+    recordActivity(event);
   };
 
   return (

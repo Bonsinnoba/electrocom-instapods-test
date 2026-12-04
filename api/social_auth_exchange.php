@@ -5,6 +5,8 @@
 // regardless of cross-origin session continuity issues.
 
 require __DIR__ . '/../app/cors_middleware.php';
+require_once __DIR__.'/../app/db.php';require_once __DIR__.'/../app/security.php';require_once __DIR__.'/../app/storefront_sessions.php';
+interfaceRequestAllowed('storefront');
 
 header('Content-Type: application/json');
 
@@ -32,7 +34,15 @@ try {
     }
 
     require_once __DIR__.'/../app/social_codes.php';
-    $authData=updateSocialCodes(function(&$codes) use($opaqueCode) {$result=$codes[$opaqueCode]??null;unset($codes[$opaqueCode]);return $result;});
+    $authData=updateSocialCodes(function(&$codes) use($opaqueCode,$pdo) {
+        $result=$codes[$opaqueCode]??null;$cookie=$_COOKIE[refreshCookieName('storefront')]??null;
+        if(!$result || !is_string($cookie))return null;
+        $q=$pdo->prepare('SELECT id FROM storefront_sessions WHERE id=? AND user_id=? AND refresh_hash=?');
+        $q->execute([$result['session_id']??'',(int)($result['user']['id']??0),hashRefreshToken($cookie)]);
+        $id=$q->fetchColumn();
+        if(!$id || !readStorefrontSession($pdo,(int)$result['user']['id'],$id,false))return null;
+        unset($codes[$opaqueCode]);return $result;
+    });
     if(!$authData) {http_response_code(400);echo json_encode(['success'=>false,'message'=>'Invalid or expired code']);exit;}
     header('Cache-Control: no-store');
     // Return the token and user data
@@ -40,6 +50,7 @@ try {
         'success' => true,
         'data' => [
             'token' => $authData['token'],
+            'storefront_session' => $authData['storefront_session']??null,
             'user'  => $authData['user']
         ]
     ]);

@@ -34,6 +34,7 @@ $providers = [
         'urlResourceOwnerDetails' => 'https://www.googleapis.com/oauth2/v2/userinfo',
         'scopes' => ['openid', 'email', 'profile'],
         'scopeSeparator' => ' ',
+        'pkceMethod' => 'S256',
     ]),
     'github' => new GenericProvider([
         'clientId' => $config['GITHUB_CLIENT_ID'] ?? '',
@@ -42,6 +43,7 @@ $providers = [
         'urlAuthorize' => 'https://github.com/login/oauth/authorize',
         'urlAccessToken' => 'https://github.com/login/oauth/access_token',
         'urlResourceOwnerDetails' => 'https://api.github.com/user',
+        'pkceMethod' => 'S256',
     ]),
 ];
 
@@ -75,11 +77,12 @@ foreach ($requiredKeys[$provider] as $key) {
 }
 
 $oauthProvider = $providers[$provider];
+require_once __DIR__.'/../app/oauth_flow.php';
 
 if (!$code) {
     // Build the base authorization URL from the provider
     $authorizationUrl = $oauthProvider->getAuthorizationUrl();
-    $_SESSION['oauth_state'] = $oauthProvider->getState();
+    rememberOAuthFlow($oauthProvider->getState(),$provider,$oauthProvider->getPkceCode());
 
     // Force account selection screen — prevent silent re-auth on every provider.
     // GenericProvider sends 'approval_prompt' by default; Google rejects it
@@ -105,6 +108,9 @@ if (!$code) {
 }
 
 try {
+    $verifier=consumeOAuthFlow($state,$provider);
+    if($verifier===null)throw new RuntimeException('Invalid or expired OAuth state.');
+    $oauthProvider->setPkceCode($verifier);
     // exchange code for access token
     $accessToken = $oauthProvider->getAccessToken('authorization_code', [
         'code' => $code
@@ -205,37 +211,11 @@ try {
     }
 
     if (($user['status']??'Active')!=='Active' || ($user['role']??'customer')!=='customer') throw new RuntimeException('This account requires password sign-in.');
-    // issue token
-    $token = generateToken($user['id'], $user['role'] ?? 'customer');
-
-    // Store device fingerprint for admin/staff users
-    if (in_array($user['role'] ?? 'customer', ['admin', 'staff']) && function_exists('generateDeviceFingerprint')) {
-        $deviceFingerprint = generateDeviceFingerprint();
-        $ipAddress = getClientIP();
-        $headers = function_exists('getallheaders') ? getallheaders() : [];
-        $userAgent = $headers['User-Agent'] ?? $_SERVER['HTTP_USER_AGENT'] ?? '';
-        
-        try {
-            $stmt = $pdo->prepare("INSERT INTO user_sessions (user_id, device_fingerprint, ip_address, user_agent) VALUES (?, ?, ?, ?)");
-            $stmt->execute([$user['id'], $deviceFingerprint, $ipAddress, $userAgent]);
-        } catch (Exception $e) {
-            error_log("Failed to store device fingerprint: " . $e->getMessage());
-        }
-    }
-
-    require_once __DIR__ . '/../app/auth_login_log.php';
-    logSuccessfulAuthLogin($pdo, (int) $user['id'], $provider);
-
-    // Set HttpOnly Cookie for session persistence (matches login.php)
-    $isProd = ($config['APP_ENV'] ?? 'production') === 'production';
-    setcookie('ehub_session', $token, [
-        'expires' => time() + (60 * 60 * 24), // 24 hours
-        'path' => '/',
-        'domain' => '', // Current domain
-        'secure' => $isProd ? true : (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on'),
-        'httponly' => true,
-        'samesite' => $isProd ? 'Strict' : 'Lax'
-    ]);
+    require_once __DIR__.'/../app/storefront_sessions.php';
+    $sessionLogin=issueStorefrontLogin($pdo,(int)$user['id'],$user['role']);
+    $token=$sessionLogin['access_token'];
+    require_once __DIR__.'/../app/auth_login_log.php';
+    logSuccessfulAuthLogin($pdo,(int)$user['id'],$provider);
     $frontend = $config['FRONTEND_URL'] ?? '';
     if ($frontend) {
         $minimalUser = [
@@ -263,8 +243,8 @@ try {
             mkdir(__DIR__ . '/data', 0755, true);
         }
         require_once __DIR__.'/../app/social_codes.php';
-        updateSocialCodes(function(&$codes) use($opaqueCode,$token,$minimalUser) {
-            $codes[$opaqueCode]=['token'=>$token,'user'=>$minimalUser,'expires_at'=>time()+120];
+        updateSocialCodes(function(&$codes) use($opaqueCode,$token,$minimalUser,$sessionLogin) {
+            $codes[$opaqueCode]=['session_id'=>$sessionLogin['session_id'],'token'=>$token,'user'=>$minimalUser,'storefront_session'=>$sessionLogin['storefront_session'],'expires_at'=>time()+120];
             return true;
         });
 
@@ -300,8 +280,8 @@ try {
     ]]);
 } catch (Exception $e) {
     // on error, try to redirect back to front-end with message
-    $err = $e->getMessage();
-    error_log("SOCIAL AUTH FATAL EXCEPTION: " . get_class($e) . " - " . $e->getMessage() . (($e instanceof \League\OAuth2\Client\Provider\Exception\IdentityProviderException) ? " BODY: " . print_r($e->getResponseBody(), true) : "") . "\n", 3, __DIR__ . "/social_debug.log");
+    $err='Social sign-in could not be completed. Please try again or sign in with your password.';
+    error_log('OAuth callback failed for provider: '.(in_array($provider,['google','github'],true)?$provider:'unknown'));
     $frontend = $config['FRONTEND_URL'] ?? '';
     if ($frontend) {
         $location = rtrim($frontend, '/') . '/?social_error=' . urlencode($err);

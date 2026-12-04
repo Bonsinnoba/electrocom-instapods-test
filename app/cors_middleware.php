@@ -6,6 +6,19 @@ $appEnv = $config['APP_ENV'] ?? 'production';
 $allowedOrigins = $config['ALLOWED_ORIGINS'] ?? [];
 $frontendUrl = $config['FRONTEND_URL'] ?? 'http://localhost:5174';
 
+// The admin host accepts browser calls only from its own origin.
+if(!empty($config['ADMIN_APP_URL']) && !empty($config['APP_URL'])) {
+    $host=strtolower($_SERVER['HTTP_HOST']??'');
+    $admin=parse_url($config['ADMIN_APP_URL']);$store=parse_url($config['APP_URL']);
+    $adminHost=strtolower($admin['host']??'').(isset($admin['port'])?':'.$admin['port']:'');
+    $storeHost=strtolower($store['host']??'').(isset($store['port'])?':'.$store['port']:'');
+    $expected=$host===$adminHost?rtrim($config['ADMIN_APP_URL'],'/'):($host===$storeHost?rtrim($config['APP_URL'],'/'):null);
+    if($expected===null || (!empty($_SERVER['HTTP_ORIGIN']) && rtrim($_SERVER['HTTP_ORIGIN'],'/')!==$expected)) {
+        http_response_code(403);header('Content-Type: application/json');echo json_encode(['success'=>false,'message'=>'Origin not allowed']);exit;
+    }
+    $allowedOrigins=[$expected];
+}
+
 // --- Handle CORS ---
 $rawOrigin = $_SERVER['HTTP_ORIGIN'] ?? '';
 $origin = rtrim($rawOrigin, '/');
