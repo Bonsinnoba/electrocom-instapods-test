@@ -1336,6 +1336,21 @@ body.admin-pin-locked {
   display: grid;
   gap: 12px;
 }
+.picking-inspection-guide {
+  padding: 16px;
+  margin: 16px 0;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: var(--bg-surface-secondary);
+}
+.picking-inspection-guide h3 { margin: 0 0 8px; }
+.picking-inspection-guide p { margin: 0 0 8px; }
+.picking-line-controls { display: grid; gap: 12px; min-width: 0; }
+.picking-problem-toggle { justify-self: start; }
+.picking-problem-fields { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--border-light); border-radius: 8px; }
+.picking-inspection-footer { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; width: 100%; }
+.picking-optional-note { margin-bottom: 16px; }
+.picking-optional-note summary { cursor: pointer; margin-bottom: 12px; }
 .picking-check-line {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(250px, 38%);

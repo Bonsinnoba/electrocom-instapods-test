@@ -47,7 +47,7 @@ const guides = [
   { id: 'picking', title: 'Picking, inspection and packaging', roles: [...managers, 'picker'], steps: [
     'Open Picking & inspection and keep your availability current. The backend assigns eligible work using availability, workload and reviewed quality information.',
     'Accept the assigned order. Tick each item after checking its product and variant. Leave Missing quantity at 0 when complete; enter only the number unavailable. Select Finish picking.',
-    'A different worker selects Start inspection, checks each line and the quality assurance confirmation, then selects Finish inspection. Verify a reported shortage only when it is genuine; mistakes return for correction.',
+    'A different worker selects Start inspection, checks each item and confirms Quality check complete, then selects Finish inspection. Use Report a problem only for missing quantities, wrong items or damage. Picker-reported shortages stay visible and need explicit verification; mistakes return for correction.',
     'Managers review failures and attribution before they affect quality records. Wrong items, missing items and missed assignments are different incidents; do not count the same incident twice.',
     'Use the available pause, resume and reassignment controls when work cannot continue. Do not claim another picker’s active task outside the supported workflow.',
     'Only verified shortages create a customer request. Customers can search other products, choose a cheaper replacement with a balance refund, choose an equal-price item, pay a verified top-up or request a full missing-item refund. Replacement items require picking and inspection; refunds remain pending until payout is recorded.',

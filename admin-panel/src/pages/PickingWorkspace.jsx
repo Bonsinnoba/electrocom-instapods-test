@@ -63,6 +63,7 @@ export default function PickingWorkspace() {
           setData(r.data);
           setServerOffset(r.data.server_time - Date.now());
           setError("");
+          return r.data;
         }
       } catch (e) {
         if (run === generation.current) setError(e.message);
@@ -99,7 +100,11 @@ export default function PickingWorkspace() {
       setIncident(null);
       setCustomerFinding(null);
       setNotice(r.message);
-      await load(true);
+      const refreshed = await load(true);
+      if (request.action === "claim_inspection") {
+        const order = refreshed?.orders.find(o => Number(o.order_id) === Number(request.order_id));
+        if (order) open(order);
+      }
     } catch (e) {
       if (e.details?.data?.retryable === false) setPending(null);
       setError(e.message);
@@ -111,7 +116,7 @@ export default function PickingWorkspace() {
     setSelected(order);
     setChecks(
       Object.fromEntries(
-        order.items.map((l) => [l.id, { missing: String(order.stage === "inspection" ? l.reported_missing || 0 : 0), checked: false, wrong_item: false, condition_issue: false, confirmed_missing: false }]),
+        order.items.map((l) => [l.id, { missing: String(order.stage === "inspection" ? l.reported_missing || 0 : 0), checked: false, wrong_item: false, condition_issue: false, confirmed_missing: false, issuesOpen: order.stage === "inspection" && Number(l.reported_missing) > 0 }]),
       ),
     );
     setReason("");
@@ -135,6 +140,10 @@ export default function PickingWorkspace() {
     confirmed_missing: checks[l.id]?.confirmed_missing || false,
   }));
   const allChecked = selected?.items.every(l => checks[l.id]?.checked && checks[l.id]?.missing !== '' && Number(checks[l.id]?.missing)>=0 && Number(checks[l.id]?.missing)<=Number(l.quantity));
+  const inspecting = selected?.stage === "inspection" && inspectionOwner && !own;
+  const canEditLines = (selected?.stage === "picking" && own) || inspecting;
+  const checkedCount = selected?.items.filter(l => checks[l.id]?.checked).length || 0;
+  const updateCheck = (id, values) => setChecks(map => ({ ...map, [id]: { ...map[id], ...values } }));
   const current = (data?.orders || []).find(
     (o) => Number(o.order_id) === Number(selected?.order_id),
   );
@@ -475,6 +484,12 @@ export default function PickingWorkspace() {
           busy={busy || !!pending}
           onClose={() => !pending && setSelected(null)}
           footer={
+            <div className="picking-inspection-footer">
+            {inspecting && <button
+              className="btn btn-primary"
+              disabled={busy || !!pending || stale || !allChecked || !reviewed}
+              onClick={() => orderAction("inspect", { lines: linePayload, reason, reviewed })}
+            >Finish inspection</button>}
             <button
               className="btn"
               disabled={busy || !!pending}
@@ -482,6 +497,7 @@ export default function PickingWorkspace() {
             >
               Close order
             </button>
+            </div>
           }
         >
           <ToolError message={error} />
@@ -501,6 +517,11 @@ export default function PickingWorkspace() {
             {selected.inspector_name || "Not claimed"}. Picking and inspection
             must be performed by different people.
           </div>
+          {selected.stage === 'inspection' && <section className="picking-inspection-guide">
+            <h3>{inspecting ? 'Check the order before packaging' : 'Independent inspection'}</h3>
+            <p>{inspecting ? 'Check the product, variant, quantity and visible condition for each item. Report a problem only when something is wrong.' : own ? 'Another worker must inspect the order you picked.' : 'Start inspection to check each item and confirm the quality check.'}</p>
+            {inspecting && <strong role="status">{checkedCount} of {selected.items.length} items checked</strong>}
+          </section>}
           <div className="picking-checks">
             {selected.items.map(l => <div className="picking-check-line" key={l.id}>
               <div>
@@ -510,20 +531,30 @@ export default function PickingWorkspace() {
                 <small>Ordered: {l.quantity} · Shelf: {[l.aisle,l.rack,l.bin].filter(Boolean).join(' / ')||'Unassigned'}</small>
                 {selected.stage==='inspection' && Number(l.reported_missing)>0 && <p>Picker reported {l.reported_missing} missing. Verify the shortage before contacting the customer.</p>}
               </div>
-              {['picking','inspection'].includes(selected.stage) && <div>
-                <label className="tool-check"><input type="checkbox" disabled={busy||!!pending||stale} checked={checks[l.id]?.checked||false} onChange={e=>setChecks(map=>({...map,[l.id]:{...map[l.id],checked:e.target.checked}}))}/>Item checked: {l.name}</label>
-                <Field label={'Missing quantity for line '+l.id}><input type="number" min="0" max={l.quantity} step="1" disabled={busy||!!pending||stale} value={checks[l.id]?.missing??0} onChange={e=>setChecks(map=>({...map,[l.id]:{...map[l.id],missing:e.target.value,confirmed_missing:false}}))}/></Field>
-                <small>Quantity {selected.stage==='inspection'?'verified':'picked'}: {Math.max(0,Number(l.quantity)-Number(checks[l.id]?.missing||0))}</small>
-                {selected.stage==='inspection' && <>
-                  {Number(checks[l.id]?.missing)>0 && <label className="tool-check"><input type="checkbox" disabled={busy||!!pending||stale} checked={checks[l.id]?.confirmed_missing||false} onChange={e=>setChecks(map=>({...map,[l.id]:{...map[l.id],confirmed_missing:e.target.checked}}))}/>I verified this reported shortage is genuine</label>}
-                  <details><summary>Report a quality issue</summary>
-                    <label className="tool-check"><input type="checkbox" checked={checks[l.id]?.wrong_item||false} disabled={busy||!!pending||stale} onChange={e=>setChecks(map=>({...map,[l.id]:{...map[l.id],wrong_item:e.target.checked}}))}/>Wrong product or variant</label>
-                    <label className="tool-check"><input type="checkbox" checked={checks[l.id]?.condition_issue||false} disabled={busy||!!pending||stale} onChange={e=>setChecks(map=>({...map,[l.id]:{...map[l.id],condition_issue:e.target.checked}}))}/>Damaged or unacceptable condition</label>
-                  </details>
-                </>}
+              {canEditLines && <div className="picking-line-controls">
+                <label className="tool-check"><input type="checkbox" disabled={busy||!!pending||stale} checked={checks[l.id]?.checked||false} onChange={e=>updateCheck(l.id,{checked:e.target.checked})}/>Item checked: {l.name}</label>
+                {inspecting && <button type="button" className="btn picking-problem-toggle" aria-expanded={!!checks[l.id]?.issuesOpen} aria-controls={'inspection-problem-'+l.id} disabled={busy||!!pending||stale} onClick={()=>updateCheck(l.id,{issuesOpen:!checks[l.id]?.issuesOpen})}>{checks[l.id]?.issuesOpen?'Hide problem details':'Report a problem'}</button>}
+                {(!inspecting || checks[l.id]?.issuesOpen) && <div id={'inspection-problem-'+l.id} className={inspecting?'picking-problem-fields':undefined}>
+                  <Field label={'Missing quantity for line '+l.id}><input type="number" min="0" max={l.quantity} step="1" disabled={busy||!!pending||stale} value={checks[l.id]?.missing??0} onChange={e=>updateCheck(l.id,{missing:e.target.value,confirmed_missing:false})}/></Field>
+                  <small>Quantity {inspecting?'present':'picked'}: {Math.max(0,Number(l.quantity)-Number(checks[l.id]?.missing||0))}</small>
+                  {inspecting && <>
+                    <label className="tool-check"><input type="checkbox" checked={checks[l.id]?.wrong_item||false} disabled={busy||!!pending||stale} onChange={e=>updateCheck(l.id,{wrong_item:e.target.checked,confirmed_missing:false})}/>Wrong product or variant</label>
+                    <label className="tool-check"><input type="checkbox" checked={checks[l.id]?.condition_issue||false} disabled={busy||!!pending||stale} onChange={e=>updateCheck(l.id,{condition_issue:e.target.checked,confirmed_missing:false})}/>Damaged or unacceptable condition</label>
+                  </>}
+                </div>}
+                {inspecting && Number(checks[l.id]?.missing)>0 && <div className="tool-note">
+                  <p>{checks[l.id].missing} missing out of {l.quantity} ordered.</p>
+                  {Number(checks[l.id]?.missing)===Number(l.reported_missing) && !checks[l.id]?.wrong_item && !checks[l.id]?.condition_issue ? <label className="tool-check"><input type="checkbox" disabled={busy||!!pending||stale} checked={checks[l.id]?.confirmed_missing||false} onChange={e=>updateCheck(l.id,{confirmed_missing:e.target.checked})}/>I verified this reported shortage is genuine</label> : <small>This finding will go back for correction. Only a verified picker-reported shortage can be sent to the customer.</small>}
+                </div>}
+                {inspecting && (checks[l.id]?.wrong_item || checks[l.id]?.condition_issue) && <small>A problem is recorded. This order will need correction.</small>}
               </div>}
             </div>)}
           </div>
+          {manager && !own && !inspectionOwner && ((selected.stage === 'inspection' && !!selected.inspector_id) || ['packaging','ready'].includes(selected.stage)) && <details className="picking-optional-note">
+            <summary>Supervisor handover</summary>
+            <p>Taking over checked work requires a reason and a fresh independent inspection.</p>
+            <Field label="Inspector handover reason"><textarea value={reason} maxLength={1000} disabled={busy || !!pending || stale} onChange={e=>setReason(e.target.value)}/></Field>
+          </details>}
           <div className="tool-actions">
             {selected.stage === "offered" && own && (
               <button
@@ -565,8 +596,10 @@ export default function PickingWorkspace() {
           </div>
           {((selected.stage === "inspection" && inspectionOwner) ||
             (selected.stage === "packaging" && inspectionOwner) ||
-            manager) && (
+            (manager && !['inspection','packaging'].includes(selected.stage))) && (
             <div className="tool-account-review">
+              <details className="picking-optional-note">
+                <summary>{inspecting ? 'Add an inspection note (optional)' : 'Action note / supervisor reason'}</summary>
               <Field label="Inspection note (optional for routine checks)">
                 <textarea
                   value={reason}
@@ -575,6 +608,7 @@ export default function PickingWorkspace() {
                   disabled={busy || !!pending || stale}
                 />
               </Field>
+              </details>
               <label className="tool-check">
                 <input
                   type="checkbox"
@@ -582,31 +616,10 @@ export default function PickingWorkspace() {
                   disabled={busy || !!pending || stale}
                   onChange={(e) => setReviewed(e.target.checked)}
                 />
-                I checked the contents, quantities and condition for this
-                action.
+                {inspecting ? 'Quality check complete: correct items, quantities and condition, with any problems recorded.' : 'I checked the contents, quantities and condition for this action.'}
               </label>
+              {inspecting && <p className="media-hint">{!allChecked ? 'Check each item above to continue.' : !reviewed ? 'Confirm the quality check, then finish inspection.' : 'Ready to finish. Recorded problems will be sent for correction or customer resolution.'}</p>}
               <div className="tool-actions">
-                {selected.stage === "inspection" && inspectionOwner && (
-                  <button
-                    className="btn btn-primary"
-                    disabled={
-                      busy ||
-                      !!pending ||
-                      stale ||
-                      !allChecked ||
-                      !reviewed
-                    }
-                    onClick={() =>
-                      orderAction("inspect", {
-                        lines: linePayload,
-                        reason,
-                        reviewed,
-                      })
-                    }
-                  >
-                    Finish inspection
-                  </button>
-                )}
                 {selected.stage === "packaging" && inspectionOwner && (
                   <button
                     className="btn btn-primary"
