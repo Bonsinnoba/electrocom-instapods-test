@@ -54,3 +54,11 @@ New installations must apply the existing runtime migrations and tools/migrate_s
 - https://www.rfc-editor.org/rfc/rfc9700.html
 - https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps
 - https://restic.readthedocs.io/en/stable/manual_rest.html
+
+## Deployment verification
+
+Deployed runtime revision f244e66 on 4 December 2026. Both production builds and targeted lint passed. The final HTTP suite ran 182 tests: 180 passed, two native-only skipped. Seven session/origin/OAuth checks passed again after the CLI maintenance exception. The native MySQL test used a disposable database and verified one refresh successor with one rejected replay; only that generated database was removed. The migration ran twice successfully before the live application was replaced.
+
+Twelve live HTTPS checks passed: both hosts respond correctly; the old admin path redirects; storefront, CMS and private paths are excluded from the admin host; wrong-interface sign-in and cross-origin admin requests return 403; unauthenticated status returns 401; same-origin sign-in validation returns the expected 400. These probes did not submit real account passwords.
+
+A fresh post-migration database snapshot was encrypted and checked. The isolated restore recovered **80 tables and 49 uploaded files**, verified checksums and modified no production data. The off-site configuration plan still reports destination_configured=false. Operational health returned ok, with provider delivery intentionally paused for missing configuration.
