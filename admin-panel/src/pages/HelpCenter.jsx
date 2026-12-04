@@ -22,6 +22,7 @@ const screenshots = {
 const managers = ['super', 'store_manager'];
 const guides = [
   { id: 'access', title: 'Sign-in, PIN and sessions', steps: [
+    'Shared workstation users can enable a five-minute inactivity lock in Preferences by confirming their password. Also use the operating-system screen lock. Staff access hours can prevent login and revoke existing sessions when work access is closed.' ,
     'Open the admin workspace from its own bookmarked address. The storefront and admin workspace have separate sign-ins and notification inboxes.',
     'Sign in with your staff email and password, then create your required six-digit PIN during setup or unlock with your existing PIN.',
     'After 30 minutes without activity, enter your PIN to continue. Background refreshes do not count as activity. The admin session ends after seven hours and requires your email and password again.',
@@ -38,6 +39,7 @@ const guides = [
   { id: 'orders', title: 'Orders and customer timelines', roles: [...managers, 'picker', 'accountant'], steps: [
     'Use Orders & sales to inspect the order, payment state, selected variants and fulfilment method. Available actions depend on your role and the current order state.',
     'Follow the Picking & inspection workflow before packaging. Do not skip inspection by manually advancing the order.',
+    'Customers reveal a private handover code in Orders or tracking after dispatch. Ask for it only after they receive the goods. Codes have limited attempts, expire, and can be used once; staff cannot view them.',
     'For collection, confirm the selected pickup location and use the required handover verification. For delivery, record the permitted dispatch and completion steps.',
     'Customers see the recorded fulfilment timeline in their order details. An in-app update does not prove that an email or SMS was delivered.',
     'When an item is unavailable, use the supported missing-item decision flow. Customer choices, refund decisions and inventory changes must be recorded through the order tools.'
@@ -48,7 +50,8 @@ const guides = [
     'A different worker selects Start inspection, checks each line and the quality assurance confirmation, then selects Finish inspection. Verify a reported shortage only when it is genuine; mistakes return for correction.',
     'Managers review failures and attribution before they affect quality records. Wrong items, missing items and missed assignments are different incidents; do not count the same incident twice.',
     'Use the available pause, resume and reassignment controls when work cannot continue. Do not claim another picker’s active task outside the supported workflow.',
-    'Only verified shortages create a customer request in storefront Notifications. Customers choose an available same-product variant, pay a verified top-up if needed, or request a refund for missing units. Replacement items return to picking and inspection; refunds remain pending until payout is recorded.',
+    'Only verified shortages create a customer request. Customers can search other products, choose a cheaper replacement with a balance refund, choose an equal-price item, pay a verified top-up or request a full missing-item refund. Replacement items require picking and inspection; refunds remain pending until payout is recorded.',
+    'The system queues enabled order SMS/email channels, sends one reminder after two hours and flags unanswered requests after four hours. Review Customer shortage outreach for failures or follow-up needs. Never substitute without customer approval.',
   ], links: [['/picking', 'Open picking & inspection']] },
   { id: 'returns', title: 'Online returns and refunds', roles: managers, steps: [
     'Open Orders & sales and its returns workspace. Review the original order, requested items, quantities, reasons and any previous returns.',
@@ -91,6 +94,7 @@ const guides = [
     'Marking notices read does not remove them. Staff messages is a separate conversation workspace; system logs and delivery queues are separate operational tools.'
   ], links: [['/notifications', 'Open notifications'], ['/staff-chat', 'Open staff messages']] },
   { id: 'administration', title: 'Store settings, pickup locations and operations', roles: ['super'], steps: [
+    'In Store settings → Staff access schedule, configure Africa/Accra weekly hours or close staff access immediately. Individual rules support inherited hours, custom hours, temporary blocks and overtime expiring within 24 hours. Confirm your password and record a reason. Super administrators retain recovery access; revoked sessions must sign in again.',
     'Use Staff & access for role and account access changes. Give each person their own account and only the permissions needed for their work.',
     'Use Pickup locations to maintain collection addresses, contact details, fees, deadlines and availability. Check the customer-facing location details after saving.',
     'Store settings controls business contacts, working hours and permitted operational policies. Store name, logo, colors and security deadlines are maintained through application releases.',
@@ -120,6 +124,7 @@ export default function HelpCenter() {
         <h2 className="help-section-title"><BookOpen size={20}/>{guide.title}</h2>
         <div className="help-section-body"><ol className="help-steps">{guide.steps.map(step => <li key={step}>{step}</li>)}</ol>
           {screenshots[guide.id] && <GuideScreenshot file={guide.id} caption={screenshots[guide.id]} />}
+          {guide.id==='administration'&&<GuideScreenshot file="staff-access" caption="Staff access: weekly windows, immediate closure and expiring individual overtime."/>}
           {guide.links?.map(([to, label]) => <Link key={to} to={to} className="help-jump-link">{label}<ChevronRight size={14}/></Link>)}
         </div>
       </section>)}{!visible.length && <div className="card help-section"><h2>No matching guides</h2><p>Try a workflow name or clear your search.</p><button className="btn" onClick={() => setQuery('')}>Clear search</button></div>}</div>

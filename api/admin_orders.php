@@ -246,7 +246,7 @@ if ($method === 'GET') {
         try {
 
             $pdo->beginTransaction();
-            $stmt = $pdo->prepare("SELECT delivery_otp, status, delivery_method FROM orders WHERE id = ? FOR UPDATE");
+            $stmt = $pdo->prepare("SELECT status, delivery_method FROM orders WHERE id = ? FOR UPDATE");
             $stmt->execute([$id]);
             $order = $stmt->fetch();
 
@@ -256,7 +256,7 @@ if ($method === 'GET') {
                 exit;
             }
 
-            if($order['status']!=='shipped'||empty($order['delivery_otp'])){$pdo->rollBack();sendResponse(false,'Only dispatched orders can be completed with a customer code.',null,409);}
+            if($order['status']!=='shipped'){$pdo->rollBack();sendResponse(false,'Only dispatched orders can be completed with a customer code.',null,409);}
             $isPickupOrder = ($order['delivery_method'] ?? 'pickup') === 'pickup';
 
             if ($order['status'] === 'delivered') {
@@ -265,8 +265,9 @@ if ($method === 'GET') {
                 exit;
             }
 
-            if (!hash_equals((string)$order['delivery_otp'], (string)$otp)) {
-                $pdo->rollBack();
+            require_once __DIR__.'/../app/handover.php';
+            if (!handoverVerify($pdo,(int)$id,(string)$otp,(int)$userId)) {
+                $pdo->commit();
                 $invalid = $isPickupOrder ? 'Invalid pickup code. Please check with the customer.' : 'Invalid Delivery Code. Please check with the customer.';
                 http_response_code(400);
                 echo json_encode(['success' => false, 'error' => $invalid]);

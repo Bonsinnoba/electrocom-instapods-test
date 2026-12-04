@@ -250,6 +250,8 @@ try {
     $refreshToken = generateRefreshToken();
     
     if($appId==='admin'&&!in_array($user['role'],RBAC_ALL_ADMINS,true))sendResponse(false,'Staff access is required.',null,403);
+    if($appId==='admin'){require_once __DIR__.'/../app/staff_access.php';staffAccessEnforce($pdo,(int)$user['id'],$user['role']);}
+
 
 
     // Get device info for refresh token storage

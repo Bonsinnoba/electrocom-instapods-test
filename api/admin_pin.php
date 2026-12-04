@@ -23,7 +23,7 @@ if ($_SERVER["REQUEST_METHOD"] !== "POST") {
 $body = json_decode(file_get_contents("php://input"), true);
 $action = is_array($body) ? $body["action"] ?? "" : "";
 if (
-    !in_array($action, ["activity", "lock", "unlock", "setup", "change"], true)
+    !in_array($action, ["activity", "lock", "unlock", "setup", "change", "shared_device"], true)
 ) {
     sendResponse(false, "Unsupported session action.", null, 400);
 }
@@ -52,6 +52,13 @@ if ($action === "activity" || $action === "lock") {
             readAdminPinSession($pdo, $userId, $session["id"], true),
         ),
     );
+}
+if($action==='shared_device'){
+    if($session['state']!=='unlocked')adminSessionError('ADMIN_PIN_LOCKED','Unlock your workspace first.');
+    checkRateLimit($pdo,5,300,'shared_device_mode');$q=$pdo->prepare('SELECT password_hash FROM users WHERE id=?');$q->execute([$userId]);$hash=$q->fetchColumn();
+    if(!is_bool($body['shared']??null)||!is_string($body['password']??null)||strlen($body['password'])>1024||!verifyPassword($body['password'],$hash))sendResponse(false,'Verify your password to change this device mode.',null,403);
+    $pdo->prepare('UPDATE admin_pin_sessions SET idle_seconds=?,last_activity_at=? WHERE id=? AND user_id=?')->execute([$body['shared']?300:1800,gmdate('Y-m-d H:i:s'),$session['id'],$userId]);
+    sendResponse(true,'Device lock policy updated.',adminPinSessionView(readAdminPinSession($pdo,$userId,$session['id'],true)));
 }
 $pin = $body["pin"] ?? "";
 if (!is_string($pin) || !preg_match('/^[0-9]{6}$/D', $pin)) {

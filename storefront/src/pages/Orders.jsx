@@ -1,3 +1,4 @@
+import HandoverCode from '../components/HandoverCode';
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Package, Truck, CheckCircle, Clock, ExternalLink, Calendar, Hash, MapPin, Loader, FileText, RotateCcw, X, XCircle } from 'lucide-react';
@@ -288,6 +289,7 @@ export default function Orders() {
       {/* Active Stepper Timeline */}
       <OrderTimeline progress={order.progress} compact/>
 
+
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '10px', width: '100%' }}>
         <StatusBadge
           status={order.status}
@@ -420,6 +422,7 @@ export default function Orders() {
   return (
     <div className="orders-page store-account-page store-orders-page">
       <StorePageHeader title="Your orders" eyebrow="Your account" description="Follow your current orders and revisit past purchases." />
+      {activeOrders.filter(o=>o.status==='shipped').map(o=><HandoverCode key={o.id} orderId={o.id} status={o.status}/>)}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
         {/* Active Orders Section */}

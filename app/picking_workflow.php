@@ -119,9 +119,10 @@ function pickingOffer(
 // Caller must hold the singleton queue lock in a transaction. No browser supplies ranking scores.
 function pickingScheduleLocked(PDO $pdo): void
 {
-    require_once __DIR__.'/shortage_workflow.php';
+    require_once __DIR__.'/shortage_workflow.php';require_once __DIR__.'/staff_access.php';
+    shortageOutreachDue($pdo);
     shortageExpireReservations($pdo);
-    foreach($pdo->query("SELECT DISTINCT order_id FROM picking_shortages WHERE state='refund_requested'")->fetchAll(PDO::FETCH_COLUMN) as $heldOrder)shortageRefundCompleted($pdo,(int)$heldOrder);
+    foreach($pdo->query("SELECT DISTINCT order_id FROM picking_shortages WHERE state IN ('refund_requested','replacement_refund_requested')")->fetchAll(PDO::FETCH_COLUMN) as $heldOrder)shortageRefundCompleted($pdo,(int)$heldOrder);
     $now = pickingNow();
     $st = $pdo->query(
         "SELECT p.*,a.shift_id,o.status order_status FROM picking_orders p JOIN picking_assignments a ON a.id=p.assignment_id JOIN orders o ON o.id=p.order_id WHERE p.stage='offered'",
@@ -140,7 +141,7 @@ function pickingScheduleLocked(PDO $pdo): void
             "SELECT id FROM users WHERE id=? AND role='picker' AND status='Active'",
         );
         $valid->execute([$row["picker_id"]]);
-        $eligible = (bool) $valid->fetchColumn();
+        $eligible = (bool) $valid->fetchColumn() && staffAccessAllowed($pdo,(int)$row['picker_id'],'picker');
         if ($eligible && $row["ack_deadline"] > $now) {
             continue;
         }
@@ -163,6 +164,10 @@ function pickingScheduleLocked(PDO $pdo): void
             "UPDATE picking_orders SET stage='queued',picker_id=NULL,assignment_id=NULL,ack_deadline=NULL,version=version+1,updated_at=? WHERE order_id=?",
         )->execute([$now, $row["order_id"]]);
     }
+    // Closure pauses availability; reopening requires the worker to explicitly resume.
+    foreach($pdo->query('SELECT id,user_id FROM picker_shifts WHERE closed_at IS NULL AND available=1')->fetchAll(PDO::FETCH_ASSOC) as $shift){
+        if(!staffAccessAllowed($pdo,(int)$shift['user_id'],'picker'))$pdo->prepare("UPDATE picker_shifts SET available_seconds=available_seconds+CASE WHEN available_since IS NULL THEN 0 ELSE GREATEST(0,TIMESTAMPDIFF(SECOND,available_since,UTC_TIMESTAMP())) END,available=0,available_since=NULL WHERE id=?")->execute([$shift['id']]);
+    }
     // Stop forgotten shifts after twelve hours; accepted work remains assigned and visible.
     $pdo->prepare(
         "UPDATE picker_shifts SET available=0,available_since=NULL,closed_at=UTC_TIMESTAMP() WHERE closed_at IS NULL AND opened_at<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 12 HOUR)",
@@ -176,7 +181,7 @@ function pickingScheduleLocked(PDO $pdo): void
         pickingEnqueue($pdo, (int) $id);
     }
     $pdo->prepare(
-        "UPDATE picking_orders SET stage='correction_wait',version=version+1 WHERE stage='stock_hold' AND NOT EXISTS(SELECT 1 FROM picking_shortages s WHERE s.order_id=picking_orders.order_id AND s.state IN ('awaiting_customer','reserved','refund_requested','late_refund_due')) AND NOT EXISTS(SELECT 1 FROM order_missing_items m WHERE m.order_id=picking_orders.order_id AND m.status='open')",
+        "UPDATE picking_orders SET stage='correction_wait',version=version+1 WHERE stage='stock_hold' AND NOT EXISTS(SELECT 1 FROM picking_shortages s WHERE s.order_id=picking_orders.order_id AND s.state IN ('awaiting_customer','reserved','refund_requested','replacement_refund_requested','late_refund_due')) AND NOT EXISTS(SELECT 1 FROM order_missing_items m WHERE m.order_id=picking_orders.order_id AND m.status='open')",
     )->execute();
     // Holds do not consume picking capacity and never dispatch automatically.
     $pdo->prepare(
@@ -187,6 +192,7 @@ function pickingScheduleLocked(PDO $pdo): void
             "SELECT s.* FROM picker_shifts s JOIN users u ON u.id=s.user_id WHERE s.closed_at IS NULL AND s.available=1 AND u.status='Active' AND u.role='picker' AND NOT EXISTS(SELECT 1 FROM picking_orders p WHERE ((p.picker_id=s.user_id AND p.stage IN ('offered','picking')) OR (p.inspector_id=s.user_id AND p.stage IN ('inspection','packaging')))) ORDER BY s.id",
         )
         ->fetchAll(PDO::FETCH_ASSOC);
+    $shifts=array_values(array_filter($shifts,fn($s)=>staffAccessAllowed($pdo,(int)$s['user_id'],'picker')));
     foreach ($shifts as &$shift) {
         $shift["quality"] = pickingQuality($pdo, (int) $shift["user_id"]);
         $shift["rank"] = pickingRank($shift, $shift["quality"], time());
@@ -204,7 +210,7 @@ function pickingScheduleLocked(PDO $pdo): void
     );
     $queue = $pdo
         ->query(
-            "SELECT p.* FROM picking_orders p JOIN orders o ON o.id=p.order_id WHERE p.stage IN ('queued','correction_wait') AND o.status='processing' AND NOT EXISTS(SELECT 1 FROM picking_shortages s WHERE s.order_id=p.order_id AND s.state IN ('awaiting_customer','reserved','refund_requested')) AND NOT EXISTS(SELECT 1 FROM order_missing_items m WHERE m.order_id=p.order_id AND m.status='open') ORDER BY CASE WHEN p.stage='correction_wait' THEN 0 ELSE 1 END,p.queued_at,p.order_id",
+            "SELECT p.* FROM picking_orders p JOIN orders o ON o.id=p.order_id WHERE p.stage IN ('queued','correction_wait') AND o.status='processing' AND NOT EXISTS(SELECT 1 FROM picking_shortages s WHERE s.order_id=p.order_id AND s.state IN ('awaiting_customer','reserved','refund_requested','replacement_refund_requested')) AND NOT EXISTS(SELECT 1 FROM order_missing_items m WHERE m.order_id=p.order_id AND m.status='open') ORDER BY CASE WHEN p.stage='correction_wait' THEN 0 ELSE 1 END,p.queued_at,p.order_id",
         )
         ->fetchAll(PDO::FETCH_ASSOC);
     // Offer corrections to their original idle picker before new work. No interruption of accepted work.

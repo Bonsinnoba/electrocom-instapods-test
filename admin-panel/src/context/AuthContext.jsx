@@ -303,6 +303,7 @@ export const AuthProvider = ({ children }) => {
   }, [accessToken, refreshAccessToken]);
   useEffect(() => {
     const unauthorized = () => refreshAccessToken();
+    const closed=e=>{if(e.detail?.authorization===`Bearer ${tokenRef.current}`)clear();};
     const locked = (e) => {
       const state =
         e.detail?.code === "ADMIN_PIN_SETUP_REQUIRED"
@@ -312,12 +313,14 @@ export const AuthProvider = ({ children }) => {
       setSession(sessionRef.current);
     };
     window.addEventListener("auth_unauthorized", unauthorized);
+    window.addEventListener("staff_access_closed",closed);
     window.addEventListener("admin_pin_required", locked);
     return () => {
       window.removeEventListener("auth_unauthorized", unauthorized);
+      window.removeEventListener("staff_access_closed",closed);
       window.removeEventListener("admin_pin_required", locked);
     };
-  }, [refreshAccessToken]);
+  }, [refreshAccessToken,clear]);
   const completePin = async (body) => {
     const data = await pinRequest(body);
     localIdle.current = Date.now();

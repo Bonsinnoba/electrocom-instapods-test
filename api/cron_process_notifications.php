@@ -10,6 +10,7 @@ requireCli();
 require_once __DIR__ . "/../app/db.php";
 require_once __DIR__ . "/../app/notifications.php";
 require_once __DIR__ . "/../app/admin_broadcast_workflow.php";
+require_once __DIR__ . "/../app/shortage_outreach.php";
 
 ensure_notification_queue_table($pdo);
 if (
@@ -63,6 +64,9 @@ try {
         $error = null;
 
         $tags = json_decode($item["payload"] ?? "{}", true);
+        if(($tags['category']??'')==='order_action'&&!shortageJobEligible($pdo,$item)){
+            $pdo->prepare("UPDATE notification_queue SET status='failed',last_error='Order action no longer eligible. No message sent.',processed_at=NOW() WHERE id=?")->execute([$item['id']]);continue;
+        }
         $broadcast = !empty($tags["broadcast"]);
         if ($broadcast) {
             if (

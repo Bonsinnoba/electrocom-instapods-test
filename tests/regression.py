@@ -67,6 +67,7 @@ class Regression(unittest.TestCase):
         (cls.site / 'app/cors_middleware.php').write_text('<?php')
         (cls.site / 'api/email/EmailEngine.php').write_text('<?php class EmailEngine {}')
         (cls.site / 'api/test_webhook_retry.php').write_text("<?php require_once __DIR__.'/../app/db.php';require_once __DIR__.'/../app/paystack_events.php';try{applyVerifiedPaystackEvent($pdo,json_decode(file_get_contents('php://input'),true));echo json_encode(['success'=>true]);}catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();http_response_code(400);echo json_encode(['success'=>false,'message'=>$e->getMessage()]);}")
+        (cls.site/'api/test_handover_store.php').write_text("<?php require __DIR__.'/../app/db.php';require __DIR__.'/../app/handover.php';$b=json_decode(file_get_contents('php://input'),true);handoverStore($pdo,(int)$b['order_id'],$b['code']);sendResponse(true,'Seeded');")
         (cls.site / 'api/test_security.php').write_text("<?php require_once __DIR__ . '/../app/db.php'; echo json_encode(['super' => isSuperAdmin($pdo)]);")
         shutil.copy2(ROOT / 'app/cors_middleware.php', cls.site / 'app/test_real_cors.php')
         (cls.site / 'api/test_origin.php').write_text("<?php require __DIR__.'/../app/db.php';require __DIR__.'/../app/test_real_cors.php';echo json_encode(['success'=>interfaceRequestAllowed($_GET['app']??'storefront')]);")
@@ -96,10 +97,10 @@ class Regression(unittest.TestCase):
             }))
             (cls.site / 'app/config.php').write_text("<?php $config = json_decode(file_get_contents(dirname(__DIR__) . '/fixture-config.json'), true); $GLOBALS['config'] = $config; return $config;")
             (cls.site / 'api/test_real_boot.php').write_text("<?php require __DIR__ . '/../app/real_db.php'; echo json_encode(['success'=>true]);")
-        cls.php = [str(php), '-n', '-d', f'extension_dir={php.parent / "ext"}', '-d', 'extension=pdo_mysql', '-d', 'extension=mbstring', '-d', 'extension=fileinfo', '-d', 'extension=gd']
+        cls.php = [str(php), '-n', '-d', f'extension_dir={php.parent / "ext"}', '-d', 'extension=pdo_mysql', '-d', 'extension=mbstring', '-d', 'extension=fileinfo', '-d', 'extension=gd', '-d', 'extension=openssl']
         cls.env = env
         cls.server = subprocess.Popen([str(php), '-n', '-d', f'extension_dir={php.parent / "ext"}',
-            '-d', 'extension=pdo_sqlite', '-d', 'extension=pdo_mysql', '-d', 'extension=mbstring', '-d', 'extension=fileinfo', '-d', 'extension=gd', '-d', 'display_errors=0', '-S', f'127.0.0.1:{cls.port}', 'index.php'],
+            '-d', 'extension=pdo_sqlite', '-d', 'extension=pdo_mysql', '-d', 'extension=mbstring', '-d', 'extension=fileinfo', '-d', 'extension=gd', '-d', 'extension=openssl', '-d', 'display_errors=0', '-S', f'127.0.0.1:{cls.port}', 'index.php'],
             cwd=cls.site, stdout=cls.log, stderr=cls.log, env=env)
         for _ in range(100):
             try:
@@ -279,6 +280,7 @@ class Regression(unittest.TestCase):
         self.assertEqual(status,200,result)
         self.assertEqual(self.sql('SELECT id,stock_quantity FROM product_variants'),[(50,3)])
         self.sql("INSERT INTO orders (id,user_id,status,delivery_method,delivery_otp) VALUES (40,1,'shipped','pickup','123456')")
+        self.request('/api/test_handover_store.php','POST',{'order_id':40,'code':'123456'})
         status,result=self.tool_post('admin_orders.php',{'action':'verify_delivery','id':'ORD-40','otp':'000000'})
         self.assertEqual(status,400,result)
         self.assertEqual(self.sql('SELECT status FROM orders WHERE id=40')[0][0],'shipped')
@@ -849,7 +851,7 @@ class Regression(unittest.TestCase):
         self.sql('ALTER TABLE users ADD COLUMN push_notif INTEGER DEFAULT 1')
         self.sql("UPDATE users SET email='user-'||id||'@example.invalid',phone='+23324000000'||id,email_notif=1,sms_tracking=1")
         self.sql("CREATE TABLE broadcast_reviews (id TEXT PRIMARY KEY,actor_id INTEGER,payload_json TEXT,audience_hash TEXT,summary_json TEXT,status TEXT DEFAULT 'preview',expires_at TEXT,queued_at TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
-        self.sql("CREATE TABLE notification_queue (id INTEGER PRIMARY KEY,type TEXT,recipient TEXT,subject TEXT,message TEXT,payload TEXT,status TEXT DEFAULT 'pending',attempts INTEGER DEFAULT 0,last_error TEXT,scheduled_at TEXT DEFAULT CURRENT_TIMESTAMP,created_at TEXT DEFAULT CURRENT_TIMESTAMP,processed_at TEXT)")
+        self.sql("CREATE TABLE IF NOT EXISTS notification_queue (id INTEGER PRIMARY KEY,type TEXT,recipient TEXT,subject TEXT,message TEXT,payload TEXT,status TEXT DEFAULT 'pending',attempts INTEGER DEFAULT 0,last_error TEXT,scheduled_at TEXT DEFAULT CURRENT_TIMESTAMP,created_at TEXT DEFAULT CURRENT_TIMESTAMP,processed_at TEXT)")
         self.sql("CREATE TABLE cms_pages (id INTEGER PRIMARY KEY,slug TEXT UNIQUE,title TEXT,content TEXT,is_published INTEGER DEFAULT 0,created_at TEXT DEFAULT CURRENT_TIMESTAMP,updated_at TEXT DEFAULT CURRENT_TIMESTAMP,admin_version INTEGER DEFAULT 0,draft_title TEXT,draft_slug TEXT,draft_content TEXT)")
         self.sql("CREATE TABLE cms_revisions (id INTEGER PRIMARY KEY,page_id INTEGER,actor_id INTEGER,action TEXT,reason TEXT,snapshot_json TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
         self.sql("INSERT INTO cms_pages (id,slug,title,content,is_published) VALUES (1,'privacy-policy','Privacy','<p>Live policy</p>',1),(2,'help-guide','Help guide','<p>Live help</p>',1)")
@@ -1475,7 +1477,7 @@ class Regression(unittest.TestCase):
     def test_notifications_are_queued_with_paid_order(self):
         self.sql("UPDATE users SET email='offline@example.invalid', email_notif=1 WHERE id=1")
         key = 'INTEGER AUTO_INCREMENT PRIMARY KEY' if ARGS.mysql_client else 'INTEGER PRIMARY KEY'
-        self.sql(f'CREATE TABLE notification_queue (id {key}, type TEXT, recipient TEXT, subject TEXT, message TEXT, payload TEXT)')
+        self.sql(f'CREATE TABLE IF NOT EXISTS notification_queue (id {key}, type TEXT, recipient TEXT, subject TEXT, message TEXT, payload TEXT)')
         self.checkout(payment_reference='offline-paid')
         self.assertEqual(self.sql('SELECT COUNT(*) FROM notification_queue')[0][0], 1)
 
@@ -1760,9 +1762,12 @@ class Regression(unittest.TestCase):
         body.update(changes)
         return self.tool_post('admin_picking.php',body,user=user)
 
-    def verified_shortage_fixture(self, confirm=True, pricing=None):
+    def verified_shortage_fixture(self, confirm=True, pricing=None, contact=False):
         self.picking_fixture()
         self.sql("UPDATE users SET email='buyer@example.invalid' WHERE id=1")
+        if contact:
+            self.sql("UPDATE users SET email_notif=1,sms_tracking=1,phone='+233200000000' WHERE id=1")
+            (self.site/'origin-policy.json').write_text(json.dumps({'APP_URL':'https://shop.example.invalid'}))
         self.sql("INSERT INTO order_pricing_breakdowns(order_id,item_cents,discount_cents,tax_cents,shipping_cents) VALUES(11,20000,0,0,0)")
         if pricing:
             discount,tax,shipping=pricing
@@ -1791,7 +1796,7 @@ class Regression(unittest.TestCase):
         self.assertEqual(self.sql('SELECT COUNT(*) FROM picking_incidents')[0][0],0)
         status,text,_=self.request('/api/shortage_choices.php',headers={'X-App-ID':'storefront'})
         self.assertEqual(status,200,text);choice=json.loads(text)['data'][0]
-        self.assertEqual(choice['credit_cents'],10000);self.assertEqual(len(choice['options']),2);self.assertNotIn('inspector_id',choice);self.assertNotIn('original_json',choice)
+        self.assertEqual(choice['credit_cents'],10000);self.assertGreaterEqual(len(choice['options']),2);self.assertNotIn('inspector_id',choice);self.assertNotIn('original_json',choice)
         self.assertEqual(self.shortage_post({'action':'replace','id':sid,'variant_id':53,'expected_topup_cents':0})[0],409)
         self.assertEqual(self.shortage_post({'action':'replace','id':sid,'variant_id':52,'expected_topup_cents':0})[0],409)
         body={'action':'replace','id':sid,'variant_id':51,'expected_topup_cents':0,'operation_key':uuid.uuid4().hex}
@@ -1859,6 +1864,138 @@ class Regression(unittest.TestCase):
         self.assertEqual(self.sql('SELECT COUNT(*) FROM order_items WHERE order_id=11')[0][0],1)
         self.assertEqual(self.sql('SELECT stock_quantity FROM product_variants WHERE id=52')[0][0],5)
         self.assertEqual(self.sql('SELECT total_amount FROM orders WHERE id=11')[0][0],200)
+
+    def test_customer_replacement_cross_product_cheaper_balance_requires_payout_and_reinspection(self):
+        sid=self.verified_shortage_fixture()
+        body={'action':'replace','id':sid,'product_id':2,'variant_id':53,'expected_topup_cents':0,'expected_refund_cents':1000,'operation_key':uuid.uuid4().hex}
+        self.assertEqual(self.shortage_post({**body,'expected_refund_cents':2000})[0],409)
+        for _ in range(2):self.assertEqual(self.shortage_post(body)[0],200)
+        self.assertEqual(self.sql('SELECT product_id,variant_id,quantity FROM order_items WHERE order_id=11 AND id<>11'),[(2,53,1)])
+        self.assertEqual(self.sql('SELECT stock_quantity FROM product_variants WHERE id=53')[0][0],4)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM product_variants WHERE id=51')[0][0],5)
+        self.assertEqual(self.sql('SELECT stage FROM picking_orders WHERE order_id=11')[0][0],'stock_hold')
+        self.assertEqual(self.sql('SELECT state,refund_cents FROM picking_shortages')[0],('replacement_refund_requested',1000))
+        quote=json.loads(self.request('/api/admin_refund.php?order_id=11',user=2)[1])['data'];self.assertEqual(quote['refundable'],10)
+        self.sql("INSERT INTO pos_shifts(id,cashier_id,status,opening_cash) VALUES(1,2,'open',100)")
+        status,result=self.finance_post('admin_refund.php',{'order_id':11,'amount':10,'method':'cash','note':'Replacement balance payout'});self.assertEqual(status,200,result)
+        self.request('/api/test_dispatch_picking.php',user=2)
+        self.assertEqual(self.sql('SELECT state FROM picking_shortages')[0][0],'replaced')
+        self.assertEqual(self.picking_post('pack',user=2,reviewed=True)[0],409)
+        self.assertEqual(json.loads(self.request('/api/admin_refund.php?order_id=11',user=2)[1])['data']['refundable'],0)
+        self.assertEqual(self.sql('SELECT total_amount FROM orders WHERE id=11')[0][0],200)
+
+    def test_customer_replacement_quantity_changes_use_frozen_totals_and_exact_stock(self):
+        sid=self.verified_shortage_fixture();self.sql('UPDATE product_variants SET price_modifier=-60 WHERE id=53')
+        body={'action':'replace','id':sid,'product_id':2,'variant_id':53,'replacement_quantity':2,'expected_topup_cents':0,'expected_refund_cents':4000}
+        status,result=self.shortage_post(body);self.assertEqual(status,200,result)
+        self.assertEqual(self.sql('SELECT quantity,price_at_purchase FROM order_items WHERE order_id=11 AND variant_id=53')[0],(2,30))
+        self.assertEqual(self.sql('SELECT stock_quantity FROM product_variants WHERE id=53')[0][0],3)
+        self.assertEqual(self.sql('SELECT stock_quantity FROM products WHERE id=2')[0][0],8)
+        self.assertEqual(self.sql('SELECT refund_cents FROM picking_shortages')[0][0],4000)
+        self.assertEqual(json.loads(self.request('/api/admin_refund.php?order_id=11',user=2)[1])['data']['refundable'],40)
+
+    def test_customer_replacement_simple_product_and_search_are_server_validated(self):
+        sid=self.verified_shortage_fixture();self.sql('DELETE FROM product_variants WHERE id=53')
+        status,text,_=self.request('/api/shortage_choices.php?search=B',headers={'X-App-ID':'storefront'});self.assertEqual(status,200,text)
+        opts=json.loads(text)['data'][0]['options'];self.assertTrue(opts);self.assertTrue(all(o['product_id']==2 for o in opts))
+        status,result=self.shortage_post({'action':'replace','id':sid,'product_id':2,'variant_id':0,'expected_topup_cents':0,'expected_refund_cents':1000});self.assertEqual(status,200,result)
+        self.assertEqual(self.sql('SELECT product_id,variant_id FROM order_items WHERE order_id=11 AND id<>11'),[(2,None)])
+
+    def test_customer_shortage_outreach_is_deduplicated_reminded_and_escalated(self):
+        sid=self.verified_shortage_fixture(contact=True)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM notification_queue')[0][0],2)
+        self.sql("UPDATE picking_shortages SET created_at='2020-01-01' WHERE id=?",(sid,))
+        self.sql("UPDATE notification_queue SET created_at='2020-01-01'")
+        for _ in range(2):self.assertEqual(self.request('/api/test_dispatch_picking.php',user=2)[0],200)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM notification_queue')[0][0],4)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM shortage_outreach WHERE stage='unanswered' AND channel='staff'")[0][0],1)
+        self.assertTrue(all('/notifications?order_id=11' in row[0] for row in self.sql('SELECT message FROM notification_queue')))
+        self.sql("UPDATE notification_queue SET status='failed'")
+        self.request('/api/test_dispatch_picking.php',user=2);self.request('/api/test_dispatch_picking.php',user=2)
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM shortage_outreach WHERE stage='delivery_failed'")[0][0],1)
+
+    def test_shortage_outreach_stale_contact_or_resolved_choice_is_not_delivered(self):
+        sid=self.verified_shortage_fixture(contact=True)
+        (self.site/'api/test_shortage_eligibility.php').write_text("<?php require __DIR__.'/../app/db.php';require __DIR__.'/../app/shortage_outreach.php';$i=$pdo->query(\"SELECT * FROM notification_queue WHERE type='email' LIMIT 1\")->fetch(PDO::FETCH_ASSOC);sendResponse(true,'Eligibility',shortageJobEligible($pdo,$i));")
+        self.assertTrue(json.loads(self.request('/api/test_shortage_eligibility.php')[1])['data'])
+        self.sql("UPDATE users SET email='changed@example.invalid' WHERE id=1")
+        self.assertFalse(json.loads(self.request('/api/test_shortage_eligibility.php')[1])['data'])
+        self.sql("UPDATE users SET email='buyer@example.invalid' WHERE id=1")
+        self.shortage_post({'action':'refund','id':sid})
+        self.assertFalse(json.loads(self.request('/api/test_shortage_eligibility.php')[1])['data'])
+
+    def test_customer_handover_code_is_private_encrypted_limited_and_single_use(self):
+        self.finance_fixture();self.sql("UPDATE orders SET status='shipped' WHERE id=20")
+        status,text,_=self.request('/api/handover_code.php','POST',{'order_id':20},headers={'X-App-ID':'storefront'});self.assertEqual(status,200,text);code=json.loads(text)['data']['code'];self.assertRegex(code,r'^\d{6}$')
+        row=self.sql('SELECT code_hash,code_cipher FROM order_handover_codes WHERE order_id=20')[0];self.assertNotEqual(row[0],code);self.assertNotIn(code,row[1])
+        self.assertEqual(self.request('/api/handover_code.php','POST',{'order_id':20},user=2)[0],403)
+        self.assertEqual(self.request('/api/handover_code.php','POST',{'order_id':10},headers={'X-App-ID':'storefront'})[0],409)
+        self.assertNotIn(code,self.request('/api/admin_refund.php?order_id=20',user=2)[1])
+        for _ in range(5):self.assertEqual(self.tool_post('admin_orders.php',{'action':'verify_delivery','id':20,'otp':'invalid'})[0],400)
+        self.assertEqual(self.tool_post('admin_orders.php',{'action':'verify_delivery','id':20,'otp':code})[0],400)
+        self.sql("UPDATE order_handover_codes SET blocked_until='2020-01-01' WHERE order_id=20")
+        self.assertEqual(self.tool_post('admin_orders.php',{'action':'verify_delivery','id':20,'otp':code})[0],200)
+        self.assertEqual(self.tool_post('admin_orders.php',{'action':'verify_delivery','id':20,'otp':code})[0],409)
+        self.assertEqual(self.sql('SELECT code_cipher,verified_by FROM order_handover_codes WHERE order_id=20')[0],('',2))
+
+    def test_staff_access_closure_blocks_existing_sessions_and_keeps_customer_and_super_access(self):
+        self.picking_fixture();self.pin_fixture()
+        body={'action':'policy','enabled':False,'closed':True,'weekly':[],'reason':'Shop is closed for the night','password':'OfflinePassword2026!','expected_version':0}
+        status,result=self.tool_post('admin_staff_access.php',body,user=2);self.assertEqual(status,200,result)
+        self.assertEqual(self.request('/api/admin_pin.php',user=6)[0],403)
+        self.assertEqual(self.request('/api/admin_picking.php',user=3)[0],403)
+        self.assertEqual(self.request('/api/admin_staff_access.php',user=2)[0],200)
+        self.assertEqual(self.request('/api/shortage_choices.php',headers={'X-App-ID':'storefront'})[0],200)
+        self.assertEqual(self.scoped_request('/api/shortage_choices.php',user=3,app='storefront')[0],200)
+        self.assertTrue(self.sql('SELECT revoked_at FROM admin_pin_sessions WHERE user_id=6')[0][0])
+        self.assertEqual(self.tool_post('admin_staff_access.php',{**body,'closed':False},user=2)[0],409)
+        self.assertEqual(self.tool_post('admin_staff_access.php',{**body,'closed':False,'expected_version':1},user=2)[0],200)
+        self.assertEqual(self.request('/api/admin_pin.php',user=6)[0],401)
+
+    def test_staff_closure_pauses_picker_work_without_a_missed_assignment(self):
+        self.picking_fixture();self.assertEqual(self.picking_post('availability',order=None,mode='start')[0],200)
+        self.sql('UPDATE staff_access_policy SET closed=1 WHERE id=1');self.assertEqual(self.request('/api/test_dispatch_picking.php',user=2)[0],200)
+        self.assertEqual(self.sql('SELECT available,missed_streak FROM picker_shifts WHERE user_id=6')[0],(0,0))
+        self.assertEqual(self.sql('SELECT stage FROM picking_orders WHERE order_id=11')[0][0],'queued')
+
+    def test_staff_access_weekly_boundaries_include_overnight_and_reject_invalid_windows(self):
+        php="require $argv[1];$w=[['day'=>5,'start'=>'22:00','end'=>'06:00']];echo json_encode(array_map(fn($d)=>staffWithinWindow($w,new DateTimeImmutable($d)),['2026-12-04 21:59:00 UTC','2026-12-04 22:00:00 UTC','2026-12-05 05:59:00 UTC','2026-12-05 06:00:00 UTC']));"
+        r=subprocess.run([str(Path(ARGS.php).resolve()),'-n','-r',php,str(ROOT/'app/staff_access.php')],capture_output=True,text=True,check=True);self.assertEqual(json.loads(r.stdout),[False,True,True,False])
+
+    def test_staff_access_overtime_is_scoped_expiring_and_password_protected(self):
+        self.picking_fixture();self.pin_fixture();self.sql('UPDATE staff_access_policy SET closed=1')
+        self.assertEqual(self.request('/api/admin_staff_access.php',user=3)[0],403)
+        expiry=time.strftime('%Y-%m-%dT%H:%M',time.gmtime(time.time()+3600))
+        body={'action':'override','user_id':6,'weekly':None,'allowed_until':expiry,'blocked_until':None,'reason':'Approved inventory overtime','password':'wrong','expected_version':0}
+        self.assertEqual(self.tool_post('admin_staff_access.php',body)[0],403)
+        status,result=self.tool_post('admin_staff_access.php',{**body,'password':'OfflinePassword2026!'});self.assertEqual(status,200,result)
+        (self.site/'api/test_staff_access_check.php').write_text("<?php require __DIR__.'/../app/db.php';require __DIR__.'/../app/staff_access.php';sendResponse(true,'Access',[staffAccessAllowed($pdo,6,'picker'),staffAccessAllowed($pdo,3,'store_manager'),staffAccessAllowed($pdo,2,'super')]);")
+        self.assertEqual(json.loads(self.request('/api/test_staff_access_check.php')[1])['data'],[True,False,True])
+        self.sql("UPDATE staff_access_overrides SET allowed_until='2020-01-01' WHERE user_id=6")
+        self.assertEqual(json.loads(self.request('/api/test_staff_access_check.php')[1])['data'],[False,False,True])
+        self.assertEqual(self.tool_post('admin_staff_access.php',{**body,'user_id':2,'password':'OfflinePassword2026!','expected_version':1})[0],409)
+
+    def test_staff_closed_hours_block_password_login_refresh_and_pin_unlock(self):
+        setup=self.pin_fixture()
+        for column in ['ip_address VARCHAR(45)','user_agent TEXT','expires_at DATETIME','last_used_at DATETIME']:self.sql('ALTER TABLE refresh_tokens ADD COLUMN '+column)
+        self.sql("UPDATE users SET email='staff@example.invalid' WHERE id=3")
+        (self.site/'origin-policy.json').write_text(json.dumps({'APP_URL':'https://shop.example.invalid','ADMIN_APP_URL':'https://admin.example.invalid'}))
+        headers={'Host':'admin.example.invalid','X-App-ID':'admin'}
+        body={'email':'staff@example.invalid','password':setup['password']}
+        status,text,cookies=self.request('/api/login.php','POST',body,user=None,headers=headers);self.assertEqual(status,200,text)
+        cookie=next(v.split(';')[0] for k,v in cookies if k.lower()=='set-cookie' and v.startswith('__Host-ehub_admin_refresh_token='))
+        count=self.sql('SELECT COUNT(*) FROM refresh_tokens')[0][0];self.sql('UPDATE staff_access_policy SET closed=1 WHERE id=1')
+        self.assertEqual(self.request('/api/login.php','POST',body,user=None,headers=headers)[0],403)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM refresh_tokens')[0][0],count)
+        self.assertEqual(self.request('/api/refresh.php','POST',user=None,headers={**headers,'Cookie':cookie})[0],403)
+        self.assertEqual(self.request('/api/admin_pin.php','POST',{'action':'unlock','pin':'654321'},user=3,headers=headers)[0],403)
+
+    def test_staff_shared_device_lock_is_password_verified_and_server_timed(self):
+        self.pin_fixture();body={'action':'shared_device','shared':True,'password':'OfflinePassword2026!'}
+        status,text,_=self.request('/api/admin_pin.php','POST',body,user=3);self.assertEqual(status,200,text);self.assertTrue(json.loads(text)['data']['shared_device'])
+        self.sql("UPDATE admin_pin_sessions SET last_activity_at=datetime('now','-6 minutes') WHERE user_id=3")
+        status,text,_=self.request('/api/admin_pin.php',user=3);self.assertEqual(status,200,text);self.assertEqual(json.loads(text)['data']['state'],'locked')
+        self.assertEqual(self.request('/api/admin_pin.php','POST',{**body,'shared':False},user=3)[0],423)
 
     def test_picking_idle_assignment_one_task_and_inspection_packaging_gate(self):
         self.picking_fixture()
@@ -2157,7 +2294,7 @@ class Regression(unittest.TestCase):
         self.assertEqual(self.picking_post('inspect',order=oid,user=2,reviewed=True,reason='Independently checked both sensor variants and quantities',lines=lines)[0],200)
         self.assertEqual(self.picking_post('pack',order=oid,user=2,reviewed=True)[0],200)
         self.assertEqual(self.picking_post('dispatch',order=oid,user=2,reviewed=True)[0],200)
-        otp=self.sql('SELECT delivery_otp FROM orders WHERE id=?',(oid,))[0][0]
+        otp=json.loads(self.request('/api/handover_code.php','POST',{'order_id':oid},headers={'X-App-ID':'storefront'})[1])['data']['code']
         self.assertEqual(self.tool_post('admin_orders.php',{'action':'verify_delivery','id':oid,'otp':'wrong'})[0],400)
         status,result=self.tool_post('admin_orders.php',{'action':'verify_delivery','id':oid,'otp':otp});self.assertEqual(status,200,result)
         progress=json.loads(self.request('/api/orders.php?order_id='+str(oid))[1])['data']['progress'];self.assertEqual(progress['current'],'delivered')

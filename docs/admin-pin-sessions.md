@@ -2,7 +2,7 @@
 
 Staff sign-in now has a seven-hour absolute lifetime measured from successful password login. Access JWTs retain their short technical lifetime. Token rotation, reload, background polling and PIN unlock never extend the seven-hour deadline. A new password login is required when it expires.
 
-After 30 minutes without interactive activity, the workspace locks and requires the currently signed-in person's six-digit PIN. Each staff member must create their own PIN before accessing protected tools. Preferences provides PIN change and immediate lock actions. The locked screen also offers password-verified PIN reset. The PIN is a convenience lock and does not constitute a second authentication factor.
+After 30 minutes without interactive activity (five minutes on a password-verified shared-device session), the workspace locks and requires the currently signed-in person's six-digit PIN. Each staff member must create their own PIN before accessing protected tools. Preferences provides PIN change and immediate lock actions. The locked screen also offers password-verified PIN reset. The PIN is a convenience lock and does not constitute a second authentication factor.
 
 ## Backend boundary
 
@@ -38,3 +38,5 @@ The production browser PIN suite checks mandatory setup, leading-zero PINs, idle
 Hosted QA uses the known staging test login to verify the mandatory setup gate, seven-hour metadata and protected API rejection. It does not create a PIN for the user or perform business writes.
 
 Policy reasoning follows [OWASP session management guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet) on server-enforced idle and absolute timeouts. The PIN lock adds a usability step within that fixed lifetime; it does not replace password sign-in.
+
+Staff access schedules are enforced separately at password login, refresh, PIN actions and protected requests. Closing revokes affected staff sessions; reopening requires a new sign-in. Super administrators retain recovery access. See `customer-staff-controls.md`.

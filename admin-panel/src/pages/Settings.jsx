@@ -4,7 +4,8 @@ import { Link } from "react-router-dom";
 import { PinForm } from "../components/AdminPinGate";
 import { useAuth } from "../context/AuthContext";
 export default function Settings() {
-  const { user, pinRequest, lockWorkspace } = useAuth();
+  const { user, pinRequest, lockWorkspace, pinSession } = useAuth();
+  const [devicePassword,setDevicePassword]=useState(''),[deviceBusy,setDeviceBusy]=useState(false);
   const [pinEditor, setPinEditor] = useState(false),
     [pinNotice, setPinNotice] = useState("");
   const [dark, setDark] = useState(
@@ -86,8 +87,7 @@ export default function Settings() {
           <p>Password and session policies are enforced by the server.</p>
         </header>
         <p>
-          Seven-hour sessions. Your personal PIN is required after 30 minutes of
-          inactivity.
+          Seven-hour sessions. Your personal PIN is required after {pinSession?.shared_device?'5':'30'} minutes of inactivity.
         </p>
         <div className="tool-inline-actions">
           <button className="btn" onClick={() => setPinEditor((v) => !v)}>
@@ -102,6 +102,7 @@ export default function Settings() {
             Lock workspace now
           </button>
         </div>
+        <div className="tool-note"><h3>Shared workstation protection</h3><p>Use a five-minute inactivity lock on shared devices. Configure the operating system to lock the screen too.</p><label>Current password<input type="password" autoComplete="current-password" value={devicePassword} disabled={deviceBusy} onChange={e=>setDevicePassword(e.target.value)}/></label><button className="btn" disabled={!devicePassword||deviceBusy} onClick={async()=>{setDeviceBusy(true);try{await pinRequest({action:'shared_device',shared:!pinSession?.shared_device,password:devicePassword});setDevicePassword('');setPinNotice('Device inactivity lock updated.');}catch(e){setPinNotice(e.message);}finally{setDeviceBusy(false);}}}>{pinSession?.shared_device?'Use standard 30-minute lock':'Enable five-minute shared-device lock'}</button></div>
         {pinEditor && (
           <PinForm
             mode="change"

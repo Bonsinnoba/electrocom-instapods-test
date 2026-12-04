@@ -135,20 +135,20 @@ function completeOrder($orderId, $pdo) {
                 $msg = "Hi {$order['user_name']},\n\n"
                     . "Thank you for your order! Your payment has been verified.\n\n"
                     . "Order Reference: {$paymentRef}\n"
-                    . "Delivery Code: {$order['delivery_otp']}\n"
+
                     . "Date: " . date('d M Y, h:i A') . "\n"
                     . "Payment: {$order['payment_method']}\n\n"
                     . "Items:\n{$itemsList}\n"
                     . "Total: GHS " . number_format($order['total_amount'], 2) . "\n"
                     . "Shipping To: {$order['shipping_address']}\n\n"
-                    . "IMPORTANT: Please provide the Delivery Code ({$order['delivery_otp']}) to the agent upon arrival.\n\n"
+                    . "IMPORTANT: Reveal your handover code in Orders and share it only after receiving your order.\n\n"
                     . "— The {$brandName} Team";
 
                 $notifier->queueNotification('email', $order['email'], $msg, $subject);
             }
 
             if ($order['phone'] && ($order['sms_tracking'] ?? true)) {
-                $smsMsg = "{$brandName} Order {$paymentRef}: Your order for GHS " . number_format($order['total_amount'], 2) . " has been received! Delivery Code: {$order['delivery_otp']}.";
+                $smsMsg = "{$brandName} Order {$paymentRef}: Your order for GHS " . number_format($order['total_amount'], 2) . " has been received! Reveal your handover code in Orders only after receiving the order.";
                 $notifier->queueNotification('sms', $order['phone'], $smsMsg);
             }
         } catch (Exception $commErr) {

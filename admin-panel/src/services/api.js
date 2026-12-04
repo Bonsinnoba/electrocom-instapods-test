@@ -98,6 +98,7 @@ const authFetch = async (url, options = {}, token = null) => {
             window.dispatchEvent(new CustomEvent('admin_pin_required', { detail: data }));
             return data;
         }
+        if(response.status===403){let rejection={};try{rejection=await response.clone().json();}catch{/* Non-JSON denials remain errors. */}if(rejection.code==='STAFF_ACCESS_CLOSED'||rejection.data?.code==='STAFF_ACCESS_CLOSED')window.dispatchEvent(new CustomEvent('staff_access_closed',{detail:{authorization:authHeaders.Authorization}}));}
         // Passive interceptor for 401/403
         if (response.status === 401) {
             window.dispatchEvent(new Event('auth_unauthorized'));

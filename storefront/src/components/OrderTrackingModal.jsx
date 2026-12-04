@@ -1,3 +1,4 @@
+import HandoverCode from './HandoverCode';
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X, Package, RefreshCw } from "lucide-react";
@@ -122,6 +123,7 @@ function OrderTrackingContent({ orderId, onClose }) {
           ) : order ? (
             <>
               <OrderTimeline progress={order.progress} vertical />
+              <HandoverCode orderId={order.id} status={order.status}/>
               <section className="order-tracking-items">
                 <h3>Your items</h3>
                 {order.items?.map((item, i) => (

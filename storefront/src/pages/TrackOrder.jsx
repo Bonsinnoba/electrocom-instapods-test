@@ -1,3 +1,4 @@
+import HandoverCode from '../components/HandoverCode';
 import React, { useState } from 'react';
 import { Search, Package, TrendingUp, CheckCircle, Clock, XCircle } from 'lucide-react';
 import { trackOrder, formatImageUrl } from '../services/api';
@@ -142,6 +143,7 @@ export default function TrackOrder() {
             </div>
 
             <OrderTimeline progress={orderData.progress}/>
+              <HandoverCode orderId={orderData.id} status={orderData.status}/>
 
             {/* Order Items + Delivery Details */}
             <div className={styles.detailsGrid}>

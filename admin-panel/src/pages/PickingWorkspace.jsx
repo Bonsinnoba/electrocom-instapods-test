@@ -361,6 +361,7 @@ export default function PickingWorkspace() {
         )
       )}
       {manager && data?.shortage_refunds?.length>0 && <section className="tool-panel"><h3>Missing-item refunds to process</h3>{data.shortage_refunds.map(s=><div className="tool-actions" key={s.id}><span>Order #{s.order_id} · {s.quantity} unavailable · GH₵ {(s.credit_cents/100).toFixed(2)}</span><button className="btn" onClick={()=>setRefundOrder(s.order_id)}>Review refund</button></div>)}</section>}
+      {manager && data?.customer_outreach?.length>0 && <section className="tool-panel"><h3>Customer shortage outreach</h3><p>Queued or provider-accepted messages do not establish that the customer has read them. Follow up when channels are unavailable or a decision remains unanswered.</p>{data.customer_outreach.map((o,i)=><p key={i}>Order #{o.order_id} · {o.channel} · {o.stage}: {o.queue_status||o.status}{o.attempts?' · attempts '+o.attempts:''}</p>)}</section>}
       {manager && data?.late_topups?.length>0 && <section className="tool-panel"><h3>Late top-up payments need refund review</h3>{data.late_topups.map(t=><p key={t.reference}>{t.reference} · GH₵ {(t.amount_cents/100).toFixed(2)}. Verify the provider record before refunding this separate payment.</p>)}</section>}
       {refundOrder && <RefundEditor orderId={refundOrder} onClose={()=>setRefundOrder(null)} onSaved={()=>{setRefundOrder(null);load(true);}}/>}
       {manager && (

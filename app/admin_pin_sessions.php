@@ -97,7 +97,7 @@ function readAdminPinSession(
     $locked =
         $session["locked_at"] !== null ||
         time() - strtotime($session["last_activity_at"] . " UTC") >=
-            ADMIN_PIN_IDLE_SECONDS ||
+            min(ADMIN_PIN_IDLE_SECONDS,max(300,(int)($session['idle_seconds']??ADMIN_PIN_IDLE_SECONDS))) ||
         (!$setup && (int) $session["pin_version"] !== (int) $version);
     if ($locked && !$session["locked_at"]) {
         $pdo->prepare(
@@ -127,7 +127,8 @@ function adminPinSessionView(array $session): array
         "expires_at" => strtotime($session["expires_at"] . " UTC") * 1000,
         "lock_at" =>
             strtotime($session["last_activity_at"] . " UTC") * 1000 +
-            ADMIN_PIN_IDLE_SECONDS * 1000,
+            min(ADMIN_PIN_IDLE_SECONDS,max(300,(int)($session['idle_seconds']??ADMIN_PIN_IDLE_SECONDS))) * 1000,
+        'shared_device'=>(int)($session['idle_seconds']??ADMIN_PIN_IDLE_SECONDS)===300,
         "server_time" => time() * 1000,
     ];
 }

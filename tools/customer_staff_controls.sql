@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS staff_access_policy(id INT PRIMARY KEY,enabled INT NOT NULL DEFAULT 0,closed INT NOT NULL DEFAULT 0,weekly_json TEXT NOT NULL,version INT NOT NULL DEFAULT 0,updated_at DATETIME NULL);
+INSERT IGNORE INTO staff_access_policy(id,weekly_json) VALUES(1,'[]');
+CREATE TABLE IF NOT EXISTS staff_access_overrides(user_id INT PRIMARY KEY,blocked_until DATETIME NULL,allowed_until DATETIME NULL,weekly_json TEXT NULL,reason TEXT NOT NULL,updated_by INT NOT NULL,updated_at DATETIME NOT NULL);
+CREATE TABLE IF NOT EXISTS order_handover_codes(order_id INT PRIMARY KEY,code_hash VARCHAR(255) NOT NULL,code_cipher TEXT NOT NULL,expires_at DATETIME NOT NULL,failed_attempts INT NOT NULL DEFAULT 0,blocked_until DATETIME NULL,used_at DATETIME NULL,verified_by INT NULL);
+CREATE TABLE IF NOT EXISTS shortage_outreach(id INT AUTO_INCREMENT PRIMARY KEY,shortage_id INT NOT NULL,stage VARCHAR(24) NOT NULL,channel VARCHAR(12) NOT NULL,status VARCHAR(32) NOT NULL,queue_id INT NULL,created_at DATETIME NOT NULL,updated_at DATETIME NOT NULL,UNIQUE KEY shortage_outreach_once(shortage_id,stage,channel));

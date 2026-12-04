@@ -69,3 +69,15 @@ CREATE TABLE IF NOT EXISTS picking_topups(reference VARCHAR(100) PRIMARY KEY,sho
 
 
 CREATE TABLE IF NOT EXISTS order_pricing_breakdowns(order_id INT PRIMARY KEY,item_cents INT NOT NULL,discount_cents INT NOT NULL,tax_cents INT NOT NULL,shipping_cents INT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS staff_access_policy(id INT PRIMARY KEY,enabled INT NOT NULL DEFAULT 0,closed INT NOT NULL DEFAULT 0,weekly_json TEXT NOT NULL,version INT NOT NULL DEFAULT 0,updated_at DATETIME NULL);
+INSERT OR IGNORE INTO staff_access_policy(id,weekly_json) VALUES(1,'[]');
+CREATE TABLE IF NOT EXISTS staff_access_overrides(user_id INT PRIMARY KEY,blocked_until DATETIME NULL,allowed_until DATETIME NULL,weekly_json TEXT NULL,reason TEXT NOT NULL,updated_by INT NOT NULL,updated_at DATETIME NOT NULL);
+CREATE TABLE IF NOT EXISTS order_handover_codes(order_id INT PRIMARY KEY,code_hash VARCHAR(255) NOT NULL,code_cipher TEXT NOT NULL,expires_at DATETIME NOT NULL,failed_attempts INT NOT NULL DEFAULT 0,blocked_until DATETIME NULL,used_at DATETIME NULL,verified_by INT NULL);
+CREATE TABLE IF NOT EXISTS shortage_outreach(id INTEGER PRIMARY KEY AUTOINCREMENT,shortage_id INT NOT NULL,stage VARCHAR(24) NOT NULL,channel VARCHAR(12) NOT NULL,status VARCHAR(32) NOT NULL,queue_id INT NULL,created_at DATETIME NOT NULL,updated_at DATETIME NOT NULL,UNIQUE(shortage_id,stage,channel));
+
+ALTER TABLE picking_shortages ADD COLUMN refund_cents INT NULL;
+
+ALTER TABLE admin_pin_sessions ADD COLUMN idle_seconds INT NOT NULL DEFAULT 1800;
+
+CREATE TABLE IF NOT EXISTS notification_queue(id INTEGER PRIMARY KEY AUTOINCREMENT,type VARCHAR(50),recipient VARCHAR(255),subject VARCHAR(255),message TEXT,payload TEXT,status VARCHAR(30) DEFAULT 'pending',attempts INT DEFAULT 0,last_error TEXT,scheduled_at DATETIME DEFAULT CURRENT_TIMESTAMP,created_at DATETIME DEFAULT CURRENT_TIMESTAMP,processed_at DATETIME NULL);

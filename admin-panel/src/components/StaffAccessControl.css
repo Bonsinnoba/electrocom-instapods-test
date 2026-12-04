@@ -1,0 +1,42 @@
+.staff-access-control > label:not(.tool-check) {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0;
+  font-weight: 600;
+}
+.staff-access-control > select { margin: 8px 0; }
+.staff-access-control input:not([type="checkbox"]),
+.staff-access-control select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--text-main);
+  font: inherit;
+}
+.staff-access-control input[type="checkbox"] { margin: 0 8px 0 0; }
+.staff-access-control .admin-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 12px;
+  margin: 18px 0 24px;
+}
+.staff-access-control .admin-fields-grid > div {
+  padding: 12px;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+}
+.staff-access-control .admin-fields-grid > div > label {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  font-weight: 600;
+}
+.staff-access-control .admin-fields-grid .tool-actions { margin-top: 10px; flex-wrap: nowrap; }
+.staff-access-control .admin-fields-grid input[type="time"] { flex: 1; width: 0; }
+.staff-access-control > .tool-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.staff-access-control > .tool-check { margin: 14px 0; }
+.staff-access-control details { margin: 16px 0; overflow-wrap: anywhere; }

@@ -127,6 +127,7 @@ try {
     if (!$order) {
         throw new InvalidArgumentException("Order not found.");
     }
+    if(strtolower($order['payment_method']??'')==='simulation')throw new InvalidArgumentException('Simulation orders have no received funds. A real payout cannot be recorded for this order.');
     $st = $pdo->prepare("SELECT * FROM refunds WHERE request_key=?");
     $st->execute([$key]);
     $previous = $st->fetch(PDO::FETCH_ASSOC);

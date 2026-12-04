@@ -1,3 +1,4 @@
+import StaffAccessControl from '../../components/StaffAccessControl';
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Save, ArrowUpRight, Check, RefreshCw, Lock, AlertCircle } from 'lucide-react';
@@ -74,12 +75,13 @@ export default function GlobalSettings() {
           {toggle('maintenanceMode','Maintenance mode','Temporarily restrict the storefront while maintenance is underway.')}
         </section>
         <section id="policy" className="admin-settings-section"><header><h2>Brand & security</h2><p>Consistent across the store and managed through reviewed releases.</p></header>
-          <div className="admin-policy-grid"><div><span>Brand</span><strong>{siteName}</strong></div><div><span>Password minimum</span><strong>{policy.passwordMinLength??8} characters</strong></div><div><span>Login attempt limit</span><strong>{policy.maxLoginAttempts??5} attempts</strong></div><div><span>Admin idle timeout</span><strong>{policy.sessionTimeout??120} minutes</strong></div></div>
+          <div className="admin-policy-grid"><div><span>Brand</span><strong>{siteName}</strong></div><div><span>Password minimum</span><strong>{policy.passwordMinLength??8} characters</strong></div><div><span>Login attempt limit</span><strong>{policy.maxLoginAttempts??5} attempts</strong></div><div><span>Staff session limit</span><strong>{policy.sessionTimeout??420} minutes</strong></div></div>
           <p className="admin-setting-note">Brand assets, colours, fonts, security limits and analytics definitions are versioned with the application. Integration credentials and backups are managed by deployment operations.</p>
         </section>
         <section className="admin-settings-section admin-settings-links"><header><h2>Looking for homepage content?</h2><p>Slides and pages have their own editors.</p></header><Link to="/sliders">Homepage & promotions <ArrowUpRight size={16}/></Link><Link to="/cms">Content pages <ArrowUpRight size={16}/></Link></section>
         <div className="admin-settings-savebar"><span role="status" aria-live="polite">{changed.length?`${changed.length} unsaved ${changed.length===1?'change':'changes'}`:<><Check size={15}/> All changes saved</>}</span><div><button type="button" className="btn" disabled={!changed.length||saving} onClick={()=>{setValues(baseline);setError('');}}>Discard changes</button><button className="btn btn-primary" type="submit" disabled={!changed.length||saving}>{saving?<RefreshCw size={15} className="animate-spin"/>:<Save size={15}/>} {saving?'Saving…':'Save changes'}</button></div></div>
       </div>
     </form>}
+    <StaffAccessControl/>
   </div>;
 }

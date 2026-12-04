@@ -85,7 +85,8 @@ try {
             ->fetchAll(PDO::FETCH_ASSOC);
         sendResponse(true, "Picking workspace loaded.", [
             "orders" => $rows,
-            "shortage_refunds" => $manager ? $pdo->query("SELECT id,order_id,quantity,credit_cents,state FROM picking_shortages WHERE state='refund_requested' ORDER BY id LIMIT 100")->fetchAll(PDO::FETCH_ASSOC) : [],
+            "shortage_refunds" => $manager ? $pdo->query("SELECT id,order_id,quantity,COALESCE(refund_cents,credit_cents) credit_cents,state FROM picking_shortages WHERE state IN ('refund_requested','replacement_refund_requested') ORDER BY id LIMIT 100")->fetchAll(PDO::FETCH_ASSOC) : [],
+            "customer_outreach" => $manager ? $pdo->query("SELECT x.shortage_id,s.order_id,x.stage,x.channel,x.status,q.status queue_status,q.attempts FROM shortage_outreach x JOIN picking_shortages s ON s.id=x.shortage_id LEFT JOIN notification_queue q ON q.id=x.queue_id WHERE s.state='awaiting_customer' ORDER BY x.id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC) : [],
             "late_topups" => $manager ? $pdo->query("SELECT reference,shortage_id,amount_cents FROM picking_topups WHERE status='late_refund_due' ORDER BY created_at LIMIT 100")->fetchAll(PDO::FETCH_ASSOC) : [],
             "page" => $page,
             "total" => $total,

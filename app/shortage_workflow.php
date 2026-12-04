@@ -2,8 +2,9 @@
 /** Verified shortages and replacement reservations. Caller holds the picking queue lock. */
 require_once __DIR__.'/checkout.php';
 require_once __DIR__.'/inventory_utils.php';
+require_once __DIR__.'/shortage_outreach.php';
 function shortageHold(PDO $pdo,int $order): bool {
-    $q=$pdo->prepare("SELECT COUNT(*) FROM picking_shortages WHERE order_id=? AND state IN ('awaiting_customer','reserved','refund_requested','late_refund_due')");$q->execute([$order]);return (int)$q->fetchColumn()>0;
+    $q=$pdo->prepare("SELECT COUNT(*) FROM picking_shortages WHERE order_id=? AND state IN ('awaiting_customer','reserved','refund_requested','replacement_refund_requested','late_refund_due')");$q->execute([$order]);return (int)$q->fetchColumn()>0;
 }
 function shortagePaidSnapshot(PDO $pdo,int $order): void {
     $q=$pdo->prepare('SELECT COUNT(*) FROM picking_paid_lines WHERE order_id=?');$q->execute([$order]);if($q->fetchColumn())return;
@@ -25,24 +26,39 @@ function shortageCreate(PDO $pdo,array $order,array $line,int $quantity,int $ins
     $credit=$allocation['base_cents']-$allocation['discount_cents']+$allocation['tax_cents'];
     $q=$pdo->prepare('SELECT * FROM order_pricing_breakdowns WHERE order_id=?');$q->execute([$order['order_id']]);$pricing=$q->fetch(PDO::FETCH_ASSOC);$line['paid_allocation']=$allocation;$line['tax_rate']=(int)$pricing['tax_cents']/max(1,(int)$pricing['item_cents']-(int)$pricing['discount_cents']);
     $pdo->prepare('INSERT INTO picking_shortages(order_id,line_id,user_id,quantity,credit_cents,inspector_id,original_json,created_at) VALUES(?,?,?,?,?,?,?,?)')->execute([$order['order_id'],$line['id'],$order['user_id'],$quantity,$credit,$inspector,json_encode($line),gmdate('Y-m-d H:i:s')]);
+    $shortageId=(int)$pdo->lastInsertId();shortageOutreach($pdo,['id'=>$shortageId,'user_id'=>$order['user_id'],'order_id'=>$order['order_id']],'initial');
     pickingEvent($pdo,(int)$order['order_id'],'stock_exception','Inspection confirmed an unavailable item. Your replacement or refund choice is needed.');
-    pickingNotify($pdo,(int)$order['order_id'],'Order action required','Inspection confirmed a shortage in order #'.$order['order_id'].'. Open Notifications to choose an available variant or request a refund.');
+    pickingNotify($pdo,(int)$order['order_id'],'Order action required','Inspection confirmed a shortage in order #'.$order['order_id'].'. Open Notifications to choose an available replacement or request a refund.');
 }
-function shortageOptions(PDO $pdo,array $s): array {
-    $original=json_decode($s['original_json'],true);$q=$pdo->prepare("SELECT * FROM products WHERE id=? AND status='active'");$q->execute([$original['product_id']]);$product=$q->fetch(PDO::FETCH_ASSOC);if(!$product)return [];
-    $q=$pdo->prepare('SELECT * FROM product_variants WHERE product_id=? AND id<>? ORDER BY id');$q->execute([$original['product_id'],$original['variant_id']??0]);$options=[];
-    foreach($q->fetchAll(PDO::FETCH_ASSOC)as$v){$color=variantColor($v);$price=checkoutLinePrice($pdo,$product,['id'=>$product['id'],'variant_id'=>$v['id'],'selected_color'=>$color]);
-        $base=(int)round($price*100)*(int)$s['quantity'];$amount=$base+(int)round($base*(float)$original['tax_rate']);
-        $held=(int)$s['replacement_variant_id']===(int)$v['id']&&(int)$s['stock_held']===1?(int)$s['quantity']:0;
-        $available=min(getAvailableStock($product['id'],$pdo)+$held,availableVariantStock($pdo,(int)$product['id'],$v,(int)$product['stock_quantity'])+$held);
-        if($amount<(int)$s['credit_cents']||$available<(int)$s['quantity'])continue;
-        $options[]=['variant_id'=>(int)$v['id'],'sku'=>$v['sku'],'attributes'=>json_decode($v['attributes']??'{}',true),'image_url'=>$v['image_url']??$product['image_url']??null,'quantity'=>(int)$s['quantity'],'replacement_cents'=>$amount,'topup_cents'=>$amount-(int)$s['credit_cents'],'base_cents'=>$base,'tax_cents'=>$amount-$base];
+function shortageOptions(PDO $pdo,array $s,string $search='',?int $productId=null,?int $replacementQuantity=null): array {
+    $original=json_decode($s['original_json'],true);$requestedQty=$replacementQuantity??(int)$s['quantity'];if($requestedQty<1||$requestedQty>max(9999,(int)$s['quantity']))throw new InvalidArgumentException('Replacement quantity exceeds the allowed limit.');$params=[];$where="status='active'";
+    if($productId!==null){$where.=' AND id=?';$params[]=$productId;}elseif($search!==''){$where.=' AND LOWER(name) LIKE ?';$params[]='%'.mb_strtolower(mb_substr($search,0,80)).'%';}
+    $q=$pdo->prepare("SELECT * FROM products WHERE $where ORDER BY CASE WHEN id=".(int)$original['product_id']." THEN 0 ELSE 1 END,name,id LIMIT 40");$q->execute($params);$options=[];
+    foreach($q->fetchAll(PDO::FETCH_ASSOC)as$product){
+        $v=$pdo->prepare('SELECT * FROM product_variants WHERE product_id=? ORDER BY id LIMIT 80');$v->execute([$product['id']]);$variants=$v->fetchAll(PDO::FETCH_ASSOC);if(!$variants)$variants=[null];
+        foreach($variants as$variant){try{
+            $color=checkoutSelectedColor($pdo,['id'=>$product['id']],$variant);$vid=(int)($variant['id']??0);
+            if((int)$product['id']===(int)$original['product_id']&&$vid===(int)($original['variant_id']??0)&&$color===($original['selected_color']??null))continue;
+            $price=checkoutLinePrice($pdo,$product,['id'=>$product['id'],'variant_id'=>$vid?:null,'selected_color'=>$color]);
+            $base=(int)round($price*100)*$requestedQty;$amount=$base+(int)round($base*(float)$original['tax_rate']);if($amount>2147483647)continue;
+            $snapshot=$original['replacement_snapshot']??[];$held=(int)($snapshot['product_id']??$original['product_id'])===(int)$product['id']&&(int)$s['replacement_variant_id']===$vid&&(int)$s['stock_held']===1?(int)($snapshot['quantity']??$s['quantity']):0;
+            $available=getAvailableStock($product['id'],$pdo)+$held;if($variant)$available=min($available,availableVariantStock($pdo,(int)$product['id'],$variant,(int)$product['stock_quantity'])+$held);
+            if($available<$requestedQty)continue;
+            $options[]=['product_id'=>(int)$product['id'],'product_name'=>$product['name'],'variant_id'=>$vid,'sku'=>$variant['sku']??($product['product_code']??''),'attributes'=>$variant?json_decode($variant['attributes']??'{}',true):[],'selected_color'=>$color,'image_url'=>$variant['image_url']??$product['image_url']??null,'quantity'=>$requestedQty,'replacement_cents'=>$amount,'topup_cents'=>max(0,$amount-(int)$s['credit_cents']),'refund_cents'=>max(0,(int)$s['credit_cents']-$amount),'base_cents'=>$base,'tax_cents'=>$amount-$base];
+            if(count($options)>=80)return $options;
+        }catch(InvalidArgumentException $e){continue;}}
     }return $options;
 }
+function shortageIdentityValid(PDO $pdo,array $s): bool {
+    $original=json_decode($s['original_json'],true);$snap=$original['replacement_snapshot']??null;if(!$snap)return false;$pid=(int)($snap['product_id']??$original['product_id']);
+    $q=$pdo->prepare("SELECT id,colors FROM products WHERE id=? AND status='active'");$q->execute([$pid]);if(!$q->fetch(PDO::FETCH_ASSOC))return false;
+    $variant=null;if(!empty($s['replacement_variant_id'])){$q=$pdo->prepare('SELECT * FROM product_variants WHERE id=? AND product_id=?');$q->execute([$s['replacement_variant_id'],$pid]);$variant=$q->fetch(PDO::FETCH_ASSOC);if(!$variant||$snap['sku']!==$variant['sku']||$snap['attributes']!=json_decode($variant['attributes']??'{}',true))return false;}
+    try{return !array_key_exists('selected_color',$snap)||checkoutSelectedColor($pdo,['id'=>$pid],$variant)===$snap['selected_color'];}catch(InvalidArgumentException $e){return false;}
+}
 function shortageReleaseStock(PDO $pdo,array $s): void {
-    if(!(int)$s['stock_held'])return;$original=json_decode($s['original_json'],true);
-    $pdo->prepare('UPDATE products SET stock_quantity=stock_quantity+? WHERE id=?')->execute([$s['quantity'],$original['product_id']]);
-    $pdo->prepare('UPDATE product_variants SET stock_quantity=stock_quantity+? WHERE id=? AND product_id=?')->execute([$s['quantity'],$s['replacement_variant_id'],$original['product_id']]);
+    if(!(int)$s['stock_held'])return;$original=json_decode($s['original_json'],true);$pid=(int)($original['replacement_snapshot']['product_id']??$original['product_id']);$rq=(int)($original['replacement_snapshot']['quantity']??$s['quantity']);
+    $pdo->prepare('UPDATE products SET stock_quantity=stock_quantity+? WHERE id=?')->execute([$rq,$pid]);
+    if(!empty($s['replacement_variant_id']))$pdo->prepare('UPDATE product_variants SET stock_quantity=stock_quantity+? WHERE id=? AND product_id=?')->execute([$rq,$s['replacement_variant_id'],$pid]);
     $pdo->prepare('UPDATE picking_shortages SET stock_held=0 WHERE id=?')->execute([$s['id']]);
 }
 function shortageExpireReservations(PDO $pdo): void {
@@ -61,15 +77,17 @@ function shortageRequeue(PDO $pdo,int $order): void {
 }
 function shortageApplyReplacement(PDO $pdo,array $s): void {
     if($s['state']!=='reserved'||!(int)$s['stock_held']||strtotime($s['reserved_until'].' UTC')<=time())throw new InvalidArgumentException('The replacement reservation has expired.');
-    $original=json_decode($s['original_json'],true);$s['replacement_base_cents']=$original['replacement_base_cents'];$q=$pdo->prepare('SELECT * FROM product_variants WHERE id=? AND product_id=?');$q->execute([$s['replacement_variant_id'],$original['product_id']]);$variant=$q->fetch(PDO::FETCH_ASSOC);if(!$variant)throw new InvalidArgumentException('Replacement variant no longer exists.');
-    $snap=$original['replacement_snapshot']??null;if(!$snap||$snap['sku']!==$variant['sku']||$snap['attributes']!=json_decode($variant['attributes']??'{}',true))throw new InvalidArgumentException('The reserved variant identity changed. Contact support before any further payment.');
+    $original=json_decode($s['original_json'],true);$s['replacement_base_cents']=$original['replacement_base_cents'];$snap=$original['replacement_snapshot'];$pid=(int)($snap['product_id']??$original['product_id']);$rq=(int)($snap['quantity']??$s['quantity']);
+    if(!shortageIdentityValid($pdo,$s))throw new InvalidArgumentException('The reserved replacement identity changed. Contact support before payment.');
     shortageRemoveOriginal($pdo,$s);
-    $q=$pdo->prepare('INSERT INTO order_items(order_id,product_id,quantity,price_at_purchase,variant_id,variant_sku,selected_attributes,selected_color) VALUES(?,?,?,?,?,?,?,?)');$q->execute([$s['order_id'],$original['product_id'],$s['quantity'],$s['replacement_base_cents']/100/$s['quantity'],$variant['id'],$variant['sku'],$variant['attributes'],variantColor($variant)]);$line=(int)$pdo->lastInsertId();
-    $pdo->prepare('INSERT INTO picking_paid_lines(line_id,order_id,quantity,value_cents,base_cents,discount_cents,tax_cents) VALUES(?,?,?,?,?,0,?)')->execute([$line,$s['order_id'],$s['quantity'],$s['quote_cents'],$s['replacement_base_cents'],$s['quote_cents']-$s['replacement_base_cents']]);
+    $q=$pdo->prepare('INSERT INTO order_items(order_id,product_id,quantity,price_at_purchase,variant_id,variant_sku,selected_attributes,selected_color) VALUES(?,?,?,?,?,?,?,?)');$q->execute([$s['order_id'],$pid,$rq,$s['replacement_base_cents']/100/$rq,$s['replacement_variant_id']?:null,$snap['sku']?:null,json_encode($snap['attributes']),$snap['selected_color']??null]);$line=(int)$pdo->lastInsertId();
+    $pdo->prepare('INSERT INTO picking_paid_lines(line_id,order_id,quantity,value_cents,base_cents,discount_cents,tax_cents) VALUES(?,?,?,?,?,0,?)')->execute([$line,$s['order_id'],$rq,$s['quote_cents'],$s['replacement_base_cents'],$s['quote_cents']-$s['replacement_base_cents']]);
     $a=$original['paid_allocation'];
     $pdo->prepare('UPDATE orders SET total_amount=total_amount+?,discount_amount=GREATEST(0,discount_amount-?) WHERE id=?')->execute([$s['topup_cents']/100,$a['discount_cents']/100,$s['order_id']]);
     $pdo->prepare('UPDATE order_pricing_breakdowns SET item_cents=item_cents+?,discount_cents=discount_cents-?,tax_cents=tax_cents+? WHERE order_id=?')->execute([$s['replacement_base_cents']-$a['base_cents'],$a['discount_cents'],$s['quote_cents']-$s['replacement_base_cents']-$a['tax_cents'],$s['order_id']]);
-    $pdo->prepare("UPDATE picking_shortages SET state='replaced',replacement_line_id=?,stock_held=0,resolved_at=? WHERE id=?")->execute([$line,gmdate('Y-m-d H:i:s'),$s['id']]);
+    $balance=(int)($s['refund_cents']??0);$state=$balance>0?'replacement_refund_requested':'replaced';
+    $pdo->prepare("UPDATE picking_shortages SET state=?,replacement_line_id=?,refund_cents=?,stock_held=0,resolved_at=? WHERE id=?")->execute([$state,$line,$balance,$balance>0?null:gmdate('Y-m-d H:i:s'),$s['id']]);
+    if($balance>0){pickingEvent($pdo,(int)$s['order_id'],'stock_exception','Your lower-price replacement is selected. The remaining balance refund is awaiting processing.');$pdo->prepare("INSERT INTO notifications(user_id,title,message,type,audience,recipient_role) SELECT id,'Replacement balance refund',?,'order','staff',role FROM users WHERE role IN ('super','store_manager')")->execute(['Order #'.$s['order_id'].' needs a balance refund of GHS '.number_format($balance/100,2).'. Review the refund in Picking & inspection.']);}
     shortageRequeue($pdo,(int)$s['order_id']);pickingEvent($pdo,(int)$s['order_id'],'picking','Your selected replacement will be picked and independently inspected.');
 }
 /** Called only with a verified provider response, never a browser success flag. */
@@ -80,22 +98,23 @@ function shortageVerifyPayment(PDO $pdo,string $reference,array $payment): array
     $original=json_decode($s['original_json'],true);$payerEmail=($original['payer_email']??null)?:$s['email'];
     $meta=$payment['metadata']??[];if(is_string($meta))$meta=json_decode($meta,true);
     if(($payment['status']??'')!=='success'||($payment['currency']??'')!=='GHS'||($payment['reference']??'')!==$reference||(int)($payment['amount']??0)!==(int)$top['amount_cents']||strtolower($payment['customer']['email']??'')!==strtolower($payerEmail)||(int)($meta['shortage_id']??0)!==(int)$s['id']||(int)($meta['user_id']??0)!==(int)$s['user_id'])throw new InvalidArgumentException('Payment does not match this replacement.');
-    $original=json_decode($s['original_json'],true);$snap=$original['replacement_snapshot']??null;$q=$pdo->prepare('SELECT sku,attributes FROM product_variants WHERE id=? AND product_id=?');$q->execute([$s['replacement_variant_id'],$original['product_id']]);$variant=$q->fetch(PDO::FETCH_ASSOC);$identityChanged=!$snap||!$variant||$snap['sku']!==$variant['sku']||$snap['attributes']!=json_decode($variant['attributes']??'{}',true);
+    $identityChanged=!shortageIdentityValid($pdo,$s);
     $late=$identityChanged||$s['order_status']!=='processing'||$s['reference']!==$reference||$s['state']!=='reserved'||strtotime($s['reserved_until'].' UTC')<=time();
     $pdo->prepare('UPDATE picking_topups SET status=?,verified_at=? WHERE reference=?')->execute([$late?'late_refund_due':'verified',gmdate('Y-m-d H:i:s'),$reference]);
     if($late){if($s['reference']===$reference&&$s['state']==='reserved'){shortageReleaseStock($pdo,$s);$pdo->prepare("UPDATE picking_shortages SET state='awaiting_customer',authorization_url=NULL WHERE id=?")->execute([$s['id']]);}pickingNotify($pdo,(int)$s['order_id'],'Order action required','A replacement payment arrived after its reservation ended. The payment is recorded for refund review; no replacement has been dispatched.');$pdo->prepare("INSERT INTO notifications(user_id,title,message,type,audience,recipient_role) SELECT id,'Late replacement payment',?,'info','staff',role FROM users WHERE role IN ('super','store_manager')")->execute(['Review top-up '.$reference.' for refund. Amount GHS '.number_format($top['amount_cents']/100,2)]);return ['status'=>'late_refund_due'];}
     shortageApplyReplacement($pdo,$s);return ['status'=>'verified'];
 }
 function shortageRefundCompleted(PDO $pdo,int $order): void {
-    $q=$pdo->prepare("SELECT COALESCE(SUM(credit_cents),0) FROM picking_shortages WHERE order_id=? AND state IN ('refund_requested','refunded')");$q->execute([$order]);$due=(int)$q->fetchColumn();if(!$due)return;
+    $q=$pdo->prepare("SELECT COALESCE(SUM(COALESCE(refund_cents,credit_cents)),0) FROM picking_shortages WHERE order_id=? AND state IN ('refund_requested','refunded','replacement_refund_requested','replaced')");$q->execute([$order]);$due=(int)$q->fetchColumn();if(!$due)return;
     require_once __DIR__.'/admin_finance_tools.php';$q=$pdo->prepare('SELECT * FROM orders WHERE id=?');$q->execute([$order]);$paidOrder=$q->fetch(PDO::FETCH_ASSOC);
     $q=$pdo->prepare("SELECT COALESCE(SUM(amount),0) FROM refunds WHERE order_id=? AND status='processed'");$q->execute([$order]);if((int)round((float)$q->fetchColumn()*100)<(int)round(adminRefundQuote($pdo,$paidOrder)['confirmed_return_value']*100))return;
-    $pdo->prepare("UPDATE picking_shortages SET state='refunded',resolved_at=? WHERE order_id=? AND state='refund_requested'")->execute([gmdate('Y-m-d H:i:s'),$order]);shortageRequeue($pdo,$order);
+    $pdo->prepare("UPDATE picking_shortages SET state=CASE WHEN state='replacement_refund_requested' THEN 'replaced' ELSE 'refunded' END,resolved_at=? WHERE order_id=? AND state IN ('refund_requested','replacement_refund_requested')")->execute([gmdate('Y-m-d H:i:s'),$order]);shortageRequeue($pdo,$order);
+    pickingEvent($pdo,$order,'refund_processed','The confirmed unavailable-item refund has been recorded as processed.');pickingNotify($pdo,$order,'Refund processed','The unavailable-item refund for order #'.$order.' has been recorded as processed.');
     $q=$pdo->prepare('SELECT COALESCE(SUM(quantity),0) FROM order_items WHERE order_id=?');$q->execute([$order]);if(!(int)$q->fetchColumn())$pdo->prepare("UPDATE orders SET status='cancelled' WHERE id=?")->execute([$order]);
 }
 
 function shortageInitializePayment(array $s,array $config): string {
-    if(empty($config['PAYSTACK_SECRET']))throw new InvalidArgumentException('Top-up payments are not configured.');
+    if(empty($config['PAYSTACK_SECRET']))throw new InvalidArgumentException('Online top-up payments are temporarily unavailable. Try later or request a refund.');
     if($s['authorization_url'])return $s['authorization_url'];
     $original=json_decode($s['original_json'],true);$payload=['email'=>$original['payer_email']??$s['email'],'amount'=>(string)$s['topup_cents'],'currency'=>'GHS','reference'=>$s['reference'],'callback_url'=>rtrim($config['APP_URL'],'/').'/notifications?shortage_payment='.rawurlencode($s['reference']),'metadata'=>json_encode(['shortage_id'=>(int)$s['id'],'order_id'=>(int)$s['order_id'],'user_id'=>(int)$s['user_id']])];
     $ch=curl_init('https://api.paystack.co/transaction/initialize');curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>json_encode($payload),CURLOPT_HTTPHEADER=>['Authorization: Bearer '.$config['PAYSTACK_SECRET'],'Content-Type: application/json'],CURLOPT_CONNECTTIMEOUT=>10,CURLOPT_TIMEOUT=>30]);try{$result=json_decode(curl_exec($ch)?:'',true);}finally{curl_close($ch);}

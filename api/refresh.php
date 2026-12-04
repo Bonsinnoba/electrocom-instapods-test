@@ -67,6 +67,7 @@ try {
     $adminSession = null;$adminSid = null;
     $bound=$pdo->prepare('SELECT id FROM admin_pin_sessions WHERE refresh_hash=? AND user_id=?');$bound->execute([hash('sha256',$refreshToken),$userId]);$boundSid=$bound->fetchColumn();
     if($appId==='admin'){
+        require_once __DIR__.'/../app/staff_access.php';staffAccessEnforce($pdo,(int)$userId,$user['role']);
         if(!adminInterfaceRole($user['role']))sendResponse(false,'Staff access is required.',null,403);
         $adminSid=$boundSid?:null;$adminSession=readAdminPinSession($pdo,$userId,$adminSid,true);
     }elseif($boundSid){sendResponse(false,'Sign in to the storefront separately to renew this session.',null,401);}
