@@ -7563,17 +7563,13 @@ button.btn-login:hover {
 /* ── FAQ Accordion ── */
 .support-faq-list {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   align-items: start;
 }
 
-/* Open item spans both columns for full-width answer readability */
-.support-faq-item.open {
-  grid-column: 1 / -1;
-}
-
 .support-faq-item {
+  min-width: 0;
   border-radius: 16px;
   border: 1.5px solid var(--border-light);
   background: var(--bg-surface);
@@ -7593,7 +7589,6 @@ button.btn-login:hover {
   border-color: var(--primary-blue);
   background: linear-gradient(135deg, rgba(var(--primary-blue-rgb), 0.04), var(--bg-surface));
   box-shadow: 0 6px 24px rgba(var(--primary-blue-rgb), 0.1);
-  /* grid-column set above when open */
 }
 
 .support-faq-question {
@@ -8024,10 +8019,6 @@ button.btn-login:hover {
   /* Collapse FAQ to single column on tablet */
   .support-faq-list {
     grid-template-columns: 1fr;
-  }
-
-  .support-faq-item.open {
-    grid-column: auto;
   }
 
   .support-form-row {
