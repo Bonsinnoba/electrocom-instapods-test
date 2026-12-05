@@ -59,6 +59,16 @@ if ($file !== null) {
     exit;
 }
 
+// Missing build assets are not SPA routes. Old tabs must receive a real miss
+// so the client can recover to the current release instead of parsing HTML as JS.
+if (preg_match('~^/(?:admin/)?assets(?:/|$)~', $uri)) {
+    http_response_code(404);
+    header('Cache-Control: no-store');
+    header('Content-Type: text/plain; charset=utf-8');
+    echo 'Asset not found';
+    exit;
+}
+
 header('Content-Type: text/html');
 header('Cache-Control: no-cache');
 $isAdmin = $uri === '/admin' || str_starts_with($uri, '/admin/');

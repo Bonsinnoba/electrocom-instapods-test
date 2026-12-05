@@ -661,6 +661,10 @@ class Regression(unittest.TestCase):
                 self.assertEqual(self.request(path, user=None)[0], 404)
 
     def test_router_preserves_spa_and_static_routes(self):
+        for path in ['/assets/Transactions-obsolete.js','/admin/assets/missing.css']:
+            status, body, headers = self.request(path, user=None)
+            self.assertEqual(status,404)
+            self.assertNotIn('OFFLINE',body)
         for path, content in [('/shop', 'OFFLINE STOREFRONT'), ('/admin/orders', 'OFFLINE ADMIN'), ('/app.js', 'console.log')]:
             status, body, _ = self.request(path, user=None)
             self.assertEqual(status, 200)

@@ -39,6 +39,7 @@ const decodeJwtExp = (token) => {
 export const UserProvider = ({ children }) => {
   // Only a server-confirmed identity may populate private UI after a reload.
   const [user, setUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
 
   useEffect(() => {
     const syncSignout = (event) => {
@@ -303,7 +304,8 @@ export const UserProvider = ({ children }) => {
   // If a session cookie or shared token exists, we should validate it even when the local user object
   // is absent due to browser refresh or missing secure storage state.
   useEffect(() => {
-      if (hasCheckedStatus.current || locallySignedOut()) return;
+      if (hasCheckedStatus.current) return;
+      if (locallySignedOut()) { setAuthReady(true); return; }
 
       const hasStoredToken = Boolean(secureStorage.getItem('token', 'shared'));
       let lastUserId = null;
@@ -315,7 +317,7 @@ export const UserProvider = ({ children }) => {
         }
       }
 
-      if (!user && !hasStoredToken && !lastUserId) return;
+      if (!user && !hasStoredToken && !lastUserId) { setAuthReady(true); return; }
 
       hasCheckedStatus.current = true;
       const intent = sessionIntent();
@@ -329,7 +331,7 @@ export const UserProvider = ({ children }) => {
           }
       }).catch(err => {
           console.error('Session validation failed:', err);
-      });
+      }).finally(() => setAuthReady(true));
   }, [user, login, logout]);
 
   const resetUser = () => {
@@ -347,7 +349,7 @@ export const UserProvider = ({ children }) => {
 
   const [authModal, setAuthModal] = useState({ isOpen: false, mode: 'signin' });
 
-  const openAuthModal = (mode = 'signin') => {
+  const openAuthModal = useCallback((mode = 'signin') => {
     // Wrapped in startTransition: AuthModal is lazy-loaded, and opening it
     // directly from a synchronous click handler (Cart's "Login to Checkout",
     // Favorites' login prompt, Navbar's cart icon) throws React error #426
@@ -355,11 +357,15 @@ export const UserProvider = ({ children }) => {
     startTransition(() => {
       setAuthModal({ isOpen: true, mode });
     });
-  };
+  }, []);
 
-  const closeAuthModal = () => {
+  const closeAuthModal = useCallback(() => {
     setAuthModal(prev => ({ ...prev, isOpen: false }));
-  };
+  }, []);
+
+  useEffect(() => {
+    if (user) closeAuthModal();
+  }, [user, closeAuthModal]);
 
   const handleStaySignedIn = (event) => {
     recordActivity(event);
@@ -368,6 +374,7 @@ export const UserProvider = ({ children }) => {
   return (
     <UserContext.Provider value={{ 
       user, 
+      authReady,
       updateUser,
       login, 
       resetUser, 

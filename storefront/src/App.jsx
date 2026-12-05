@@ -83,7 +83,7 @@ const RouteLoader = ({ children }) => (
 function AppContent() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, login: handleContextLogin, logout, authModal, openAuthModal, closeAuthModal } = useUser();
+  const { user, authReady, login: handleContextLogin, logout, authModal, openAuthModal, closeAuthModal } = useUser();
   const { siteSettings, formatPrice } = useSettings();
   const [isMaintenanceMode, setIsMaintenanceMode] = useState(false);
   const lastFetchRef = React.useRef(0);
@@ -480,14 +480,14 @@ function AppContent() {
 
   useEffect(() => {
     const protectedRoutes = ['/settings', '/transactions', '/profile', '/orders', '/notifications', '/cart'];
-     if (protectedRoutes.includes(location.pathname) && !user) {
+     if (authReady && protectedRoutes.includes(location.pathname) && !user) {
         setRedirectPath(location.pathname);
         startTransition(() => {
           navigate('/');
         });
         openAuthModal('signin');
      }
-  }, [location.pathname, user, navigate, openAuthModal]);
+  }, [location.pathname, user, authReady, navigate, openAuthModal]);
 
   useEffect(() => {
     if (user && redirectPath) {
@@ -722,12 +722,14 @@ class ErrorBoundary extends Component {
     if (this.state.hasError) {
       return (
         <div style={{ padding: '50px', background: '#fee2e2', color: '#991b1b', minHeight: '100vh' }}>
-          <h1>Something went wrong.</h1>
-          <details style={{ whiteSpace: 'pre-wrap', marginTop: '20px', background: '#fff', padding: '20px', border: '1px solid #fca5a5' }}>
+          <h1>This page could not load.</h1>
+          <p>Check your connection and reload to get the latest version of the store.</p>
+          <button type="button" onClick={() => window.location.reload()}>Reload page</button>
+          {import.meta.env.DEV && <details style={{ whiteSpace: 'pre-wrap', marginTop: '20px', background: '#fff', padding: '20px', border: '1px solid #fca5a5' }}>
             {this.state.error && this.state.error.toString()}
             <br />
             {this.state.errorInfo && this.state.errorInfo.componentStack}
-          </details>
+          </details>}
         </div>
       );
     }
