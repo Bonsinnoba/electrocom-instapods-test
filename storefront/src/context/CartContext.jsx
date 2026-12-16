@@ -14,6 +14,7 @@ export const CartProvider = ({ children }) => {
 
   // Cart lives in the DB — no localStorage
   const [cartItems, setCartItems] = useState([]);
+  const [isCartLoading, setIsCartLoading] = useState(true);
 
   const [appliedCoupon, setAppliedCoupon] = useState(null);
   const couponRequest = useRef(0);
@@ -36,6 +37,7 @@ export const CartProvider = ({ children }) => {
       lastCartItemsRef.current = null;
       isInitialLoadRef.current = true;
       isFetchingRef.current = false;
+      setIsCartLoading(false);
       return;
     }
 
@@ -49,6 +51,7 @@ export const CartProvider = ({ children }) => {
     // Don't fire a concurrent duplicate request
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
+    setIsCartLoading(true);
 
     const loadFromServer = async () => {
       try {
@@ -60,6 +63,7 @@ export const CartProvider = ({ children }) => {
         lastCartItemsRef.current = [];
       } finally {
         isFetchingRef.current = false;
+        setIsCartLoading(false);
       }
     };
 
@@ -212,6 +216,7 @@ export const CartProvider = ({ children }) => {
   return (
     <CartContext.Provider value={{ 
       cartItems, 
+      isCartLoading,
       addToCart, 
       removeFromCart, 
       updateQuantity, 
