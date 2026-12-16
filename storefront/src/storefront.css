@@ -933,6 +933,14 @@
   border-bottom: 1px solid var(--store-line);
   color: var(--store-ink);
 }
+.store-side-cart-image {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 4px;
+  background: #f4f6f8;
+  object-fit: contain;
+}
 .store-side-cart-item-copy {
   display: flex;
   min-width: 0;

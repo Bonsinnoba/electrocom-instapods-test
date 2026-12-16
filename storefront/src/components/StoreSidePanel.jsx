@@ -85,6 +85,7 @@ function CartPanel({ cartItems, isLoading, formatPrice, merged = false }) {
               const quantity = Number(item.quantity) || 0;
               return (
                 <div className="store-side-cart-item" key={`${item.id}-${item.selectedColor || item.selected_color || "default"}-${index}`}>
+                  <img className="store-side-cart-image" src={item.image} alt="" loading="lazy" />
                   <div className="store-side-cart-item-copy">
                     <strong>{item.name}</strong>
                     <small>{formatPrice(item.price)} × {quantity}</small>
