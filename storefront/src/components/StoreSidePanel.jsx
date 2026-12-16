@@ -1,4 +1,4 @@
-import { ArrowRight, MapPin, ShoppingCart, PackageOpen } from "lucide-react";
+import { ArrowRight, MapPin, ShoppingCart, PackageOpen, Plus, Minus } from "lucide-react";
 import TransitionLink from "./TransitionLink";
 import { useSettings } from "../hooks/useSettings";
 import { useCart } from "../hooks/useCart";
@@ -64,7 +64,7 @@ function SavedItemsPanel({ wishlistItems, onProductClick, formatPrice }) {
   );
 }
 
-function CartPanel({ cartItems, isLoading, formatPrice, merged = false }) {
+function CartPanel({ cartItems, isLoading, formatPrice, updateQuantity, removeFromCart, merged = false }) {
   const subtotal = cartItems.reduce(
     (sum, item) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 0),
     0,
@@ -83,12 +83,22 @@ function CartPanel({ cartItems, isLoading, formatPrice, merged = false }) {
           <div className="store-side-cart-items">
             {cartItems.map((item, index) => {
               const quantity = Number(item.quantity) || 0;
+              const color = item.selectedColor || item.selected_color || "Default";
               return (
                 <div className="store-side-cart-item" key={`${item.id}-${item.selectedColor || item.selected_color || "default"}-${index}`}>
                   <img className="store-side-cart-image" src={item.image} alt="" loading="lazy" />
                   <div className="store-side-cart-item-copy">
                     <strong>{item.name}</strong>
-                    <small>{formatPrice(item.price)} × {quantity}</small>
+                    <small>{formatPrice(item.price)} each</small>
+                    <div className="store-side-cart-quantity" role="group" aria-label={`Quantity for ${item.name}`}>
+                      <button type="button" aria-label={quantity === 1 ? `Remove ${item.name} from cart` : `Decrease quantity of ${item.name}`} onClick={() => quantity === 1 ? removeFromCart(item.id, color) : updateQuantity(item.id, color, -1)}>
+                        <Minus size={11} />
+                      </button>
+                      <span aria-live="polite">{quantity}</span>
+                      <button type="button" aria-label={`Increase quantity of ${item.name}`} onClick={() => updateQuantity(item.id, color, 1)}>
+                        <Plus size={11} />
+                      </button>
+                    </div>
                   </div>
                   <b>{formatPrice((Number(item.price) || 0) * quantity)}</b>
                 </div>
@@ -113,7 +123,7 @@ function CartPanel({ cartItems, isLoading, formatPrice, merged = false }) {
 export default function StoreSidePanel({ products = [], onProductClick }) {
   const { formatPrice } = useSettings();
   const { user } = useUser();
-  const { cartItems = [], isCartLoading = false } = useCart();
+  const { cartItems = [], isCartLoading = false, updateQuantity, removeFromCart } = useCart();
   const { wishlistItems = [] } = useWishlist();
   const signedIn = Boolean(user);
   const distinctCartItems = cartItems.length;
@@ -126,11 +136,11 @@ export default function StoreSidePanel({ products = [], onProductClick }) {
       {signedIn ? (
         <>
           {hasCart ? (
-            <CartPanel cartItems={cartItems} isLoading={isCartLoading} formatPrice={formatPrice} merged={mergePanels} />
+            <CartPanel cartItems={cartItems} isLoading={isCartLoading} formatPrice={formatPrice} updateQuantity={updateQuantity} removeFromCart={removeFromCart} merged={mergePanels} />
           ) : savedItems.length > 0 ? (
             <SavedItemsPanel wishlistItems={savedItems} onProductClick={onProductClick} formatPrice={formatPrice} />
           ) : (
-            <CartPanel cartItems={cartItems} isLoading={isCartLoading} formatPrice={formatPrice} />
+            <CartPanel cartItems={cartItems} isLoading={isCartLoading} formatPrice={formatPrice} updateQuantity={updateQuantity} removeFromCart={removeFromCart} />
           )}
           {!mergePanels && <MostSoldPanel products={products} onProductClick={onProductClick} formatPrice={formatPrice} />}
         </>
