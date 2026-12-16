@@ -90,18 +90,17 @@ function CartPanel({ cartItems, isLoading, formatPrice, updateQuantity, removeFr
               return (
                 <div className="store-side-cart-item" key={`${item.id}-${item.selectedColor || item.selected_color || "default"}-${index}`}>
                   <img className="store-side-cart-image" src={item.image} alt="" loading="lazy" />
-                  <div className="store-side-cart-item-copy">
-                    <strong>{item.name}</strong>
-                    <small>{formatPrice(item.price)} each</small>
-                    <div className="store-side-cart-quantity" role="group" aria-label={`Quantity for ${item.name}`}>
-                      <button type="button" aria-label={quantity === 1 ? `Remove ${item.name} from cart` : `Decrease quantity of ${item.name}`} onClick={() => quantity === 1 ? removeFromCart(item.id, color) : updateQuantity(item.id, color, -1)}>
-                        <Minus size={11} />
-                      </button>
-                      <span aria-live="polite">{quantity}</span>
-                      <button type="button" aria-label={`Increase quantity of ${item.name}`} onClick={() => updateQuantity(item.id, color, 1)}>
-                        <Plus size={11} />
-                      </button>
+                  <div className="store-side-cart-quantity" role="group" aria-label={`Quantity for ${item.name}`}>
+                    <button type="button" aria-label={quantity === 1 ? `Remove ${item.name} from cart` : `Decrease quantity of ${item.name}`} onClick={() => quantity === 1 ? removeFromCart(item.id, color) : updateQuantity(item.id, color, -1)}>
+                      <Minus size={12} />
+                    </button>
+                    <div className="store-side-cart-item-copy">
+                      <strong>{item.name}</strong>
+                      <small>{formatPrice(item.price)} each · Qty {quantity}</small>
                     </div>
+                    <button type="button" aria-label={`Increase quantity of ${item.name}`} onClick={() => updateQuantity(item.id, color, 1)}>
+                      <Plus size={12} />
+                    </button>
                   </div>
                   <b>{formatPrice((Number(item.price) || 0) * quantity)}</b>
                 </div>

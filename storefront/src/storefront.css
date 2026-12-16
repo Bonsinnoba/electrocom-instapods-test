@@ -855,7 +855,13 @@
   max-height: 300px;
   overflow-y: auto;
   padding-right: 4px;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent);
+}
+.store-side-pick-list.is-scrollable::-webkit-scrollbar,
+.store-side-cart-items.is-scrollable::-webkit-scrollbar {
+  display: none;
 }
 .store-side-picks .store-side-pick-list > button {
   display: flex;
@@ -934,7 +940,9 @@
 .store-side-cart-items.is-scrollable {
   max-height: 300px;
   overflow-y: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent);
 }
 .store-side-cart-item {
   display: flex;
@@ -974,38 +982,32 @@
   font-weight: 500;
 }
 .store-side-cart-quantity {
-  display: inline-flex;
+  display: flex;
+  flex: 1;
   align-items: center;
-  align-self: flex-start;
-  overflow: hidden;
-  border: 1px solid var(--store-line);
-  border-radius: 4px;
+  min-width: 0;
+  gap: 3px;
 }
 .store-side-cart-quantity button {
   display: grid;
-  width: 23px;
-  height: 22px;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 26px;
   padding: 0;
   place-items: center;
   border: 0;
   background: transparent;
-  color: var(--store-ink);
+  color: var(--store-muted);
   cursor: pointer;
 }
 .store-side-cart-quantity button:hover {
   background: var(--store-soft);
   color: var(--primary-blue);
+  border-radius: 4px;
 }
 .store-side-cart-quantity button:focus-visible {
   outline: 2px solid var(--primary-blue);
   outline-offset: -2px;
-}
-.store-side-cart-quantity span {
-  min-width: 22px;
-  color: var(--store-ink);
-  font-size: 10px;
-  font-weight: 600;
-  text-align: center;
 }
 .store-side-cart-total {
   display: flex;
