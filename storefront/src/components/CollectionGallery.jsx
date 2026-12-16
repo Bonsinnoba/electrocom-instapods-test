@@ -67,11 +67,13 @@ export default function CollectionGallery({ slides, title = 'Explore the collect
           const slideIndex = indexFor(position);
           const slide = slides[slideIndex];
           const active = offset === 0;
+          const distance = Math.abs(offset);
+          const panelPosition = active ? 'is-center' : distance === 1 ? 'is-near' : 'is-far';
           const accessible = compact ? active : Math.abs(offset) <= 2 && !offsets.some(other =>
             Math.abs(other) <= 2 && indexFor(activeIndex + other) === slideIndex &&
             (Math.abs(other) < Math.abs(offset) || (Math.abs(other) === Math.abs(offset) && other > offset)));
           return (
-            <article key={position} className={`collection-gallery-panel ${active ? 'active' : ''} ${slide.product ? 'is-product' : ''}`}
+            <article key={position} className={`collection-gallery-panel ${panelPosition} ${offset < 0 ? 'is-left' : offset > 0 ? 'is-right' : ''} ${active ? 'active' : ''} ${slide.product ? 'is-product' : ''}`}
               style={{ '--offset': offset, '--side': Math.sign(offset) }} data-text-position={slide.position || 'bottom'}
               aria-hidden={!accessible} aria-roledescription="slide" aria-label={slide.title}>
               {slide.video
