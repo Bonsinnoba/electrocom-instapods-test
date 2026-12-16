@@ -131,7 +131,8 @@ function ProductCard({
       const startX = from.left + from.width / 2;
       const startY = from.top + from.height / 2;
       const endX = to.left + to.width / 2;
-      const endY = to.top + to.height / 2;
+      // Land on the upper edge of the cart icon so the item finishes its flight rising into it.
+      const endY = Math.min(to.top + to.height * .25, startY - 12);
       const deltaX = endX - startX;
       const deltaY = endY - startY;
       const flyingImage = source.cloneNode();
@@ -150,9 +151,9 @@ function ProductCard({
       flyingImage.animate([
         { offset: 0, transform: 'translate(-50%, -50%) scale(.82)', opacity: 0 },
         { offset: .12, transform: 'translate(-50%, -50%) scale(1)', opacity: 1 },
-        { offset: .62, transform: `translate(-50%, -50%) translate(${deltaX * .58}px, ${deltaY * .58 - 42}px) scale(.66)`, opacity: .96 },
+        { offset: .62, transform: `translate(-50%, -50%) translate(${deltaX * .58}px, ${deltaY * .58 - 60}px) scale(.66)`, opacity: .96 },
         { offset: 1, transform: `translate(-50%, -50%) translate(${deltaX}px, ${deltaY}px) scale(.16)`, opacity: .08 },
-      ], { duration: 1450, easing: 'cubic-bezier(.18,.72,.24,1)' }).finished
+      ], { duration: 2150, easing: 'cubic-bezier(.18,.72,.24,1)' }).finished
         .catch(() => {})
         .finally(() => flyingImage.remove());
       cartIcon.animate([
