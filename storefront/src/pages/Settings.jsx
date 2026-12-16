@@ -345,7 +345,7 @@ export default function Settings({ searchQuery, isDarkMode, toggleDarkMode }) {
       {shouldShow('Shopping & Orders') && (
         <SettingCard title="Shopping & Orders" icon={ShoppingBag}>
           <SettingRow 
-            icon={Eye} title="Order Tracking" description="Real-time SMS updates"
+            icon={Eye} title="Order notifications" description="Your preference for order tracking messages"
             action={<Toggle label="Order tracking notifications" checked={settings.sms_tracking} onChange={() => handleToggle('sms_tracking')} />}
           />
           <SettingRow 
@@ -354,7 +354,7 @@ export default function Settings({ searchQuery, isDarkMode, toggleDarkMode }) {
             action={<ChevronRight size={18} color="var(--text-muted)" />} 
           />
           <SettingRow 
-            icon={HelpCircle} title="Return Policy" description="Read eligibility, time limits, and return steps"
+            icon={HelpCircle} title="Return Policy" description="Read the published return information"
             onClick={() => navigate('/returns')}
             action={<ActionButton label="View" onClick={() => navigate('/returns')} />} 
           />
@@ -365,7 +365,7 @@ export default function Settings({ searchQuery, isDarkMode, toggleDarkMode }) {
       {shouldShow('Payments & Transactions') && (
         <SettingCard title="Payments & Transactions" icon={Receipt}>
           <SettingRow 
-            icon={PaymentIcon} title="Payment Methods" description="Visa, PayPal, Mobile Money"
+            icon={PaymentIcon} title="Payment history" description="Review transactions recorded for your orders"
             onClick={() => navigate('/transactions')}
             action={<ChevronRight size={18} color="var(--text-muted)" />} 
           />
@@ -381,7 +381,7 @@ export default function Settings({ searchQuery, isDarkMode, toggleDarkMode }) {
       {shouldShow('Notifications') && (
         <SettingCard title="Notifications" icon={Bell}>
           <SettingRow 
-            icon={Mail} title="Email Alerts" description="Order confirmations & receipts"
+            icon={Mail} title="Email notifications" description="Your email notification preference"
             action={<Toggle label="Email notifications" checked={settings.email_notif} onChange={() => handleToggle('email_notif')} />}
           />
           <SettingRow 
@@ -400,9 +400,9 @@ export default function Settings({ searchQuery, isDarkMode, toggleDarkMode }) {
             action={<ActionButton label="Change" onClick={openPasswordModal} />} 
           />
           <SettingRow 
-            icon={Eye} title="Privacy Guard" description="Manage personal data usage"
+            icon={Eye} title="Privacy information" description="Read how account and order information is handled"
             onClick={() => navigate('/privacy-policy')}
-            action={<ActionButton label="Manage" onClick={() => navigate('/privacy-policy')} />} 
+            action={<ActionButton label="Read" onClick={() => navigate('/privacy-policy')} />}
           />
           <SettingRow 
             icon={Trash2} title="Account Deletion" description="Permanently remove your data"

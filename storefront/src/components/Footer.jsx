@@ -71,28 +71,28 @@ export default function Footer() {
 
         {/* 3-Column Contact Row */}
         <div className="footer-contact-row">
-            <div className="contact-item">
+            {siteSettings.siteEmail && <div className="contact-item">
               <Mail size={24} />
               <div>
                 <strong>Email Us</strong>
                 <span>{siteSettings.siteEmail}</span>
               </div>
-            </div>
-            <div className="contact-item">
+            </div>}
+            {(siteSettings.phone1 || siteSettings.phone2) && <div className="contact-item">
               <Phone size={24} />
               <div>
                 <strong>Call Us</strong>
-                <span>{siteSettings.phone1} / {siteSettings.phone2}</span>
+                <span>{[siteSettings.phone1, siteSettings.phone2].filter(Boolean).join(' / ')}</span>
               </div>
-            </div>
-            <div className="contact-item">
+            </div>}
+            {(siteSettings.storeAddress || siteSettings.businessHours) && <div className="contact-item">
               <MapPin size={24} />
               <div>
                 <strong>Visit Us</strong>
-                <span>{siteSettings.storeAddress || 'Ghana'}</span>
+                {siteSettings.storeAddress && <span>{siteSettings.storeAddress}</span>}
                 {siteSettings.businessHours && <div style={{ fontSize: '11px', opacity: 0.7 }}>{siteSettings.businessHours}</div>}
               </div>
-            </div>
+            </div>}
         </div>
 
         {/* Footer Bottom */}

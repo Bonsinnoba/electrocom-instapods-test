@@ -5,7 +5,6 @@ import Navbar from './components/Navbar'
 import Footer from './components/Footer'
 import PartnersMarquee from './components/PartnersMarquee'
 import RecentlyViewedProducts from './components/RecentlyViewedProducts'
-import CookieConsent from './components/CookieConsent'
 import { X, Check } from 'lucide-react'
 import BackToTop from './components/BackToTop'
 
@@ -689,7 +688,6 @@ function AppContent() {
       <CompareBar />
       <CompareModal />
       <BackToTop />
-      <CookieConsent />
     </div>
   );
 }

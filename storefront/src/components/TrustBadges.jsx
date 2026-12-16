@@ -4,33 +4,33 @@ import { Shield, Truck, RotateCcw, CreditCard, Lock, HeadphonesIcon } from 'luci
 const ALL_BADGES = [
   {
     icon: Lock,
-    title: 'Secure Checkout',
-    description: 'Your data is protected with SSL encryption'
+    title: 'Clear checkout totals',
+    description: 'Review item prices, tax and shipping fees before placing an order.'
   },
   {
     icon: Truck,
-    title: 'Fast Delivery',
-    description: 'Free shipping on orders over $50'
+    title: 'Pickup options',
+    description: 'Available pickup locations and fees are shown at checkout.'
   },
   {
     icon: RotateCcw,
-    title: 'Easy Returns',
-    description: '30-day return policy, no questions asked'
+    title: 'Return information',
+    description: 'Review the published return information and available order actions.'
   },
   {
     icon: CreditCard,
-    title: 'Flexible Payment',
-    description: 'Multiple payment options available'
+    title: 'Payment options',
+    description: 'Checkout shows the payment methods currently available for your order.'
   },
   {
     icon: Shield,
-    title: 'Buyer Protection',
-    description: 'Full refund if you\'re not satisfied'
+    title: 'Order status',
+    description: 'See the payment and fulfilment status recorded for your order.'
   },
   {
     icon: HeadphonesIcon,
-    title: '24/7 Support',
-    description: 'Our team is here to help anytime'
+    title: 'Contact our team',
+    description: 'Use the phone, WhatsApp or email details listed on Support.'
   }
 ];
 
@@ -39,7 +39,7 @@ const ALL_BADGES = [
  *
  * Props:
  *   slice?: [start, end]  — which subset of badges to show (default: all)
- *   showFooter?: boolean  — show the "Trusted by 10,000+" footer (default: true when slice is undefined)
+ *   showFooter?: boolean  — show the decorative footer (default: true when slice is undefined)
  */
 export default function TrustBadges({ slice, showFooter }) {
   const badges = slice ? ALL_BADGES.slice(slice[0], slice[1]) : ALL_BADGES;
@@ -137,21 +137,7 @@ export default function TrustBadges({ slice, showFooter }) {
             fontSize: '12px',
             color: 'var(--text-muted)'
           }}>
-            <div style={{ display: 'flex', gap: '4px' }}>
-              {[...Array(5)].map((_, i) => (
-                <div
-                  key={i}
-                  style={{
-                    width: '14px',
-                    height: '14px',
-                    background: 'var(--warning)',
-                    borderRadius: '50%',
-                    display: 'inline-block'
-                  }}
-                />
-              ))}
-            </div>
-            <span>Trusted by 10,000+ customers</span>
+            <span>Product details and order status are available in the storefront.</span>
           </div>
         </div>
       )}

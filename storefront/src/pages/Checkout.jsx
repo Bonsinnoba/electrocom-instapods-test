@@ -121,11 +121,6 @@ export default function Checkout() {
     return Number(shippingData.fee || 0);
   }, [shippingData.fee]);
 
-  const estimatedDelivery = useMemo(
-    () => (formData.deliveryMethod === 'pickup' ? 'Ready for pickup in 1-2 business days' : 'Door delivery in 2-4 business days'),
-    [formData.deliveryMethod]
-  );
-
   const couponDiscount = useMemo(() => Number(appliedCoupon?.discountAmount || 0), [appliedCoupon]);
   const integrityDiscountThreshold = useMemo(() => Number(siteSettings?.integrityDiscountThreshold || 0), [siteSettings?.integrityDiscountThreshold]);
   const integrityDiscountPct = useMemo(() => Number(siteSettings?.integrityDiscountPct || 0), [siteSettings?.integrityDiscountPct]);
@@ -596,10 +591,6 @@ export default function Checkout() {
                   )}
                 </div>
                 )}
-
-                <div style={{ padding: '12px 14px', borderRadius: '10px', background: 'var(--info-bg)', border: '1px solid var(--border-light)', fontSize: '13px', color: 'var(--text-main)' }}>
-                  <strong>Estimated delivery window:</strong> {estimatedDelivery}
-                </div>
 
                 {formData.deliveryMethod === 'door_to_door' && (
                   <>

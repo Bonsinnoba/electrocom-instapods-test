@@ -29,18 +29,16 @@ export default function Support({ searchQuery = '' }) {
     { cat: 'orders', q: 'How does pickup work?', a: 'Choose an available pickup location at checkout and check its address, fee and collection instructions. Wait until the order is marked ready for pickup. Follow the handover verification and any ID or collection requirements shown for your order and location.' },
     { cat: 'orders', q: 'What happens if an item is unavailable?', a: 'Check your order and notifications for a missing-item request. Review the choices offered for that order and submit your decision before its displayed deadline. Contact support if you need help understanding an option.' },
     { cat: 'orders', q: 'Can I cancel an order?', a: 'Open Orders and use Cancel Order when it is available. The permitted action depends on the current order and payment state. If it is no longer available, contact our team with the order number.' },
-    { cat: 'orders', q: 'How do discounts and promo codes work?', a: 'Discounted products show a red percentage badge and their current price. Enter an eligible promo code in the cart or checkout and apply it. Review the updated order total; dates, minimum spend, product restrictions and usage limits can affect eligibility.' },
+    { cat: 'orders', q: 'How do discounts and promo codes work?', a: 'A product discount is shown on its product card. If you have a promo code, enter it in the cart or checkout and review the total shown before placing the order. The checkout message explains if the code cannot be applied.' },
     { cat: 'products', q: 'Why does the price change when I select a variant?', a: 'Variants can have different prices and stock levels. Choose the exact options, including color where available, and check the displayed price and availability before adding the item to your cart. Your cart and checkout are checked against the current catalog.' },
     { cat: 'products', q: 'How can I compare products?', a: 'Use Compare on product cards, then open the comparison bar to inspect the selected products side by side. Product details contain the available specifications, included items and documentation.' },
     { cat: 'products', q: 'Can I add photos to a product review?', a: 'Open the product details and its customer reviews section. Where review submission is available, enter your rating and comment and attach up to three pictures. Published review pictures appear with the review on the storefront.' },
-    { cat: 'products', q: 'Can you help with documentation or a bulk order?', a: 'Contact our team with the product name or part number, required quantities and any documentation you need. We will confirm the available information, stock and pricing. A quote or response time is confirmed by the team.' },
+    { cat: 'products', q: 'Can you help with a bulk order?', a: 'Use Corporate Purchasing to send your organisation’s item list and quantities. Your request will appear with your procurement documents after it is received. A quotation is available after the team reviews the request.' },
     { cat: 'returns', q: 'How do I request a return?', a: 'Open the order in Orders and use the available return action. Select the relevant items and quantities and explain the issue. Eligibility follows the published return policy and the order state; the team reviews the request before confirming the next steps.' },
-    { image: 'shortage-choices', caption: 'Verified shortages: choose another available product, receive a balance refund for a cheaper choice, or request a refund for missing units.', cat: 'orders', q: 'What if an item is unavailable?', a: 'After an independent inspector confirms missing stock, open Notifications to search for another available product or variant, or request a refund for the missing quantity. Cheaper replacements include a refund of the remaining balance. Equal-value replacements need no extra payment. A higher-price variant requires a verified top-up and is reserved for 20 minutes. Replacements are picked and inspected again. A refund request is not a completed payout. Enable order SMS/email updates in Settings and keep your contact details current so we can reach you about order decisions.' },
+    { image: 'shortage-choices', caption: 'The options shown for an unavailable order item depend on the order and available stock.', cat: 'orders', q: 'What if an item is unavailable?', a: 'Open the order and its notifications to review any item decision requested by the store. The available choices and deadline, if any, are shown with that request. Follow the status shown on the order for the recorded outcome.' },
     { cat: 'returns', q: 'When is a refund complete?', a: 'Check the recorded return or refund outcome in your order. A submitted request or pending payment-provider job is not confirmation that funds have reached you. Contact support with your order number if the outcome is unclear.' },
-    { image: 'notification-preferences', caption: 'Account Settings contains the In-app promotions preference.', cat: 'account', q: 'Why am I not seeing a promotional notice?', a: 'Check In-app promotions in your account Settings. Selecting all accounts for a promotion still respects notification preferences. Customer notices appear in the storefront; staff notices appear only in the admin workspace, even when you use the same account in both places. Refresh the inbox or return to the tab to check for new notices.' },
-    { cat: 'account', q: 'Will every update arrive by email or SMS?', a: 'Check Orders and your in-app inbox for recorded updates. Email and SMS availability depends on provider setup, your saved contact details and applicable preferences. Do not rely on an email or SMS alone for the current order state.' },
-    { cat: 'account', q: 'Where do I change my details and notification preferences?', a: 'Use Profile for your account details and saved addresses. Use Settings for email, SMS and in-app promotion preferences. Staff PIN and workspace session controls are managed in the separate admin workspace.' },
-    { cat: 'account', q: 'Why do I need to sign in again?', a: 'Storefront sessions end after seven days, or after four hours without activity. A background page refresh does not keep a session active. Sign in again to continue; use password recovery if you cannot access your account.' },
+    { cat: 'account', q: 'Where can I find updates about my order?', a: 'Open Orders to see the status and timeline recorded for each purchase. Messages posted to your account appear in Notifications.' },
+    { cat: 'account', q: 'Where do I change my account details?', a: 'Use Profile to update your account details and saved address. Use Settings to manage the notification preferences available on your account.' },
   ];
 
   useEffect(() => { setLocalSearch(searchQuery); }, [searchQuery]);
@@ -148,7 +146,7 @@ export default function Support({ searchQuery = '' }) {
           </div>
           <div>
             <h2 className="support-section-title">Get in Touch</h2>
-            <p className="support-section-sub">Choose the channel that works best for you</p>
+            <p className="support-section-sub">Use one of the contact details listed here to reach our team.</p>
           </div>
         </div>
 
@@ -199,7 +197,7 @@ export default function Support({ searchQuery = '' }) {
               iconColor="var(--danger)"
               icon={<Mail size={24} />}
               title="Email"
-              desc="For detailed queries, bulk orders, or documentation requests"
+              desc="For order questions, product enquiries, or corporate quotation requests"
             >
               {siteSettings.siteEmail ? <a href={`mailto:${siteSettings.siteEmail}`} className="support-cta-link" id="support-email">
                 <Mail size={15} /> {siteSettings.siteEmail}
@@ -289,7 +287,7 @@ export default function Support({ searchQuery = '' }) {
       <div className="support-footer-note">
         <Heart size={18} fill="var(--primary-blue)" color="var(--primary-blue)" />
         <p>
-          <strong>We're here for you.</strong> {siteSettings.siteName} is community-driven and always ready to help our makers, engineers, and educators succeed.
+          <strong>Community support is part of our plans.</strong> We are preparing a YouTube channel with practical guidance on electronic components and project work. It is not live yet; we will add its link here when it is ready. For help now, use one of the contact details above.
         </p>
       </div>
     </div>

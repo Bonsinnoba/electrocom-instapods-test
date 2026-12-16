@@ -13,25 +13,25 @@ export const SettingsProvider = ({ children }) => {
   const [siteSettings, setSiteSettings] = useState({
     // Identity (overridden by get_site_settings.php)
     siteName:     'ElectroCom',
-    siteEmail:    'support@electrocom.gh',
-    siteTagline:  'Shop quality electronics online',
-    metaDescription: 'Shop quality products online with secure checkout and support.',
-    phone1:       '0536683393',
-    phone2:       '0506408074',
-    whatsapp:     '+233536683393',
+    siteEmail:    '',
+    siteTagline:  'Shop electronics online',
+    metaDescription: 'Browse electronics components and tools in the ElectroCom catalog.',
+    phone1:       '',
+    phone2:       '',
+    whatsapp:     '',
     maintenanceMode: false,
     // Assets
     siteLogoUrl:  '',
     faviconUrl:   '',
     // Location
-    storeAddress: 'Accra, Ghana',
-    businessHours:'Mon–Fri, 8:30am–6pm',
+    storeAddress: '',
+    businessHours:'',
     // Social
-    socialInstagram: 'https://www.instagram.com/',
+    socialInstagram: '',
     socialTwitter:   '',
-    socialFacebook:  'https://web.facebook.com/profile.php?id=100089794533062',
-    socialTikTok:    'https://www.tiktok.com/en/',
-    socialYoutube:   'https://www.youtube.com/incrediblemotors.o',
+    socialFacebook:  '',
+    socialTikTok:    '',
+    socialYoutube:   '',
     // Branding
     primaryColor:      '#356b8f',
     accentColor:       '#b87830',

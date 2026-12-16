@@ -98,14 +98,6 @@ export default function AuthPrompt() {
         </button>
       </div>
       
-      <p style={{
-        fontSize: '12px',
-        color: 'var(--text-muted)',
-        marginTop: '12px',
-        fontStyle: 'italic'
-      }}>
-        Join 10,000+ happy customers
-      </p>
     </div>
   );
 }
