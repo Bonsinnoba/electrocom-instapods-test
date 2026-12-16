@@ -948,15 +948,15 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 0;
+  gap: 8px;
+  padding: 6px 0;
   border-bottom: 1px solid var(--store-line);
   color: var(--store-ink);
 }
 .store-side-cart-image {
-  width: 40px;
-  height: 40px;
-  flex: 0 0 40px;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
   border-radius: 4px;
   background: #f4f6f8;
   object-fit: contain;
@@ -966,7 +966,7 @@
   flex: 1;
   min-width: 0;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 .store-side-cart-item-copy strong {
   overflow: hidden;
@@ -992,7 +992,7 @@
   display: grid;
   flex: 0 0 22px;
   width: 22px;
-  height: 26px;
+  height: 22px;
   padding: 0;
   place-items: center;
   border: 0;

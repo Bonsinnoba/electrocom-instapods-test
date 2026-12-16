@@ -95,7 +95,7 @@ function CartPanel({ cartItems, isLoading, formatPrice, updateQuantity, removeFr
                       <Minus size={12} />
                     </button>
                     <div className="store-side-cart-item-copy">
-                      <strong>{item.name}</strong>
+                      <strong title={item.name}>{item.name}</strong>
                       <small>{formatPrice(item.price)} each · Qty {quantity}</small>
                     </div>
                     <button type="button" aria-label={`Increase quantity of ${item.name}`} onClick={() => updateQuantity(item.id, color, 1)}>
