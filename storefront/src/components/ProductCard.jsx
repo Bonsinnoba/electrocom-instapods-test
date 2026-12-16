@@ -119,24 +119,40 @@ function ProductCard({
       .find((element) => element.getClientRects().length > 0);
     if (source && cart && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const from = source.getBoundingClientRect();
-      const to = cart.getBoundingClientRect();
+      const cartIcon = cart.querySelector('svg') || cart;
+      const to = cartIcon.getBoundingClientRect();
+      const startX = from.left + from.width / 2;
+      const startY = from.top + from.height / 2;
+      const endX = to.left + to.width / 2;
+      const endY = to.top + to.height / 2;
+      const deltaX = endX - startX;
+      const deltaY = endY - startY;
       const flyingImage = source.cloneNode();
       Object.assign(flyingImage.style, {
-        position: 'fixed', left: `${from.left}px`, top: `${from.top}px`,
-        width: `${from.width}px`, height: `${from.height}px`, objectFit: 'cover',
-        borderRadius: '12px', zIndex: '99999', pointerEvents: 'none',
-        boxShadow: '0 12px 32px rgba(0,0,0,.28)', opacity: '1',
+        position: 'fixed', left: `${startX}px`, top: `${startY}px`,
+        width: '54px', height: '54px', objectFit: 'contain',
+        padding: '4px', boxSizing: 'border-box', borderRadius: '12px',
+        border: '2px solid rgba(255,255,255,.92)', background: '#fff',
+        zIndex: '99999', pointerEvents: 'none',
+        boxShadow: '0 10px 26px rgba(7,16,30,.3)', opacity: '1',
+        transform: 'translate(-50%, -50%)',
       });
+      flyingImage.alt = '';
+      flyingImage.setAttribute('aria-hidden', 'true');
       document.body.appendChild(flyingImage);
       flyingImage.animate([
-        { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-        { transform: `translate(${to.left + to.width / 2 - (from.left + from.width / 2)}px, ${to.top + to.height / 2 - (from.top + from.height / 2)}px) scale(.12)`, opacity: .25 },
-      ], { duration: 680, easing: 'cubic-bezier(.2,.75,.25,1)' }).finished
+        { offset: 0, transform: 'translate(-50%, -50%) scale(.82)', opacity: 0 },
+        { offset: .12, transform: 'translate(-50%, -50%) scale(1)', opacity: 1 },
+        { offset: .62, transform: `translate(-50%, -50%) translate(${deltaX * .58}px, ${deltaY * .58 - 42}px) scale(.66)`, opacity: .96 },
+        { offset: 1, transform: `translate(-50%, -50%) translate(${deltaX}px, ${deltaY}px) scale(.16)`, opacity: .08 },
+      ], { duration: 620, easing: 'cubic-bezier(.2,.75,.25,1)' }).finished
         .catch(() => {})
         .finally(() => flyingImage.remove());
-      cart.animate([
-        { transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' },
-      ], { duration: 380, easing: 'ease-out' });
+      cartIcon.animate([
+        { transform: 'scale(1)', filter: 'drop-shadow(0 0 0 rgba(84,137,185,0))' },
+        { transform: 'scale(1.2)', filter: 'drop-shadow(0 0 7px rgba(84,137,185,.7))' },
+        { transform: 'scale(1)', filter: 'drop-shadow(0 0 0 rgba(84,137,185,0))' },
+      ], { duration: 420, easing: 'cubic-bezier(.2,.75,.25,1)' });
     }
     addToast(`${name} added to cart`, "success");
   };

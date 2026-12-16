@@ -2085,3 +2085,20 @@
 .storefront-refresh .store-item-shipping { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; max-width: 100%; padding: 4px 7px; margin: 8px 0; border: 1px solid var(--store-line); border-radius: 4px; background: var(--store-paper); color: var(--store-muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
 .storefront-refresh .store-item-shipping svg { flex-shrink: 0; }
 .storefront-refresh .store-item-shipping.is-free { color: #16803c; border-color: rgba(22,128,60,.3); background: rgba(34,197,94,.1); }
+
+.storefront-refresh .store-toast-stack { position: fixed; right: 20px; bottom: 82px; z-index: 10000; display: flex; flex-direction: column-reverse; gap: 7px; width: min(320px, calc(100vw - 32px)); pointer-events: none; }
+.storefront-refresh .store-toast { display: flex; align-items: center; gap: 9px; box-sizing: border-box; width: 100%; min-height: 42px; padding: 7px 9px; border: 1px solid var(--store-line); border-left: 3px solid var(--store-brand); border-radius: 8px; background: var(--store-paper); color: var(--store-ink); box-shadow: 0 10px 26px rgba(3,12,24,.22); pointer-events: auto; animation: store-toast-enter .22s cubic-bezier(.2,.75,.25,1) both; }
+.storefront-refresh .store-toast-icon { display: grid; flex: 0 0 26px; width: 26px; height: 26px; place-items: center; border-radius: 7px; background: color-mix(in srgb, var(--store-brand) 13%, transparent); color: var(--store-brand); }
+.storefront-refresh .store-toast--success { border-left-color: #35a86b; }
+.storefront-refresh .store-toast--success .store-toast-icon { background: rgba(53,168,107,.13); color: #35a86b; }
+.storefront-refresh .store-toast--warning { border-left-color: #d99a35; }
+.storefront-refresh .store-toast--warning .store-toast-icon { background: rgba(217,154,53,.14); color: #d99a35; }
+.storefront-refresh .store-toast--error { border-left-color: #df5d5d; }
+.storefront-refresh .store-toast--error .store-toast-icon { background: rgba(223,93,93,.14); color: #df5d5d; }
+.storefront-refresh .store-toast-message { flex: 1; min-width: 0; color: var(--store-ink); font-size: 12px; font-weight: 550; line-height: 1.35; overflow-wrap: anywhere; }
+.storefront-refresh .store-toast-close { display: grid; flex: 0 0 26px; width: 26px; height: 26px; padding: 0; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--store-muted); cursor: pointer; }
+.storefront-refresh .store-toast-close:hover { background: var(--store-soft); color: var(--store-ink); }
+.storefront-refresh .store-toast-close:focus-visible { outline: 2px solid var(--store-brand); outline-offset: 1px; }
+@keyframes store-toast-enter { from { opacity: 0; transform: translateY(7px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@media (max-width: 640px) { .storefront-refresh .store-toast-stack { right: 12px; bottom: 76px; width: min(320px, calc(100vw - 24px)); } }
+@media (prefers-reduced-motion: reduce) { .storefront-refresh .store-toast { animation: none; } }
