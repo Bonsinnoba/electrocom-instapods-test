@@ -74,7 +74,7 @@ function CartPanel({ cartItems, isLoading, formatPrice, updateQuantity, removeFr
   );
 
   return (
-    <section className={`store-side-cart${merged ? " is-merged" : ""}`} aria-labelledby="store-side-cart-title">
+    <section className={`store-side-cart${merged ? " is-merged" : ""}`} data-cart-target="side-panel" aria-labelledby="store-side-cart-title">
       <div className="store-side-panel-title">
         <h2 id="store-side-cart-title"><ShoppingCart size={15} /> Your cart</h2>
         {!isLoading && cartItems.length > 0 && <span className="store-side-count">{cartItems.length}</span>}

@@ -115,8 +115,15 @@ function ProductCard({
       selected_attributes: defaultVariant?.attributes || null,
     }, 1, defaultColor);
     const source = e.currentTarget.closest('.store-product-card')?.querySelector('.product-image');
-    const cart = [...document.querySelectorAll('[data-cart-target="true"]')]
-      .find((element) => element.getClientRects().length > 0);
+    const isActuallyVisible = (element) => {
+      if (!element || element.getClientRects().length === 0) return false;
+      const style = window.getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      return style.visibility !== 'hidden' && style.display !== 'none' && rect.width > 0 && rect.height > 0;
+    };
+    const headerCart = document.querySelector('[data-cart-target="header"]');
+    const sidePanelCart = document.querySelector('[data-cart-target="side-panel"]');
+    const cart = isActuallyVisible(headerCart) ? headerCart : sidePanelCart;
     if (source && cart && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const from = source.getBoundingClientRect();
       const cartIcon = cart.querySelector('svg') || cart;
@@ -145,14 +152,14 @@ function ProductCard({
         { offset: .12, transform: 'translate(-50%, -50%) scale(1)', opacity: 1 },
         { offset: .62, transform: `translate(-50%, -50%) translate(${deltaX * .58}px, ${deltaY * .58 - 42}px) scale(.66)`, opacity: .96 },
         { offset: 1, transform: `translate(-50%, -50%) translate(${deltaX}px, ${deltaY}px) scale(.16)`, opacity: .08 },
-      ], { duration: 620, easing: 'cubic-bezier(.2,.75,.25,1)' }).finished
+      ], { duration: 1450, easing: 'cubic-bezier(.18,.72,.24,1)' }).finished
         .catch(() => {})
         .finally(() => flyingImage.remove());
       cartIcon.animate([
         { transform: 'scale(1)', filter: 'drop-shadow(0 0 0 rgba(84,137,185,0))' },
         { transform: 'scale(1.2)', filter: 'drop-shadow(0 0 7px rgba(84,137,185,.7))' },
         { transform: 'scale(1)', filter: 'drop-shadow(0 0 0 rgba(84,137,185,0))' },
-      ], { duration: 420, easing: 'cubic-bezier(.2,.75,.25,1)' });
+      ], { duration: 520, easing: 'cubic-bezier(.2,.75,.25,1)' });
     }
     addToast(`${name} added to cart`, "success");
   };
