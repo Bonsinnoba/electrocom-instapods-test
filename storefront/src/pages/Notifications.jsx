@@ -1,6 +1,6 @@
 
 import React, { useEffect, useState } from 'react';
-import { Bell, Clock, Trash2, Check, CheckCircle, Mail, ShieldCheck, Filter } from 'lucide-react';
+import { Bell, Clock, Trash2, Check, CheckCircle, ShieldCheck } from 'lucide-react';
 import { useSettings } from '../hooks/useSettings';
 import { useNotifications } from '../hooks/useNotifications';
 import { useConfirm } from '../hooks/useConfirm';
@@ -9,15 +9,7 @@ import { useUser } from '../hooks/useUser';
 import { formatRelativeTime } from '../utils/dateFormatter';
 import ShortageChoices from '../components/ShortageChoices';
 import { fetchMissingItemConfirmations, submitMissingItemConfirmation } from '../services/api';
-
-const NotificationIcon = ({ type }) => {
-  switch (type) {
-    case 'info': return <div style={{ color: 'var(--primary-blue)' }}><Bell size={20} /></div>;
-    case 'error': return <div style={{ color: 'var(--danger)' }}><ShieldCheck size={20} /></div>;
-    case 'success': return <div style={{ color: 'var(--success)', filter: 'brightness(1.5)' }}><CheckCircle size={20} /></div>;
-    default: return <div style={{ color: 'var(--primary-blue)' }}><Bell size={20} /></div>;
-  }
-};
+import NotificationIcon from '../components/NotificationIcon';
 
 export default function Notifications({ searchQuery }) {
   const { siteSettings } = useSettings();
@@ -74,95 +66,27 @@ export default function Notifications({ searchQuery }) {
   const readNotifs = filteredNotifications.filter(n => n.read);
 
   const NotificationCard = ({ notif }) => (
-    <div className="notif-card glass" style={{ 
-      display: 'flex', 
-      gap: '20px', 
-      padding: '24px', 
-      borderLeft: notif.read ? '1px solid var(--glass-border)' : `4px solid ${notif.type === 'error' ? 'var(--danger)' : notif.type === 'success' ? 'var(--success)' : 'var(--primary-blue)'}`,
-      alignItems: 'start',
-      transition: 'all 0.4s cubic-bezier(0.4, 0, 0.2, 1)',
-      cursor: 'default',
-      position: 'relative'
-    }}>
-      <div style={{ 
-        background: notif.read ? 'var(--bg-surface-secondary)' : (notif.type === 'error' ? 'var(--danger-bg)' : notif.type === 'success' ? 'rgba(34, 197, 94, 0.15)' : 'var(--info-bg)'), 
-        padding: '12px', 
-        borderRadius: '14px', 
-        display: 'flex', 
-        alignItems: 'center', 
-        justifyContent: 'center'
-      }}>
-        <NotificationIcon type={notif.type} />
-      </div>
-      
-      <div style={{ flex: 1 }}>
-        <div style={{ 
-          fontWeight: notif.read ? 600 : 800, 
-          color: 'var(--text-main)',
-          fontSize: '16px',
-          lineHeight: '1.4',
-          marginBottom: '8px'
-        }}>
-          {notif.text}
+    <article className={`notif-card ${notif.read ? 'is-read' : 'is-unread'}`}>
+      <NotificationIcon type={notif.type} size={17} />
+      <div className="notif-card-copy">
+        <div className="notif-card-heading">
+          <strong>{notif.title || 'Store update'}</strong>
+          <span className="notif-card-time"><Clock size={12} /> {formatRelativeTime(notif.time)}</span>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: 'var(--text-muted)' }}>
-          <Clock size={14} /> {formatRelativeTime(notif.time)}
-          {!notif.read && (
-            <>
-              <span style={{ color: 'var(--border-light)' }}>•</span>
-              <span style={{ color: 'var(--primary-blue)', fontWeight: 600 }}>New Activity</span>
-            </>
-          )}
-        </div>
+        <p>{notif.text}</p>
+        {!notif.read && <span className="notif-card-new">New</span>}
       </div>
-
-      <div style={{ display: 'flex', gap: '8px' }}>
-        {!notif.read && (
-          <button 
-            className="btn-icon" 
-            title="Mark as read" 
-            onClick={() => markAsRead(notif.id)}
-            style={{ 
-              padding: '8px', 
-              borderRadius: '10px', 
-              color: 'var(--primary-blue)',
-              background: 'var(--info-bg)',
-              transition: 'all 0.2s',
-              border: 'none',
-              cursor: 'pointer'
-            }}
-          >
-            <Check size={16} />
-          </button>
-        )}
-        <button 
-          className="btn-icon" 
-          title="Delete" 
-          onClick={() => deleteNotification(notif.id)}
-          style={{ 
-            padding: '8px', 
-            borderRadius: '10px', 
-            color: 'var(--text-muted)',
-            transition: 'all 0.2s',
-            background: 'none',
-            border: 'none',
-            cursor: 'pointer'
-          }}
-        >
-          <Trash2 size={16} />
-        </button>
+      <div className="notif-card-actions">
+        {!notif.read && <button type="button" className="btn-icon" aria-label="Mark as read" title="Mark as read" onClick={() => markAsRead(notif.id)}><Check size={15} /></button>}
+        <button type="button" className="btn-icon" aria-label="Delete notification" title="Delete" onClick={() => deleteNotification(notif.id)}><Trash2 size={15} /></button>
       </div>
-    </div>
+    </article>
   );
 
   return (
-    <div className="notifications-page store-account-page store-notifications-page" style={{
-      display: 'flex', 
-      flexDirection: 'column', 
-      gap: '24px'
-    }}>
+    <div className="notifications-page store-account-page store-notifications-page">
       <StorePageHeader title="Notifications" eyebrow="Your account" description={`Order updates and messages from ${siteName}.`}>
-        <div style={{ display: 'flex', gap: '12px', flex: 1, maxWidth: '500px', marginLeft: '24px' }}>
+        <div className="notification-page-actions">
           <button 
             className="btn-secondary" 
             onClick={markAllAsRead}
@@ -172,15 +96,15 @@ export default function Notifications({ searchQuery }) {
               alignItems: 'center', 
               justifyContent: 'center',
               gap: '8px',
-              padding: '12px 24px', 
-              borderRadius: '14px',
+              padding: '9px 14px',
+              borderRadius: '10px',
               fontWeight: 700,
               background: 'var(--info-bg)',
               color: 'var(--primary-blue)',
               border: '1px solid var(--border-light)',
               cursor: notifications.length === 0 ? 'not-allowed' : 'pointer',
               opacity: notifications.length === 0 ? 0.5 : 1,
-              flex: 1,
+              flex: '0 0 auto',
               whiteSpace: 'nowrap'
             }}
           >
@@ -199,15 +123,15 @@ export default function Notifications({ searchQuery }) {
               alignItems: 'center', 
               justifyContent: 'center',
               gap: '8px',
-              padding: '12px 24px', 
-              borderRadius: '14px',
+              padding: '9px 14px',
+              borderRadius: '10px',
               fontWeight: 700,
               background: 'var(--danger-bg)',
               color: 'var(--danger)',
               border: '1px solid var(--glass-border)',
               cursor: notifications.length === 0 ? 'not-allowed' : 'pointer',
               opacity: notifications.length === 0 ? 0.5 : 1,
-              flex: 1,
+              flex: '0 0 auto',
               whiteSpace: 'nowrap'
             }}
           >
@@ -226,7 +150,7 @@ export default function Notifications({ searchQuery }) {
               display: 'flex',
               alignItems: 'center',
               gap: '8px',
-              padding: '10px 20px',
+              padding: '8px 14px',
               borderRadius: '30px',
               border: '1px solid',
               borderColor: filter === f.id ? 'var(--primary-blue)' : 'var(--border-light)',
@@ -247,10 +171,10 @@ export default function Notifications({ searchQuery }) {
 
       {user && <ShortageChoices key={user.id} onCount={setVerifiedCount} />}
       {!verifiedCount && !filteredNotifications.length && !pendingConfirmations.length && <StoreEmptyState icon={<Bell size={26} />} title="You’re all caught up" description="Order updates and store messages will appear here. Try another filter if you’re looking for something specific." />}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
+      <div className="notifications-sections">
         {pendingConfirmations.length > 0 && (
           <div className="notif-section">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px', paddingLeft: '4px' }}>
+            <div className="notification-section-heading">
               <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--warning)', boxShadow: '0 0 10px rgba(245, 158, 11, 0.5)' }}></div>
               <h2 style={{ fontSize: '18px', fontWeight: 800, margin: 0 }}>Action Required</h2>
               <span style={{ padding: '2px 8px', background: 'var(--warning)', color: '#111', borderRadius: '8px', fontSize: '11px', fontWeight: 800 }}>
@@ -276,7 +200,7 @@ export default function Notifications({ searchQuery }) {
         {/* New Notifications */}
         {unreadNotifs.length > 0 && (
           <div className="notif-section">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px', paddingLeft: '4px' }}>
+            <div className="notification-section-heading">
               <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--primary-blue)', boxShadow: '0 0 10px rgba(59, 130, 246, 0.5)' }}></div>
               <h2 style={{ fontSize: '18px', fontWeight: 800, margin: 0 }}>Recent Alerts</h2>
               <span style={{ padding: '2px 8px', background: 'var(--primary-blue)', color: 'white', borderRadius: '8px', fontSize: '11px', fontWeight: 800 }}>{unreadNotifs.length} NEW</span>
@@ -293,7 +217,7 @@ export default function Notifications({ searchQuery }) {
 
         {/* Earlier Notifications */}
         {readNotifs.length > 0 && <div className="notif-section">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px', paddingLeft: '4px' }}>
+          <div className="notification-section-heading">
             <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--text-muted)', opacity: 0.5 }}></div>
             <h2 style={{ fontSize: '18px', fontWeight: 800, margin: 0 }}>Earlier History</h2>
           </div>

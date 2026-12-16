@@ -6,7 +6,7 @@ import Footer from './components/Footer'
 import PartnersMarquee from './components/PartnersMarquee'
 import RecentlyViewedProducts from './components/RecentlyViewedProducts'
 import CookieConsent from './components/CookieConsent'
-import { X } from 'lucide-react'
+import { X, Check } from 'lucide-react'
 import BackToTop from './components/BackToTop'
 
 import { useCart } from './hooks/useCart';
@@ -22,6 +22,7 @@ import { ConfirmProvider } from './context/ConfirmContext';
 import { ComparisonProvider } from './context/ComparisonContext';
 import CompareBar from './components/CompareBar';
 import CompareModal from './components/CompareModal';
+import NotificationIcon from './components/NotificationIcon';
 
 import { Routes, Route, useLocation, useNavigate, Navigate } from 'react-router-dom';
 const ProductModal = lazy(() => import('./components/ProductModal'));
@@ -138,7 +139,7 @@ function AppContent() {
 
   const { addToCart } = useCart();
   const { toggleWishlist, isInWishlist } = useWishlist();
-  const { addToast, addNotification, notifications, deleteNotification } = useNotifications();
+  const { addToast, addNotification, notifications, deleteNotification, markAsRead, markAllAsRead, unreadCount } = useNotifications();
   const maintenanceRef = useRef(isMaintenanceMode);
 
   // Handle social login redirects
@@ -655,21 +656,29 @@ function AppContent() {
             isOpen={activeDrawer === 'notifications'} 
             onClose={closeDrawers}
           >
-            <div className="notifications-list" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {notifications.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '20px', color: 'var(--text-muted)' }}>No new notifications</div>
-          ) : (
-            notifications.map(notif => (
-              <div key={notif.id} className="notification-item" style={{ padding: '12px', background: 'var(--bg-main)', borderRadius: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', border: '1px solid var(--border-light)' }}>
-                <div>
-                   <strong style={{ display: 'block', marginBottom: '4px' }}>{notif.title}</strong>
-                   <span style={{ display: 'block', marginBottom: '4px' }}>{notif.text}</span>
-                   <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{formatRelativeTime(notif.time)}</span>
-                </div>
-                <X size={14} style={{ cursor: 'pointer', color: 'var(--text-muted)', minWidth: '14px' }} onClick={() => deleteNotification(notif.id)} />
+            <div className="notification-drawer-content">
+              {!!unreadCount && <div className="notification-drawer-toolbar"><span>{unreadCount} unread</span><button type="button" onClick={markAllAsRead}><Check size={13} /> Mark all read</button></div>}
+              <div className="notifications-list">
+                {notifications.length === 0 ? (
+                  <div className="notification-empty">You’re all caught up.</div>
+                ) : (
+                  notifications.map(notif => (
+                    <article key={notif.id} className={`notification-item ${notif.read ? 'is-read' : 'is-unread'}`}>
+                      <NotificationIcon type={notif.type} />
+                      <div className="notification-item-copy">
+                        <strong>{notif.title || 'Store update'}</strong>
+                        <span>{notif.text}</span>
+                        <time>{formatRelativeTime(notif.time)}</time>
+                      </div>
+                      <div className="notification-item-actions">
+                        {!notif.read && <button type="button" className="notification-mark-read" aria-label="Mark notification as read" title="Mark as read" onClick={() => markAsRead(notif.id)}><Check size={13} /></button>}
+                        <button type="button" className="notification-delete" aria-label="Delete notification" onClick={() => deleteNotification(notif.id)}><X size={14} /></button>
+                      </div>
+                      {!notif.read && <span className="notification-unread-dot" aria-label="Unread" />}
+                    </article>
+                  ))
+                )}
               </div>
-            ))
-          )}
             </div>
           </Drawer>
         </Suspense>

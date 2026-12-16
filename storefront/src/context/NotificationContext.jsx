@@ -11,7 +11,6 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000
 
 export const NotificationProvider = ({ children }) => {
   const { user } = useUser();
-  const previewNotifications = new URLSearchParams(window.location.search).get('notificationPreview') === '1';
 
   const [notificationState, setNotificationState] = useState({ owner: null, items: [] });
   const owner = user?.id ?? null;
@@ -91,16 +90,6 @@ export const NotificationProvider = ({ children }) => {
 
   useEffect(() => {
     if (user) {
-      if (previewNotifications) {
-        const now = Date.now();
-        setNotifications([
-          { id: now + 1, title: 'Order update', text: 'Order #2048 is ready for pickup at the Wa location.', time: new Date(now - 4 * 60_000).toISOString(), read: false, type: 'order' },
-          { id: now + 2, title: 'Payment confirmed', text: 'Your payment for order #2046 has been confirmed.', time: new Date(now - 58 * 60_000).toISOString(), read: false, type: 'order' },
-          { id: now + 3, title: 'Weekend offer', text: 'Save 10% on selected components through Sunday.', time: new Date(now - 5 * 60 * 60_000).toISOString(), read: true, type: 'promo' },
-          { id: now + 4, title: 'Account security', text: 'Your password was updated successfully.', time: new Date(now - 2 * 86400_000).toISOString(), read: true, type: 'security' },
-        ]);
-        return () => stopPolling();
-      }
       isPollingActiveRef.current = true;
       // Fetch completion updates state asynchronously; polling is a subscription.
       Promise.resolve().then(fetchServerNotifications);
@@ -111,11 +100,11 @@ export const NotificationProvider = ({ children }) => {
     return () => {
       stopPolling();
     };
-  }, [user, fetchServerNotifications, stopPolling, previewNotifications, setNotifications]);
+  }, [user, fetchServerNotifications, stopPolling]);
 
   useEffect(() => {
     const refresh = () => {
-      if (!previewNotifications && document.visibilityState === 'visible' && user) fetchServerNotifications();
+      if (document.visibilityState === 'visible' && user) fetchServerNotifications();
     };
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
@@ -125,7 +114,7 @@ export const NotificationProvider = ({ children }) => {
       window.removeEventListener('focus', refresh);
       window.removeEventListener('online', refresh);
     };
-  }, [user, fetchServerNotifications, previewNotifications]);
+  }, [user, fetchServerNotifications]);
 
   // Immediately stop polling on global auth_unauthorized event
   useEffect(() => {
