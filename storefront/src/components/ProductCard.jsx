@@ -14,7 +14,7 @@ import { useUser } from "../hooks/useUser";
 import { useCart } from "../hooks/useCart";
 import { useNotifications } from "../hooks/useNotifications";
 import { useComparison } from "../hooks/useComparison";
-import { productVariantOptions } from "../utils/productColors";
+import { firstProductVariant, productColorOptions, productVariantOptions, variantColor } from "../utils/productColors";
 import { variantPricing } from "../utils/productPricing";
 import { productSummary } from "../utils/productSummary";
 import ItemShippingBadge from './ItemShippingBadge';
@@ -48,7 +48,12 @@ function ProductCard({
 
   const discount = variantPricing({price, discount_percent, sale_ends_at}).discount;
   const isSaleActive = discount > 0;
-  const optionPrices = productVariantOptions({variants}).map(v => variantPricing({price, discount_percent, sale_ends_at}, v));
+  const variantOptions = productVariantOptions({variants});
+  const colorOptions = productColorOptions({variants, colors});
+  const requiresOptionChoice = variantOptions.length > 1 || colorOptions.length > 1;
+  const defaultVariant = firstProductVariant({variants, colors});
+  const defaultColor = variantColor(defaultVariant) || (colorOptions.length === 1 ? colorOptions[0] : 'Default');
+  const optionPrices = variantOptions.map(v => variantPricing({price, discount_percent, sale_ends_at}, v));
   const shownPrice = optionPrices.length ? optionPrices.reduce((a,b) => a.price <= b.price ? a : b) : variantPricing({price, discount_percent, sale_ends_at});
   const effectivePrice = shownPrice.price;
   const stockQty = Number.isFinite(Number(stock_quantity))
@@ -89,21 +94,26 @@ function ProductCard({
   const handleAddToCart = (e) => {
     e.stopPropagation();
     if (isOutOfStock) return;
-    if (variants.length || colors.length) { onClick?.(); return; }
+    if (requiresOptionChoice) { onClick?.(); return; }
     if (!user) {
       if (openAuthModal) openAuthModal("signin");
       return;
     }
+    const selectedPricing = variantPricing({price, discount_percent, sale_ends_at}, defaultVariant);
     addToCart({
       shipping_fee_cents,
-      id,
+      id: defaultVariant ? `${id}-${defaultVariant.id}` : id,
+      product_id: id,
       name,
-      price: effectivePrice,
-      original_price: price,
-      discount_percent: discount,
+      price: selectedPricing.price,
+      original_price: selectedPricing.original,
+      discount_percent: selectedPricing.discount,
       image,
       rating,
-    });
+      variant_id: defaultVariant ? Number(defaultVariant.id) : null,
+      variant_sku: defaultVariant?.sku || null,
+      selected_attributes: defaultVariant?.attributes || null,
+    }, 1, defaultColor);
     const source = e.currentTarget.closest('.store-product-card')?.querySelector('.product-image');
     const cart = [...document.querySelectorAll('[data-cart-target="true"]')]
       .find((element) => element.getClientRects().length > 0);
