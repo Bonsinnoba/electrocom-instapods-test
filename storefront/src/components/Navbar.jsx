@@ -268,6 +268,7 @@ export default function Navbar({
             }
           }}
           className="sidebar-icon btn" 
+          data-cart-target="true"
           style={{ position: 'relative' }}
         >
           <ShoppingCart size={20} />

@@ -2084,4 +2084,4 @@
 @media (max-width: 640px) { .storefront-refresh .shop-sort-control { flex: 1 1 0; } .storefront-refresh .shop-mobile-filter-button { flex: 1 1 0; } .storefront-refresh .shop-sort-control select { width: 100%; } }
 .storefront-refresh .store-item-shipping { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; max-width: 100%; padding: 4px 7px; margin: 8px 0; border: 1px solid var(--store-line); border-radius: 4px; background: var(--store-paper); color: var(--store-muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
 .storefront-refresh .store-item-shipping svg { flex-shrink: 0; }
-.storefront-refresh .store-item-shipping.is-free { color: var(--primary-blue); }
+.storefront-refresh .store-item-shipping.is-free { color: #16803c; border-color: rgba(22,128,60,.3); background: rgba(34,197,94,.1); }

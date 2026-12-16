@@ -104,6 +104,30 @@ function ProductCard({
       image,
       rating,
     });
+    const source = e.currentTarget.closest('.store-product-card')?.querySelector('.product-image');
+    const cart = [...document.querySelectorAll('[data-cart-target="true"]')]
+      .find((element) => element.getClientRects().length > 0);
+    if (source && cart && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const from = source.getBoundingClientRect();
+      const to = cart.getBoundingClientRect();
+      const flyingImage = source.cloneNode();
+      Object.assign(flyingImage.style, {
+        position: 'fixed', left: `${from.left}px`, top: `${from.top}px`,
+        width: `${from.width}px`, height: `${from.height}px`, objectFit: 'cover',
+        borderRadius: '12px', zIndex: '99999', pointerEvents: 'none',
+        boxShadow: '0 12px 32px rgba(0,0,0,.28)', opacity: '1',
+      });
+      document.body.appendChild(flyingImage);
+      flyingImage.animate([
+        { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+        { transform: `translate(${to.left + to.width / 2 - (from.left + from.width / 2)}px, ${to.top + to.height / 2 - (from.top + from.height / 2)}px) scale(.12)`, opacity: .25 },
+      ], { duration: 680, easing: 'cubic-bezier(.2,.75,.25,1)' }).finished
+        .catch(() => {})
+        .finally(() => flyingImage.remove());
+      cart.animate([
+        { transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' },
+      ], { duration: 380, easing: 'ease-out' });
+    }
     addToast(`${name} added to cart`, "success");
   };
 
