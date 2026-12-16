@@ -15,6 +15,7 @@ export const productDraft = (p) => ({
   name: p?.name || "",
   category: p?.category || "",
   price: p?.price ?? "",
+  shipping_fee: ((Number(p?.shipping_fee_cents)||0)/100).toFixed(2),
   stock: stockDetails(p || {}).physical,
   status: p?.status === "archived" ? "inactive" : p?.status || "active",
   image: p?.image_url || "",
@@ -61,6 +62,7 @@ export function productPayload(d, original) {
       };
     }),
     price: numberValue(d.price, "Price"),
+    shipping_fee: String(d.shipping_fee),
     stock: numberValue(d.stock, "Physical stock", { whole: true }),
     rating: numberValue(d.rating ?? 0, "Rating", { max: 5 }),
     discount_percent: numberValue(d.discount_percent, "Discount", {
@@ -247,6 +249,10 @@ export default function ProductEditor({
               required: true,
             })}
             {field("Product code / SKU", "product_code")}
+            <div>
+              {field("Item shipping fee per unit (GHS)", "shipping_fee", "number", {min:0,max:9999999.99,step:".01",required:true})}
+              <p className="tool-note">Added for each unit on delivery and pickup orders. Enter 0 for free item shipping; the zone or pickup-location fee still applies. All variants use this fee.</p>
+            </div>
             <Field label="Visibility">
               <select
                 value={draft.status}

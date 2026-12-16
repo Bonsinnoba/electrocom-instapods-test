@@ -289,6 +289,8 @@ if ($method === 'POST') {
     $category = sanitizeInput($decoded['category'] ?? '');
     if (empty($category)) $category = 'Gadgets';
     $price = max(0, (float)($decoded['price'] ?? 0));
+    try { $shippingFeeInputCents=array_key_exists('shipping_fee',$decoded)?shippingFeeCents($decoded['shipping_fee']):null; }
+    catch(InvalidArgumentException $e){sendResponse(false,$e->getMessage(),null,400);}
     $stock = max(0, (int)($decoded['stock'] ?? 0));
     $rating = (float)($decoded['rating'] ?? 0.0);
     $description = sanitizeInput($decoded['description'] ?? '');
@@ -352,6 +354,7 @@ if ($method === 'POST') {
             $stmt = $pdo->prepare("INSERT INTO products (name, category, price, discount_percent, sale_ends_at, datasheet_url, stock_quantity, rating, description, image_url, gallery, colors, specs, included, directions, product_code, location, aisle, rack, bin, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
             $stmt->execute([$name, $category, $price, $discount_percent, $sale_ends_at, $datasheet_url, $stock, $rating, $description, $image_url, $gallery_json, $colors, $specs, $included, $directions_url, $product_code, $location, $aisle, $rack, $bin, $status]);
             $productId = $pdo->lastInsertId();
+            $pdo->prepare('UPDATE products SET shipping_fee_cents=? WHERE id=?')->execute([$shippingFeeInputCents??0,$productId]);
 
             if (is_array($variants)) {
                 $varStmt = $pdo->prepare("INSERT INTO product_variants (product_id, sku, attributes, price_modifier, stock_quantity, image_url) VALUES (?, ?, ?, ?, ?, ?)");
@@ -379,6 +382,7 @@ if ($method === 'POST') {
                 'name' => $name,
                 'product_code' => $product_code,
                 'price' => $price,
+                'shipping_fee_cents' => $shippingFeeInputCents??0,
                 'stock' => $stock,
                 'location' => $location,
                 'aisle' => $aisle,
@@ -430,7 +434,7 @@ if ($method === 'POST') {
             }
 
             $pdo->beginTransaction();
-            $check=$pdo->prepare('SELECT version,stock_quantity,aisle,rack,bin,location FROM products WHERE id=? FOR UPDATE');$check->execute([$id]);$locked=$check->fetch(PDO::FETCH_ASSOC);
+            $check=$pdo->prepare('SELECT version,stock_quantity,aisle,rack,bin,location,shipping_fee_cents FROM products WHERE id=? FOR UPDATE');$check->execute([$id]);$locked=$check->fetch(PDO::FETCH_ASSOC);
             if(!$locked){$pdo->rollBack();sendResponse(false,'Product no longer exists. Refresh the catalog.',null,409);}
             if(!isset($decoded['expected_version'],$decoded['expected_physical_stock'])||(int)$decoded['expected_version']!==(int)$locked['version']||(int)$decoded['expected_physical_stock']!==(int)$locked['stock_quantity']){$pdo->rollBack();sendResponse(false,'This product changed while you were editing. Reload it before saving.',null,409);}
             if(getUserRole($userId,$pdo)==='marketing'&&$stock!==(int)$locked['stock_quantity']){$pdo->rollBack();sendResponse(false,'Only inventory managers can change physical stock.',null,403);}
@@ -447,6 +451,7 @@ if ($method === 'POST') {
             $newStatus = $decoded['status'] ?? 'active';
             $stmt = $pdo->prepare("UPDATE products SET name = ?, category = ?, price = ?, discount_percent = ?, sale_ends_at = ?, datasheet_url = ?, stock_quantity = ?, rating = ?, description = ?, image_url = ?, gallery = ?, colors = ?, specs = ?, included = ?, directions = ?, product_code = ?, location = ?, aisle = ?, rack = ?, bin = ?, status = ?, version = COALESCE(version,0) + 1 WHERE id = ?");
             $stmt->execute([$name, $category, $price, $discount_percent, $sale_ends_at, $datasheet_url, $stock, $rating, $description, $image_url, $gallery_json, $colors, $specs, $included, $directions_url, $product_code, $location, $aisle, $rack, $bin, $newStatus, $id]);
+            $pdo->prepare('UPDATE products SET shipping_fee_cents=? WHERE id=?')->execute([$shippingFeeInputCents??(int)$locked['shipping_fee_cents'],$id]);
             
             if ($stmt->rowCount() === 0) {
                 $pdo->rollBack();
@@ -470,6 +475,7 @@ if ($method === 'POST') {
             
             logger('info', 'PRODUCTS', "Product updated (ID: {$id}) by {$userName}");
             logAdminAudit($pdo, $userId, 'product.update', 'product', (string)$id, [
+                'shipping_fee_cents' => $shippingFeeInputCents??(int)$locked['shipping_fee_cents'],
                 'name' => $name,
                 'product_code' => $product_code,
                 'price' => $price,

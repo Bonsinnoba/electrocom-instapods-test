@@ -324,6 +324,7 @@ export default function Shop({ products, onProductClick, searchQuery, loading })
                     name={p.name}
                     category={p.category}
                     price={p.price}
+                    shipping_fee_cents={p.shipping_fee_cents}
                     image={p.image}
                     rating={p.rating}
                     discount_percent={p.discount_percent}

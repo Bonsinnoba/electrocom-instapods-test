@@ -17,7 +17,14 @@ try {
     foreach($items as $item){$unit=(int)round((float)$item['price_at_purchase']*100);$subtotal+=$unit*(int)$item['quantity'];$lines[]=['description'=>($item['product_name']??'Product').(!empty($item['variant_sku'])?' - '.$item['variant_sku']:'').(!empty($item['selected_color'])?' / '.$item['selected_color']:''),'code'=>$item['product_code']??'','quantity'=>(int)$item['quantity'],'unit_cents'=>$unit];}
     $q=$pdo->prepare('SELECT * FROM order_pricing_breakdowns WHERE order_id=?');$q->execute([$id]);$pricing=$q->fetch(PDO::FETCH_ASSOC);
     $total=(int)round((float)$order['total_amount']*100);$totals=['Items subtotal'=>$subtotal];
-    if($pricing){$totals['Discount']=-(int)$pricing['discount_cents'];$totals['Tax']=(int)$pricing['tax_cents'];$totals[($order['delivery_method']==='pickup'?'Pickup fee':'Delivery fee')]=(int)$pricing['shipping_cents'];$difference=$total-array_sum($totals);if($difference)$totals['Recorded adjustments']=$difference;}
+    if($pricing){
+        $totals['Discount']=-(int)$pricing['discount_cents'];$totals['Tax']=(int)$pricing['tax_cents'];
+        if(isset($pricing['base_shipping_cents'],$pricing['item_shipping_cents'])){
+            $totals[$order['delivery_method']==='pickup'?'Pickup-location base fee':'Base zone fee']=(int)$pricing['base_shipping_cents'];
+            $totals['Item shipping fees']=(int)$pricing['item_shipping_cents'];
+        }else $totals[$order['delivery_method']==='pickup'?'Pickup fee':'Delivery fee']=(int)$pricing['shipping_cents'];
+        $difference=$total-array_sum($totals);if($difference)$totals['Recorded adjustments']=$difference;
+    }
     elseif($total!==$subtotal)$totals['Other recorded order charges']=$total-$subtotal;
     $q=$pdo->prepare("SELECT COALESCE(SUM(amount),0) FROM refunds WHERE order_id=? AND status='processed'");$q->execute([$id]);$refund=(int)round((float)$q->fetchColumn()*100);
     $notes=$refund>0?'Processed refunds: GHS '.number_format($refund/100,2).'. Refunds are recorded separately from the original order total.':'';

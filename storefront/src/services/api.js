@@ -741,11 +741,11 @@ export const fetchSiteSettings = async () => {
     }
 };
 
-export const getShippingFee = async (region, subtotal) => {
+export const getShippingFee = async (region, subtotal, items = [], delivery_method = 'door_to_door', pickup_location_id = null) => {
     try {
         const response = await apiFetch(`${API_BASE_URL}/fetch_shipping.php`, getFetchOptions({
             method: 'POST',
-            body: JSON.stringify({ region, subtotal })
+            body: JSON.stringify({ region, subtotal, items, delivery_method, pickup_location_id })
         }));
         return await response.json();
     } catch (error) {

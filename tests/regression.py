@@ -1537,6 +1537,39 @@ class Regression(unittest.TestCase):
                 order = self.checkout(delivery_method='door_to_door', shipping_region=region)
                 self.assertEqual(self.sql('SELECT total_amount FROM orders WHERE id=?', (order['order_id'],))[0][0], 100 + expected)
 
+    def test_item_shipping_formula_and_snapshot_match_pickup_and_delivery(self):
+        self.sql('UPDATE products SET shipping_fee_cents=250 WHERE id=1')
+        self.sql('UPDATE pickup_locations SET fee=12.50 WHERE id=1')
+        items=[{'id':1,'quantity':2,'shipping_fee_cents':0},{'id':2,'quantity':1,'shipping_fee_cents':999999}]
+        for method,base in [('pickup',12.5),('door_to_door',15)]:
+            status,text,_=self.request('/api/fetch_shipping.php','POST',{'items':items,'region':'GA','subtotal':99999,'delivery_method':method,'pickup_location_id':1})
+            quote=json.loads(text);self.assertEqual(status,200,quote);self.assertEqual(quote['base_fee'],base);self.assertEqual(quote['item_fee'],5);self.assertEqual(quote['fee'],base+5);self.assertFalse(quote['is_discounted'])
+            order=self.checkout(items=items,delivery_method=method,shipping_region='GA',shipping_fee=0,total_amount=1)
+            self.assertEqual(float(self.sql('SELECT total_amount FROM orders WHERE id=?',(order['order_id'],))[0][0]),290+base+5)
+            self.assertEqual(self.sql('SELECT base_shipping_cents,item_shipping_cents,shipping_cents FROM order_pricing_breakdowns WHERE order_id=?',(order['order_id'],))[0],(int(base*100),500,int((base+5)*100)))
+        self.sql('UPDATE products SET shipping_fee_cents=900 WHERE id=1')
+        self.assertEqual(self.sql('SELECT item_shipping_cents FROM order_pricing_breakdowns ORDER BY order_id'),[(500,),(500,)])
+
+    def test_item_shipping_invalid_input_and_base_promotion(self):
+        self.sql('UPDATE products SET price=1500,shipping_fee_cents=325 WHERE id=1')
+        status,text,_=self.request('/api/fetch_shipping.php','POST',{'items':[{'id':1,'quantity':1}],'region':'GA','subtotal':0})
+        data=json.loads(text);self.assertEqual(status,200,data);self.assertEqual((data['base_fee'],data['item_fee'],data['fee']),(7.5,3.25,10.75))
+        for items in [[{'id':1,'quantity':0}],[{'id':9999,'quantity':1}],[{'id':1,'quantity':0.5}],[{'id':1,'quantity':999999999999}]]:
+            status,text,_=self.request('/api/fetch_shipping.php','POST',{'items':items,'region':'GA'});self.assertEqual(status,400,text)
+        self.sql("UPDATE products SET status='inactive' WHERE id=1")
+        self.assertEqual(self.request('/api/fetch_shipping.php','POST',{'items':[{'id':1,'quantity':1}],'region':'GA'})[0],400)
+
+    def test_catalog_item_shipping_validation_and_legacy_edit_preserves_fee(self):
+        self.admin_tool_fixture()
+        for value in [-1,'1.234','NaN',True,None,'',{},'1e3']:
+            self.assertEqual(self.tool_post('admin_products.php',self.catalog_payload(shipping_fee=value))[0],400,value)
+        self.assertEqual(self.tool_post('admin_products.php',self.catalog_payload(shipping_fee='2.50'))[0],200)
+        self.assertEqual(self.sql('SELECT shipping_fee_cents FROM products WHERE id=1'),[(250,)])
+        self.assertEqual(self.tool_post('admin_products.php',self.catalog_payload(expected_version=1))[0],200)
+        self.assertEqual(self.sql('SELECT shipping_fee_cents FROM products WHERE id=1'),[(250,)])
+        self.assertEqual(self.tool_post('admin_products.php',self.catalog_payload(expected_version=2,shipping_fee='0'))[0],200)
+        self.assertEqual(self.sql('SELECT shipping_fee_cents FROM products WHERE id=1'),[(0,)])
+
     def test_mysql_concurrent_payment_completion_deducts_once(self):
         if not ARGS.mysql_client: self.skipTest('Requires real MySQL row locks')
         order = self.checkout()

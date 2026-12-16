@@ -1,6 +1,6 @@
 CREATE TABLE users (id INTEGER PRIMARY KEY, admin_version INTEGER DEFAULT 0,auth_version INTEGER NOT NULL DEFAULT 0,address TEXT,name TEXT DEFAULT 'Test', email TEXT DEFAULT '', phone TEXT DEFAULT '', role TEXT DEFAULT 'customer', status TEXT DEFAULT 'Active', region TEXT DEFAULT 'Greater Accra', loyalty_points INTEGER DEFAULT 0, email_notif INTEGER DEFAULT 0, sms_tracking INTEGER DEFAULT 0, level INTEGER DEFAULT 1, level_name TEXT DEFAULT 'Starter', created_at TEXT DEFAULT CURRENT_TIMESTAMP, avatar_text TEXT, profile_image TEXT);
 INSERT INTO users (id, role) VALUES (1, 'customer'), (2, 'super'), (3, 'store_manager'), (4, 'marketing'), (5, 'accountant'), (6, 'picker');
-CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, status TEXT DEFAULT 'active', category TEXT DEFAULT '', price NUMERIC, stock_quantity INTEGER, discount_percent INTEGER DEFAULT 0, sale_ends_at TEXT, colors TEXT);
+CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, status TEXT DEFAULT 'active', category TEXT DEFAULT '', price NUMERIC, stock_quantity INTEGER, discount_percent INTEGER DEFAULT 0, sale_ends_at TEXT, colors TEXT, shipping_fee_cents INTEGER NOT NULL DEFAULT 0);
 INSERT INTO products (id, name, price, stock_quantity) VALUES (1, 'A', 100, 10), (2, 'B', 90, 10);
 CREATE TABLE pickup_locations (id INTEGER PRIMARY KEY, name TEXT, address TEXT, city TEXT, fee NUMERIC DEFAULT 0, is_active INTEGER DEFAULT 1);
 INSERT INTO pickup_locations (id, name, address, city) VALUES (1, 'Test pickup', 'Test address', 'Accra');
@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS picking_shortages(id INTEGER PRIMARY KEY AUTOINCREMEN
 CREATE TABLE IF NOT EXISTS picking_topups(reference VARCHAR(100) PRIMARY KEY,shortage_id INT NOT NULL,user_id INT NOT NULL,amount_cents INT NOT NULL,status VARCHAR(30) NOT NULL DEFAULT 'pending',verified_at DATETIME NULL,created_at DATETIME NOT NULL);
 
 
-CREATE TABLE IF NOT EXISTS order_pricing_breakdowns(order_id INT PRIMARY KEY,item_cents INT NOT NULL,discount_cents INT NOT NULL,tax_cents INT NOT NULL,shipping_cents INT NOT NULL);
+CREATE TABLE IF NOT EXISTS order_pricing_breakdowns(order_id INT PRIMARY KEY,item_cents INT NOT NULL,discount_cents INT NOT NULL,tax_cents INT NOT NULL,shipping_cents INT NOT NULL,base_shipping_cents INT NULL,item_shipping_cents INT NULL);
 
 CREATE TABLE IF NOT EXISTS staff_access_policy(id INT PRIMARY KEY,enabled INT NOT NULL DEFAULT 0,closed INT NOT NULL DEFAULT 0,weekly_json TEXT NOT NULL,version INT NOT NULL DEFAULT 0,updated_at DATETIME NULL);
 INSERT OR IGNORE INTO staff_access_policy(id,weekly_json) VALUES(1,'[]');

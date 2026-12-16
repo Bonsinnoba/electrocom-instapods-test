@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, memo, startTransition } from 'reac
 import { Flame, Clock, ArrowRight, Percent, Sparkles, AlertTriangle, TrendingUp, Truck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useSettings } from '../hooks/useSettings';
+import ItemShippingBadge from './ItemShippingBadge';
 const enabled = value => value === true || Number(value) === 1;
 
 function FlashSaleBanner({ products, onProductClick }) {
@@ -400,6 +401,7 @@ function FlashSaleBanner({ products, onProductClick }) {
                 </span>
               )}
             </div>
+            <ItemShippingBadge cents={featuredProduct.shipping_fee_cents}/>
             {bannerContent.type === 'flash_sale' && discount > 0 && (
               <div style={{
                 position: 'absolute', top: '-8px', right: '-8px', background: bannerContent.color, color: '#fff',

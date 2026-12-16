@@ -17,6 +17,7 @@ import { useComparison } from "../hooks/useComparison";
 import { productVariantOptions } from "../utils/productColors";
 import { variantPricing } from "../utils/productPricing";
 import { productSummary } from "../utils/productSummary";
+import ItemShippingBadge from './ItemShippingBadge';
 
 function ProductCard({
   id,
@@ -37,6 +38,7 @@ function ProductCard({
   viewMode = "grid",
   variants = [],
   colors = [],
+  shipping_fee_cents,
 }) {
   const [imgLoaded, setImgLoaded] = useState(false);
   const [isNotifying, setIsNotifying] = useState(false);
@@ -73,6 +75,7 @@ function ProductCard({
       return;
     }
     toggleWishlist({
+      shipping_fee_cents,
       id,
       name,
       price: effectivePrice,
@@ -92,6 +95,7 @@ function ProductCard({
       return;
     }
     addToCart({
+      shipping_fee_cents,
       id,
       name,
       price: effectivePrice,
@@ -186,6 +190,7 @@ function ProductCard({
               inCompare
                 ? removeFromCompare(id)
                 : addToCompare({
+                    shipping_fee_cents,
                     id,
                     name,
                     price,
@@ -265,6 +270,7 @@ function ProductCard({
             {safeRating > 0 ? `${safeRating.toFixed(1)} / 5` : "Not rated"}
           </span>
         </div>
+        <ItemShippingBadge cents={shipping_fee_cents}/>
         <div className="store-product-bottom">
           <div className="store-product-prices">
             <strong>{variants.length > 0 ? "From " : ""}{formatPrice(effectivePrice)}</strong>

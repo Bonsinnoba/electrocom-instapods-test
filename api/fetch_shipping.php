@@ -18,21 +18,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $region = sanitizeInput($decoded['region'] ?? '');
     $subtotal = (float)($decoded['subtotal'] ?? 0);
 
-    if (empty($region)) {
+    $method=$decoded['delivery_method']??'door_to_door';
+    if(!in_array($method,['door_to_door','pickup'],true))sendResponse(false,'Invalid delivery method.',null,400);
+    if ($method==='door_to_door' && empty($region)) {
         echo json_encode(['success' => false, 'message' => 'Region is required', 'fee' => 0]);
         exit;
     }
 
     try {
-        // Use existing logic from security.php
-        $shippingInfo = calculateRegionalShipping($region, $subtotal, $pdo);
+        $itemCents=quoteItemShipping($pdo,$decoded['items']??[],$subtotal);
+        if($method==='pickup'){
+            $id=filter_var($decoded['pickup_location_id']??null,FILTER_VALIDATE_INT);
+            if(!$id||$id<1)throw new InvalidArgumentException('Select a pickup location.');
+            $q=$pdo->prepare('SELECT fee,city FROM pickup_locations WHERE id=? AND is_active=1');$q->execute([$id]);$location=$q->fetch(PDO::FETCH_ASSOC);
+            if(!$location)throw new InvalidArgumentException('Pickup location is unavailable.');
+            $shippingInfo=['fee'=>(float)$location['fee'],'city'=>$location['city']];
+        }else $shippingInfo = calculateRegionalShipping($region, $subtotal, $pdo);
+        $totals=shippingTotals((float)$shippingInfo['fee'],$itemCents);
 
         echo json_encode([
             'success' => true,
-            'fee' => $shippingInfo['fee'],
+            ...$totals,
             'city' => $shippingInfo['city'],
-            'is_discounted' => $subtotal >= 1500
+            'is_discounted' => $method==='door_to_door' && $subtotal >= 1500,
+            'includes_items' => array_key_exists('items',$decoded)
         ]);
+    } catch (InvalidArgumentException $e) {
+        sendResponse(false,$e->getMessage(),null,400);
     } catch (Exception $e) {
         http_response_code(500);
         echo json_encode(['success' => false, 'message' => 'Failed to calculate shipping']);

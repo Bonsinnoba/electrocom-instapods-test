@@ -11,6 +11,7 @@ import { variantPricing } from '../utils/productPricing';
 import { productSummary } from '../utils/productSummary';
 import { useModalFocus } from '../hooks/useModalFocus';
 import './store-modals.css';
+import ItemShippingBadge from './ItemShippingBadge';
 
 
 function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, onAddToWishlist, onProductClick }) {
@@ -310,6 +311,7 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
 
             <div className="store-product-purchase">
             <div className="store-product-stock" role="status"><span className={isOutOfStock ? 'unavailable' : ''}>{isOutOfStock ? 'Currently out of stock' : availableStock == null ? 'Available to order' : `${availableStock} in stock`}</span>{product.product_code && <span>SKU {product.product_code}</span>}</div>
+            <ItemShippingBadge cents={product.shipping_fee_cents}/>
             {/* Config & Actions Group */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', width: '100%' }}>
               {/* Quantity & Color Row */}
@@ -838,6 +840,7 @@ function ProductModal({ product, products = [], isOpen, onClose, onAddToCart, on
                             />
                         </div>
                         <h4 style={{ fontSize: '13px', fontWeight: 600, margin: '0 0 6px 0', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', textOverflow: 'ellipsis', lineHeight: 1.3 }}>{rp.name}</h4>
+                        <ItemShippingBadge cents={rp.shipping_fee_cents}/>
                         <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                            <div style={{ display: 'flex', flexDirection: 'column' }}>
                              <p style={{ fontSize: '14px', fontWeight: 800, color: 'var(--primary-blue)', margin: 0 }}>

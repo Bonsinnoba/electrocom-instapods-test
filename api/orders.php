@@ -397,7 +397,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // --- ZERO-TRUST SERVER-SIDE CALCULATION ---
     $calculatedSubtotal = 0;
-    $pPriceStmt = $pdo->prepare("SELECT price, discount_percent, sale_ends_at FROM products WHERE id = ? AND status = 'active'");
+    $itemShippingCents = 0;
+    $pPriceStmt = $pdo->prepare("SELECT price, discount_percent, sale_ends_at, shipping_fee_cents FROM products WHERE id = ? AND status = 'active'");
     foreach ($items as &$itm) {
         $pId = (int)$itm['id'];
         $qty = (int)$itm['quantity'];
@@ -410,6 +411,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         try { $itm['price'] = checkoutLinePrice($pdo,$priceData,$itm); $itm['selected_color']=checkoutSelectedColor($pdo,$itm,checkoutVariant($pdo,$itm)); } catch(InvalidArgumentException $e) { sendResponse(false,$e->getMessage(),null,400); }
         $calculatedSubtotal += $itm['price'] * $qty;
+        try {$itm['shipping_fee_cents']=(int)$priceData['shipping_fee_cents'];$itemShippingCents=addItemShipping($itemShippingCents,$itm['shipping_fee_cents'],$qty);}
+        catch(InvalidArgumentException $e){sendResponse(false,$e->getMessage(),null,400);}
     }
     unset($itm);
     if ($deliveryMethod === 'door_to_door' && $calculatedSubtotal < max(0, (float)($settings['doorToDoorThreshold'] ?? 0))) {
@@ -457,6 +460,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($deliveryMethod === 'door_to_door') {
         $shippingFee = calculateRegionalShipping($decoded['shipping_region'] ?? $userRegion, $calculatedSubtotal, $pdo)['fee'];
     }
+    $baseShippingCents=(int)round($shippingFee*100);
+    try {$shippingFee=shippingTotals($shippingFee,$itemShippingCents)['fee'];}
+    catch(InvalidArgumentException $e){sendResponse(false,$e->getMessage(),null,400);}
     $calculatedTotal = checkoutTotal($calculatedSubtotal, $calculatedDiscount, $vatRate, $shippingFee);
     $totalAmount = $calculatedTotal;
     $discountAmount = $calculatedDiscount;
@@ -531,10 +537,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach ($items as &$item) {
             $pId = (int)$item['id'];
             $qty = (int)$item['quantity'];
-            $pQuery = $pdo->prepare("SELECT name, stock_quantity, price, discount_percent, sale_ends_at FROM products WHERE id = ? AND status = 'active' FOR UPDATE");
+            $pQuery = $pdo->prepare("SELECT name, stock_quantity, price, discount_percent, sale_ends_at, shipping_fee_cents FROM products WHERE id = ? AND status = 'active' FOR UPDATE");
             $pQuery->execute([$pId]);
             $prod = $pQuery->fetch(PDO::FETCH_ASSOC);
             if (!$prod) throw new Exception("Product #{$pId} not found");
+            if((int)$prod['shipping_fee_cents']!==$item['shipping_fee_cents'])throw new InvalidArgumentException('An item shipping fee changed. Refresh checkout and retry.');
 
             $phys = (int)$prod['stock_quantity'];
             if ($phys < $minPhysicalStockInCart) {
@@ -564,6 +571,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->execute([$userId, $totalAmount, $couponCode, $discountAmount, $orderStatus, $deliveryMethod, $pickupLocationId, $deliveryOtp, $shippingAddress, $paymentMethod, $paymentReference]);
         $orderId = $pdo->lastInsertId();
         $pdo->prepare('INSERT INTO order_pricing_breakdowns(order_id,item_cents,discount_cents,tax_cents,shipping_cents) VALUES(?,?,?,?,?)')->execute([$orderId,(int)round($calculatedSubtotal*100),(int)round($calculatedDiscount*100),(int)round(max(0,$calculatedSubtotal-$calculatedDiscount)*$vatRate),(int)round($shippingFee*100)]);
+        $pdo->prepare('UPDATE order_pricing_breakdowns SET base_shipping_cents=?,item_shipping_cents=? WHERE order_id=?')->execute([$baseShippingCents,$itemShippingCents,$orderId]);
         
         $pdo->prepare("UPDATE orders SET order_number = ? WHERE id = ?")->execute([$paymentReference, $orderId]);
 

@@ -77,7 +77,7 @@ export default function Checkout() {
   const [pickupLocations, setPickupLocations] = useState([]);
   const [selectedPickupId, setSelectedPickupId] = useState('');
   const [loadingPickupLocations, setLoadingPickupLocations] = useState(true);
-  const [shippingData, setShippingData] = useState({ fee: 0, is_discounted: false, city: '' });
+  const [shippingData, setShippingData] = useState({ fee: 0, base_fee:0, item_fee:0, loading:true, error:'', key:'', city:'' });
 
   useEffect(() => {
     const loadPickupLocations = async () => {
@@ -93,33 +93,19 @@ export default function Checkout() {
     loadPickupLocations();
   }, []);
 
-  const fetchShipping = useCallback(async () => {
-    if (formData.deliveryMethod !== 'door_to_door' || !formData.region) {
-      if (isMountedRef.current) {
-        setShippingData({ fee: 0, is_discounted: false, city: '' });
-      }
-      return;
-    }
-    try {
-      const res = await getShippingFee(formData.region, subtotal);
-      if (!isMountedRef.current) return;
-      if (res.success) {
-        setShippingData({
-          fee: Number(res.fee || 0),
-          is_discounted: Boolean(res.is_discounted),
-          city: res.city || ''
-        });
-      }
-    } catch {
-      if (isMountedRef.current) {
-        setShippingData({ fee: 0, is_discounted: false, city: '' });
-      }
-    }
-  }, [formData.deliveryMethod, formData.region, subtotal]);
-
+  const shippingItemsKey=JSON.stringify(selectedItems.map(item=>({id:item.product_id||item.id,variant_id:item.variant_id||null,quantity:Number(item.quantity)})));
+  const shippingQuoteKey=JSON.stringify([formData.deliveryMethod,formData.region,selectedPickupId,subtotal,shippingItemsKey]);
+  const [shippingRetry,setShippingRetry]=useState(0);
+  const shippingReady=!shippingData.loading&&!shippingData.error&&shippingData.key===shippingQuoteKey;
   useEffect(() => {
-    fetchShipping();
-  }, [fetchShipping]);
+    let cancelled=false;
+    setShippingData({fee:0,base_fee:0,item_fee:0,city:'',key:shippingQuoteKey,loading:true,error:''});
+    getShippingFee(formData.region,subtotal,JSON.parse(shippingItemsKey),formData.deliveryMethod,selectedPickupId).then(res=>{
+      if(cancelled)return;
+      setShippingData({...res,key:shippingQuoteKey,loading:false,error:res.success?'':res.message||'Shipping could not be calculated. Please retry.'});
+    });
+    return ()=>{cancelled=true;};
+  },[formData.region,formData.deliveryMethod,selectedPickupId,subtotal,shippingItemsKey,shippingQuoteKey,shippingRetry]);
 
   const vatRate = useMemo(
     () => (siteSettings?.vatRate !== undefined && siteSettings?.vatRate !== null ? parseFloat(siteSettings.vatRate) : 0),
@@ -132,11 +118,8 @@ export default function Checkout() {
   );
 
   const shippingFee = useMemo(() => {
-    if (formData.deliveryMethod === 'door_to_door') {
-      return Number(shippingData.fee || 0);
-    }
-    return Number(selectedPickup?.fee || 0);
-  }, [formData.deliveryMethod, shippingData.fee, selectedPickup]);
+    return Number(shippingData.fee || 0);
+  }, [shippingData.fee]);
 
   const estimatedDelivery = useMemo(
     () => (formData.deliveryMethod === 'pickup' ? 'Ready for pickup in 1-2 business days' : 'Door delivery in 2-4 business days'),
@@ -296,6 +279,7 @@ export default function Checkout() {
 
   const handleCompletePurchase = async () => {
     if (isProcessingOrder.current) return;
+    if(!shippingReady){addToast('Wait for a current shipping quote before paying.','error');return;}
     if (!selectedItems.length) {
       addToast('No items selected for checkout.', 'info');
       startTransition(() => {
@@ -817,7 +801,7 @@ export default function Checkout() {
                   <ArrowLeft size={18} />
                   Back
                 </button>
-                <button className="btn-primary" style={{ flex: 2 }} onClick={handleCompletePurchase} disabled={loading}>
+                <button className="btn-primary" style={{ flex: 2 }} onClick={handleCompletePurchase} disabled={loading||!shippingReady}>
                   <CheckCircle size={18} />
                   {loading ? 'Processing...' : 'Complete Purchase'}
                 </button>
@@ -893,17 +877,18 @@ export default function Checkout() {
                   <span style={{ fontSize: '10px', color: 'var(--primary-blue)', fontWeight: 600 }}>
                     {formData.deliveryMethod === 'pickup'
                       ? `Store Pick Up${selectedPickup?.city ? ` • ${selectedPickup.city}` : ''}`
-                      : `${shippingData.is_discounted ? 'Regional Promo (50% Off)' : 'Standard Delivery'}${shippingData.city ? ` • Dispatched from ${shippingData.city}` : ''}`
+                      : `${shippingData.is_discounted ? 'Base zone fee: 50% promo' : 'Standard Delivery'}${shippingData.city ? ` • Dispatched from ${shippingData.city}` : ''}`
                     }
                   </span>
                 </div>
                 <span style={{ color: shippingFee === 0 ? '#22c55e' : 'var(--text-main)', fontWeight: shippingFee === 0 ? 700 : 500 }}>
-                   {shippingFee === 0 ? 'Free' : formatPrice(shippingFee)}
+                   {!shippingReady?'Pending':shippingFee === 0 ? 'Free' : formatPrice(shippingFee)}
                 </span>
               </div>
+              {shippingReady ? <div className="checkout-shipping-breakdown"><p><span>{formData.deliveryMethod==='pickup'?'Pickup-location base fee':'Base zone fee'}</span><strong>{formatPrice(Number(shippingData.base_fee))}</strong></p><p><span>Item shipping × quantities</span><strong>{formatPrice(Number(shippingData.item_fee))}</strong></p><small>Item fees apply per unit, including pickup orders.</small></div> : <div role="status" className="checkout-shipping-breakdown">{shippingData.error?<><p>{shippingData.error}</p><button type="button" className="btn-secondary" onClick={()=>setShippingRetry(n=>n+1)}>Retry shipping quote</button></>:'Calculating shipping…'}</div>}
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '20px', fontWeight: 800, marginTop: '12px' }}>
                 <span>Total</span>
-                <span style={{ color: 'var(--primary-blue)' }}>{formatPrice(total)}</span>
+                <span style={{ color: 'var(--primary-blue)' }}>{shippingReady?formatPrice(total):'—'}</span>
               </div>
             </div>
 
