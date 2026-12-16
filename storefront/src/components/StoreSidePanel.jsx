@@ -8,22 +8,23 @@ import { getCatalogCategories } from "../utils/catalogCategories";
 
 function MostSoldPanel({ products, onProductClick, formatPrice, title = "Most sold items" }) {
   const bestSellers = [...products]
-    .sort((a, b) => Number(b.total_sold || b.sold || 0) - Number(a.total_sold || a.sold || 0))
-    .slice(0, 3);
+    .sort((a, b) => Number(b.total_sold || b.sold || 0) - Number(a.total_sold || a.sold || 0));
 
   return (
     <section className="store-side-picks">
       <h2>{title}</h2>
-      {bestSellers.map((product) => (
-        <button type="button" key={product.id} onClick={() => onProductClick(product)}>
-          <img src={product.image} alt="" loading="lazy" />
-          <span>
-            <strong>{product.name}</strong>
-            <small>{formatPrice(product.price)}</small>
-          </span>
-          <ArrowRight size={13} />
-        </button>
-      ))}
+      <div className={`store-side-pick-list${bestSellers.length > 4 ? " is-scrollable" : ""}`}>
+        {bestSellers.map((product) => (
+          <button type="button" key={product.id} onClick={() => onProductClick(product)}>
+            <img src={product.image} alt="" loading="lazy" />
+            <span>
+              <strong>{product.name}</strong>
+              <small>{formatPrice(product.price)}</small>
+            </span>
+            <ArrowRight size={13} />
+          </button>
+        ))}
+      </div>
     </section>
   );
 }
@@ -50,16 +51,18 @@ function SavedItemsPanel({ wishlistItems, onProductClick, formatPrice }) {
         <h2>Your wishlist</h2>
         <TransitionLink to="/favorites" aria-label="View your wishlist">View all</TransitionLink>
       </div>
-      {wishlistItems.slice(0, 3).map((product) => (
-        <button type="button" key={product.id} onClick={() => onProductClick(product)}>
-          <img src={product.image} alt="" loading="lazy" />
-          <span>
-            <strong>{product.name}</strong>
-            <small>{formatPrice(product.price)}</small>
-          </span>
-          <ArrowRight size={13} />
-        </button>
-      ))}
+      <div className={`store-side-pick-list${wishlistItems.length > 4 ? " is-scrollable" : ""}`}>
+        {wishlistItems.map((product) => (
+          <button type="button" key={product.id} onClick={() => onProductClick(product)}>
+            <img src={product.image} alt="" loading="lazy" />
+            <span>
+              <strong>{product.name}</strong>
+              <small>{formatPrice(product.price)}</small>
+            </span>
+            <ArrowRight size={13} />
+          </button>
+        ))}
+      </div>
     </section>
   );
 }
@@ -80,7 +83,7 @@ function CartPanel({ cartItems, isLoading, formatPrice, updateQuantity, removeFr
         <p className="store-side-cart-message" role="status">Loading your cart…</p>
       ) : cartItems.length > 0 ? (
         <>
-          <div className="store-side-cart-items">
+          <div className={`store-side-cart-items${cartItems.length > 4 ? " is-scrollable" : ""}`}>
             {cartItems.map((item, index) => {
               const quantity = Number(item.quantity) || 0;
               const color = item.selectedColor || item.selected_color || "Default";

@@ -847,7 +847,17 @@
 .store-side-categories > a:hover {
   color: var(--primary-blue);
 }
-.store-side-picks > button {
+.store-side-pick-list {
+  display: flex;
+  flex-direction: column;
+}
+.store-side-pick-list.is-scrollable {
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+}
+.store-side-picks .store-side-pick-list > button {
   display: flex;
   width: 100%;
   gap: 11px;
@@ -860,7 +870,7 @@
   border-bottom: 1px solid var(--store-line);
   cursor: pointer;
 }
-.store-side-picks > button:last-child {
+.store-side-picks .store-side-pick-list > button:last-child {
   border: 0;
   padding-bottom: 0;
 }
@@ -920,7 +930,9 @@
 .store-side-cart-items {
   display: flex;
   flex-direction: column;
-  max-height: 265px;
+}
+.store-side-cart-items.is-scrollable {
+  max-height: 300px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -1048,8 +1060,8 @@
 .store-side-panel.has-merged-cart .store-side-cart.is-merged {
   min-height: 480px;
 }
-.store-side-panel.has-merged-cart .store-side-cart-items {
-  max-height: 340px;
+.store-side-panel.has-merged-cart .store-side-cart-items.is-scrollable {
+  max-height: 300px;
 }
 .store-side-panel .store-side-pickup {
   background: #edf3f7;
